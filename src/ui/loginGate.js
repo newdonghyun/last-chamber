@@ -1,7 +1,9 @@
 /**
  * ODD ROULETTE - 시작 화면(로그인 · 회원가입 · 둘러보기) · 계정 창 — src/ui/session.js · src/ui/accountApi.js 의 화면
  *
- *   · 로그인 기록이 없으면 #login-modal 이 뜬다 — 처음 온 사람에게는 [회원가입]이 기본 탭: 아이디 · 비밀번호(눈 아이콘으로 보기) · 닉네임.
+ *   · 로그인 기록이 없으면 #login-modal 이 뜬다. 처음 온 사람(로그인한 적 · 손님 표시 · 초대 링크가 없음)에게는 가입 칸 대신
+ *     [바로 해 보기](손님 → 곧바로 AI 판: window 'lastchamber:play-solo' → multiplayer.js)와 [로그인 · 회원가입]만 보인다.
+ *     가입 칸을 펼치면 [회원가입]이 기본 탭: 아이디 · 비밀번호(눈 아이콘으로 보기) · 닉네임.
  *     닉네임은 입력을 멈추면(NICK_CHECK_DELAY_MS) 서버에 중복을 확인해 칸 아래에 알리고, '사용 가능'일 때만 [회원가입]이 켜진다 (그새 누가 가져가면 서버가 거절).
  *     이 기기에서 로그인한 적 있는 사람(마지막 아이디가 남아 있음)에게는 [로그인]이 기본 탭.
  *     가입에 성공하면 곧바로 로그인 상태가 되어 로비로 들어간다 (window 'lastchamber:signed-in' → multiplayer.js).
@@ -44,6 +46,9 @@ const gate = {
   submitMain: $('login-submit-main'),
   submitSub: $('login-submit-sub'),
   guest: $('login-guest'),
+  lead: $('login-lead'),
+  tryNow: $('login-try'),
+  more: $('login-more'),
 };
 const acct = {
   button: $('btn-account'),
@@ -62,6 +67,8 @@ const MODE = {
   login: { main: '로그인', sub: 'LOG IN', hint: '아이디와 비밀번호로 로그인하세요', pass: 'current-password' },
   signup: { main: '회원가입', sub: 'SIGN UP', hint: '아이디 · 비밀번호 · 닉네임을 정하면 바로 입장해요', pass: 'new-password' },
 };
+// 시작 화면의 두 모습과 그때의 한 줄 소개: intro(처음 온 사람 — 바로 해 보기) · form(로그인 · 회원가입)
+const LEAD = { intro: ['실탄일까, 공포탄일까?', '링크 하나로 친구와 붙는 1:1 눈치싸움'], form: ['이름을 정하고 — 바로 테이블에 앉는다'] };
 const SLOW_HINT_MS = 4000; // 서버가 잠들어 있으면 깨어나는 데 시간이 걸린다 → 이만큼 지나면 안내를 바꾼다
 const SLOW_HINT = '서버를 깨우는 중이에요 — 처음 접속이면 최대 1분쯤 걸릴 수 있어요';
 const NICK_CHECK_DELAY_MS = 400; // 입력을 멈추고 이만큼 지나면 중복 확인
@@ -219,6 +226,14 @@ function setPasswordShown(on) {
   gate.eyeIcon?.setAttribute('href', on ? '#i-eye-off' : '#i-eye');
 }
 
+function setView(view) {
+  gate.modal.dataset.view = view;
+  gate.lead?.replaceChildren(...LEAD[view].flatMap((line, i) => (i ? [document.createElement('br'), line] : [line])));
+}
+
+/** 처음 온 사람인가: 이 기기에서 로그인한 적이 없고 · 손님도 아니고 · 초대 링크 · 안내 문구 없이 여는 때 (그 밖에는 가입 칸부터) */
+const isFirstVisit = (message) => !message && !userSession.lastUsername && !userSession.isGuest && !captureInvite();
+
 /** 초대 링크로 들어왔다면 안내 띠를 보인다 — 가입 · 로그인을 마치면 그 방에 바로 들어간다 */
 function paintInvite() {
   if (!gate.invite) return;
@@ -236,12 +251,14 @@ function openGate(message = '') {
     setPasswordShown(false);
     resetNick();
     setMode(userSession.lastUsername ? 'login' : 'signup', { focus: false }); // 이 기기에서 쓰던 아이디가 있으면 로그인, 처음이면 회원가입
-  }
+    setView(isFirstVisit(message) ? 'intro' : 'form');
+  } else if (message) setView('form');
   paintInvite();
   if (message) note(gate.msg, message, 'bad');
   setNeedsLogin(true);
   openModal(gate.modal);
-  (gate.user.value ? gate.pass : gate.user).focus();
+  if (gate.modal.dataset.view === 'intro') gate.tryNow?.focus({ preventScroll: true });
+  else (gate.user.value ? gate.pass : gate.user).focus();
 }
 
 function closeGate() {
@@ -317,6 +334,12 @@ async function onGateSubmit(ev) {
 function onGuest() {
   userSession.continueAsGuest(); // → onSession(null) · isGuest → 로그인 화면이 닫힌다
   toast('AI 맛보기 — 연습만 할 수 있어요. 온라인 대전은 가입 후에');
+}
+
+/** [바로 해 보기]: 손님으로 기억하고 곧바로 AI 딜러 판을 연다 (판을 여는 일은 multiplayer.js — 누른 손짓 안이라 소리도 켜진다) */
+function onTry() {
+  userSession.continueAsGuest(); // → 로그인 화면이 닫힌다
+  window.dispatchEvent(new CustomEvent('lastchamber:play-solo'));
 }
 
 // ───────── 계정 창 (닉네임 변경 · 로그아웃) ─────────
@@ -457,6 +480,11 @@ if (gate.modal && gate.form && gate.user && gate.pass) {
   gate.form.addEventListener('submit', onGateSubmit);
   gate.modal.addEventListener('cancel', (ev) => ev.preventDefault()); // Esc 로 건너뛸 수 없다 (둘러보기 버튼으로만)
   gate.guest?.addEventListener('click', onGuest);
+  gate.tryNow?.addEventListener('click', onTry);
+  gate.more?.addEventListener('click', () => {
+    setView('form');
+    setMode('signup');
+  });
   setMode(userSession.lastUsername ? 'login' : 'signup', { focus: false });
 }
 if (acct.modal && acct.form && acct.input) {

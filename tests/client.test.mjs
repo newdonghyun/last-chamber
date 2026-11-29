@@ -492,6 +492,13 @@ function memoryStorage(initial = {}) {
     const gate = readFileSync(new URL('../src/ui/loginGate.js', import.meta.url), 'utf8');
     ok(/lastchamber:signed-in/.test(gate) && /signUp\(\{ username: gate\.user\.value, password: gate\.pass\.value, nickname: gate\.nick\.value \}\)/.test(gate), '9 가입은 닉네임까지 보내고, 성공하면 signed-in 이벤트를 낸다');
     ok(/NICK_CHECK_DELAY_MS = 400/.test(gate) && /gate\.submit\.disabled = gateBusy \|\| \(mode === 'signup' && nick\.state !== 'ok'\)/.test(gate) && /seq !== nick\.seq/.test(gate), '9 400ms 뒤 중복 확인 · 통과해야 [회원가입] · 늦은 응답은 무시');
+    // 처음 온 사람: 가입 칸 대신 [바로 해 보기] → 손님으로 곧바로 AI 판
+    ok(/id="login-try"[\s\S]*?바로 해 보기[\s\S]*?id="login-more"[^>]*>로그인 · 회원가입/.test(gateHtml) && gateHtml.indexOf('id="login-try"') < gateHtml.indexOf('id="login-form"'), '9 첫 화면: [바로 해 보기] 가 먼저, 그 아래 [로그인 · 회원가입]');
+    ok(/\.login-gate:not\(\[data-view="form"\]\) :is\([^)]*\.login-form[^)]*\) \{ display: none; \}/.test(gateCss) && /\.login-gate:not\(\[data-view="intro"\]\) \.login-intro \{ display: none; \}/.test(gateCss), '9 intro 에서는 가입 칸을, form 에서는 [바로 해 보기]를 감춘다');
+    ok(gate.includes("const isFirstVisit = (message) => !message && !userSession.lastUsername && !userSession.isGuest && !captureInvite();"), '9 로그인한 적 · 손님 · 초대 링크 · 안내 문구가 있으면 가입 칸부터');
+    ok(/function onTry\(\) \{\s*userSession\.continueAsGuest\(\);[^\n]*\n\s*window\.dispatchEvent\(new CustomEvent\('lastchamber:play-solo'\)\);/.test(gate) && lobby.includes("window.addEventListener('lastchamber:play-solo', () => startSolo());"), '9 [바로 해 보기] → 손님 → 로비 없이 AI 판');
+    const shop = readFileSync(new URL('../src/ui/monetization.js', import.meta.url), 'utf8');
+    ok(shop.includes('starterBtn.hidden = !canBuy() || profile.starterPurchased;') && shop.includes('vipBtn.hidden = !canBuy() || profile.hasNoAdsPass;') && !shop.includes("'준비 중'"), '9 결제를 쓸 수 없으면 스타터 팩 · VIP 패스 버튼을 숨긴다');
     const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8');
     ok(/const turnLimit = \(\) => \(online \? TURN_MS : guidedGame \? GUIDED_TURN_MS : TURN_MS\)/.test(app) && /el\.coach\.open/.test(app), '9 첫 AI 판만 턴 제한이 길고, 코치마크가 열려 있는 동안 시간이 멈춘다 (온라인은 서버의 20초 그대로)');
     ok(/guide\.shouldCoach\(\{ online \}\) && !coaching/.test(app) && /guide\.markCoachDone\(\)/.test(app) && /guide\.markRuleCard\(\)/.test(app), '9 코치마크는 첫 AI 판 내 첫 턴에 한 번 · 끝(건너뛰기 포함)이면 기록');
@@ -681,9 +688,13 @@ function memoryStorage(initial = {}) {
 {
   const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
   const html = read('../index.html');
-  const desc = '실탄과 공포탄, 7종 아이템으로 판을 뒤집는 실시간 1:1 리볼버 심리전 웹게임';
+  const desc = '실탄일까 공포탄일까? 링크 하나로 친구와 붙는 1:1 눈치싸움';
   ok(html.includes('<title>오드 룰렛 (ODD ROULETTE) - 1:1 리볼버 심리전</title>'), '13 브라우저 제목');
   ok(['og:title', 'twitter:title'].every((k) => html.includes(k + '" content="오드 룰렛 (ODD ROULETTE)"')) && ['og:description', 'twitter:description'].every((k) => html.includes(k + '" content="' + desc + '"')) && !html.includes('property="og:url"'), '13 링크 미리보기 태그 (og:url 은 두지 않는다 — 초대 코드가 빠지지 않게)');
+  const image = 'https://last-chamber-aaz9.onrender.com/assets/og-image.png';
+  const png = readFileSync(new URL('../assets/og-image.png', import.meta.url));
+  ok(html.includes(`property="og:image" content="${image}"`) && html.includes(`name="twitter:image" content="${image}"`) && html.includes('name="twitter:card" content="summary_large_image"'), '13 미리보기 그림 태그 (전체 주소 · 큰 카드)');
+  eq([png.subarray(1, 4).toString(), png.readUInt32BE(16), png.readUInt32BE(20), png.length < 1_000_000], ['PNG', 1200, 630, true], '13 미리보기 그림: 1200x630 PNG · 1MB 미만');
   eq((html.match(/<h1 class="title-heading is-brand"[^>]*>오드 룰렛<span lang="en">ODD ROULETTE<\/span><\/h1>/g) ?? []).length, 2, '13 타이틀 · 로그인 화면의 로고');
   ok(read('../src/ui/app.js').includes("setHtml(el.titleHeading, '오드 룰렛<span lang=\"en\">ODD ROULETTE</span>');"), '13 결과 화면에서 돌아와도 같은 로고');
   const shown = ['../index.html', '../manifest.webmanifest', '../capacitor.config.json', '../android/app/src/main/res/values/strings.xml', '../style.css', '../src/ui/app.js', '../src/ui/multiplayer.js', '../src/ui/loginGate.js', '../src/ui/guide.js', '../src/ui/monetization.js', '../src/ui/attendance.js'];

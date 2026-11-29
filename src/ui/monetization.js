@@ -13,6 +13,7 @@
  *        · 그 밖에는 원래 광고 흐름 그대로
  *   ② 타이틀 화면 — [게임 시작] 아래에 황금빛 [스타터 팩 80% 할인](미구매자만) · [VIP 광고 스킵 패스](미보유자만). 결과 화면(.is-result)에서는 숨긴다.
  *      결과 화면의 광고 버튼 위에는 '광고 없이 즉시' 안내 한 줄 (패스·보호권 보유자에게만).
+ *      결제를 쓸 수 없는 곳(platformBridge.isAvailable('purchase') 가 false — 공개 웹 · 앱)에서는 두 상품 버튼을 아예 보이지 않는다.
  *   ③ 결제 팝업 — <dialog class="mz-dialog">: 상품 안내 → [결제하기] → platformBridge.purchaseProduct → 성공해야만 지급 → 영수증.
  *   ④ 화면 동기화 — 지급 뒤 app.js 가 이미 듣고 있는 visibilitychange 를 한 번 태운다 (app.js 는 그 핸들러에서 profile.reload() 후 지갑 · 스킨 · 타이틀을 다시 그린다).
  *      같은 시점에 document 로 CustomEvent('lastchamber:profile-changed') 도 내보낸다 → 나중에 app.js 가 이 이벤트를 직접 듣게 바꾸면 visibilitychange 우회는 지워도 된다.
@@ -180,16 +181,8 @@ function mountUi({ profile, bridge = platformBridge, doc = document }) {
   const status = h('p', 'mz-status'); // 보유 현황: VIP 활성 · 연승 보호권 N회
   const offers = h('div', 'mz-offers');
   offers.append(starterBtn, vipBtn, status);
-  // 결제 SDK 가 아직 없는 곳(공개 웹 등): 상품 버튼은 보이되 '준비 중'으로 잠근다 — 결제창이 뜨지 않으니 무료로 지급될 일도 없다
-  if (typeof bridge.isAvailable === 'function' && !bridge.isAvailable('purchase')) {
-    starterBtn.querySelector('.mz-badge').textContent = '준비 중';
-    vipBtn.querySelector('b').textContent = '준비 중';
-    for (const btn of [starterBtn, vipBtn]) {
-      btn.disabled = true;
-      btn.classList.add('is-soon');
-      btn.setAttribute('aria-label', `${btn.getAttribute('aria-label')} — 결제 준비 중`);
-    }
-  }
+  // 결제 SDK 가 아직 없는 곳(공개 웹 등)에서는 팔 수 없는 상품 · 할인 표시를 걸어 두지 않는다 — 버튼을 숨긴다 (syncOffers)
+  const canBuy = () => typeof bridge.isAvailable !== 'function' || bridge.isAvailable('purchase');
   btnStart.after(offers);
 
   // ── 결과 화면: 광고 버튼 위 안내 한 줄 ──
@@ -211,8 +204,8 @@ function mountUi({ profile, bridge = platformBridge, doc = document }) {
 
   function syncOffers() {
     profile.reload();
-    starterBtn.hidden = profile.starterPurchased;
-    vipBtn.hidden = profile.hasNoAdsPass;
+    starterBtn.hidden = !canBuy() || profile.starterPurchased;
+    vipBtn.hidden = !canBuy() || profile.hasNoAdsPass;
     const parts = [];
     if (profile.hasNoAdsPass) parts.push('VIP 광고 스킵 활성');
     if (profile.streakShields > 0) parts.push(`연승 보호권 ${profile.streakShields}회`);

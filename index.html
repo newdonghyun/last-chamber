@@ -5,16 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#050506" />
   <meta name="color-scheme" content="dark" />
-  <meta name="description" content="실탄과 공포탄, 7종 아이템으로 판을 뒤집는 실시간 1:1 리볼버 심리전 웹게임" />
+  <meta name="description" content="실탄일까 공포탄일까? 링크 하나로 친구와 붙는 1:1 눈치싸움" />
   <!-- 링크 공유 미리보기 (카카오톡 · 디스코드 · SNS). og:url 은 두지 않는다 — 두면 ?room= 초대 코드가 빠진 주소로 안내하는 곳이 있다 -->
   <meta property="og:type" content="website" />
   <meta property="og:locale" content="ko_KR" />
   <meta property="og:site_name" content="오드 룰렛" />
   <meta property="og:title" content="오드 룰렛 (ODD ROULETTE)" />
-  <meta property="og:description" content="실탄과 공포탄, 7종 아이템으로 판을 뒤집는 실시간 1:1 리볼버 심리전 웹게임" />
-  <meta name="twitter:card" content="summary" />
+  <meta property="og:description" content="실탄일까 공포탄일까? 링크 하나로 친구와 붙는 1:1 눈치싸움" />
+  <!-- 미리보기 그림은 전체 주소여야 한다 (SNS 수집기는 상대 경로를 못 읽는다) — 서버 주소를 옮기면 아래 두 곳도 함께 -->
+  <meta property="og:image" content="https://last-chamber-aaz9.onrender.com/assets/og-image.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="오드 룰렛 — 실탄일까, 공포탄일까?" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://last-chamber-aaz9.onrender.com/assets/og-image.png" />
   <meta name="twitter:title" content="오드 룰렛 (ODD ROULETTE)" />
-  <meta name="twitter:description" content="실탄과 공포탄, 7종 아이템으로 판을 뒤집는 실시간 1:1 리볼버 심리전 웹게임" />
+  <meta name="twitter:description" content="실탄일까 공포탄일까? 링크 하나로 친구와 붙는 1:1 눈치싸움" />
   <!-- PWA: 홈 화면에 추가하면 주소창 없이 앱처럼 전체 화면으로 실행 (Android Chrome · iOS Safari) -->
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="apple-touch-icon" href="./assets/icons/apple-touch-icon.png" />
@@ -37,7 +43,7 @@
 <body>
   <!--
     ODD ROULETTE 화면 (요소·상태 클래스 목록은 style.css 맨 위 'JS 연결 계약')
-    · 시작 화면(#login-modal): 처음 오면 [회원가입]이 기본 탭 — 아이디 · 비밀번호(눈 아이콘) · 닉네임(입력을 멈추면 중복 확인, 통과해야 가입 버튼이 켜진다) → 가입 즉시 로그인 · 로비 진입 (이 기기에서 쓰던 아이디가 있으면 [로그인]) / 로그인 토큰을 이 기기에 저장, 다음부터 자동 로그인 · [로그인 없이 AI 맛보기] = AI 딜러 연습만 · 초대 링크(?room=코드)로 오면 가입 직후 그 친선방에 자동 입장
+    · 시작 화면(#login-modal): 처음 온 사람에게는 [바로 해 보기](가입 없이 곧바로 AI 판) + [로그인 · 회원가입]만 보인다. 가입 화면을 펼치면 [회원가입]이 기본 탭 — 아이디 · 비밀번호(눈 아이콘) · 닉네임(입력을 멈추면 중복 확인, 통과해야 가입 버튼이 켜진다) → 가입 즉시 로그인 · 로비 진입 (이 기기에서 쓰던 아이디가 있으면 [로그인]) / 로그인 토큰을 이 기기에 저장, 다음부터 자동 로그인 · [로그인 없이 AI 맛보기] = AI 딜러 연습만 · 초대 링크(?room=코드)로 오면 가입 직후 그 친선방에 자동 입장
       → 타이틀. 타이틀 우상단 계정 버튼(#btn-account) → #account-modal 닉네임 [변경] · 로그아웃 (손님이면 로그인 화면)
     · 타이틀(#start-modal, 경기가 끝나면 결과 화면으로 재사용) → 게임 시작 / 프로필 & 랭킹(#profile-modal, 좌상단 미니 카드) / 상점 & 무기고(#store-modal: 총기 · 테이블 · 암시장 상자 & 이펙트 · 도발 액션 4탭) / 룰 & 도감(#rules-modal)
     · 인게임: 상단 딜러 · 중앙 테이블 · 하단 플레이어 (100dvh 안에 스크롤 없이). 상단 모서리에 [항복](온라인 대전 — 서버가 정산) / [나가기](AI 연습 — 기록 없음) 버튼(#btn-leave) → 확인 모달(#leave-modal). 장착한 도발이 있으면 테이블 우상단 구석에 작은 도발 버튼(#btn-taunt), 쓰면 테이블 중앙에 #taunt-fx 연출
@@ -799,7 +805,14 @@
       <div class="title-logo">
         <p class="title-kicker">UNDERGROUND · NOIR</p>
         <h1 class="title-heading is-brand" id="login-title">오드 룰렛<span lang="en">ODD ROULETTE</span></h1>
-        <p class="title-sub" id="login-lead">이름을 정하고 — 바로 테이블에 앉는다</p>
+        <p class="title-sub" id="login-lead">실탄일까, 공포탄일까?<br />링크 하나로 친구와 붙는 1:1 눈치싸움</p>
+      </div>
+      <!-- 처음 온 사람의 첫 모습: 가입 없이 바로 AI 판. 가입 · 로그인은 원할 때(또는 온라인 대전을 누를 때) (loginGate.js setView) -->
+      <div class="login-intro">
+        <button class="title-btn title-btn-play login-try" id="login-try" type="button">
+          <span class="title-btn-main">바로 해 보기</span><span class="title-btn-sub">가입 없이 AI 딜러와 한 판</span>
+        </button>
+        <button class="login-more" id="login-more" type="button">로그인 · 회원가입 <small>친구 대전 · 랭킹전</small></button>
       </div>
       <!-- [로그인] [회원가입] 탭 — 같은 폼, 회원가입이면 닉네임 칸이 더 보인다 (loginGate.js) -->
       <div class="login-tabs" role="tablist" aria-label="로그인 · 회원가입">

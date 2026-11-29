@@ -982,6 +982,9 @@ window.addEventListener('lastchamber:signed-in', (e) => {
   if (e?.detail?.created) openLobby();
 });
 
+/** 시작 화면의 [바로 해 보기] (loginGate.js): 로비를 거치지 않고 AI 딜러 판 */
+window.addEventListener('lastchamber:play-solo', () => startSolo());
+
 /** 온라인 대전은 로그인한 계정만 — 손님이면 로그인 화면을 부르고 false */
 function needLogin() {
   if (loggedIn()) return false;

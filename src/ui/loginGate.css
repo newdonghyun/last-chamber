@@ -1,7 +1,7 @@
 /*
  * ODD ROULETTE - 시작 화면 로그인 · 계정 창 (src/ui/loginGate.js) 전용 스타일
  *   · html.needs-login  src/ui/sessionBoot.js 가 첫 화면 전에 붙인다 → 로그인 화면을 처음부터 보여 주고 타이틀은 숨긴다
- *   · #login-modal.login-gate   시작 화면: [로그인] [회원가입] 탭 · 둘러보기        · #account-modal.acct-modal   닉네임 [변경] · 로그아웃
+ *   · #login-modal.login-gate   시작 화면: [data-view] intro(바로 해 보기) · form([로그인] [회원가입] 탭 · 둘러보기)        · #account-modal.acct-modal   닉네임 [변경] · 로그아웃
  *   · .title-hud .hud-right      타이틀 우상단: 보유 탄피(#wallet) + 계정 버튼(#btn-account)
  *   색 · 글꼴은 style.css :root 토큰을 그대로 쓴다. backdrop-filter · 큰 블러 · 무한 애니메이션은 쓰지 않는다 (모바일 WebView 깜빡임 방지).
  */
@@ -126,6 +126,25 @@ html.needs-login .title-screen { visibility: hidden; } /* 로그인 전에는 �
   box-shadow: inset 0 0 0 1px rgba(201, 163, 91, .45);
 }
 .login-invite[hidden] { display: none; }
+/* 처음 온 사람의 첫 모습(intro)과 가입 칸(form) — data-view 는 loginGate.js 가 정한다. 정하기 전에는 로고만 보인다 */
+.login-gate:not([data-view="form"]) :is(.login-tabs, .login-invite, .login-form, .login-guest, .login-note) { display: none; }
+.login-gate:not([data-view="intro"]) .login-intro { display: none; }
+.login-gate[data-view="intro"] .title-sub { color: var(--ink); font-size: 15px; letter-spacing: .08em; line-height: 1.7; word-break: keep-all; } /* 첫 화면의 한 줄 소개는 또렷하게 */
+.login-intro { width: 100%; display: grid; justify-items: center; gap: 14px; margin-top: 8px; }
+.login-try { width: 100%; min-height: 78px; }
+.login-more {
+  min-height: 44px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  font: 800 14px/1 var(--font-ui);
+  color: var(--brass-hi);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px rgba(201, 163, 91, .5);
+}
+.login-more small { margin-left: 8px; font-size: 11px; font-weight: 600; color: var(--ink-dim); }
+.login-more:focus-visible { outline: 2px solid var(--brass-hi); outline-offset: 2px; }
 /* 로그인 없이 둘러보기 (AI 딜러 연습만) */
 .login-guest {
   min-height: 34px;
