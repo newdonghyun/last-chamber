@@ -144,9 +144,7 @@ function blocked() {
   if (!titleScreen?.open && !lobby?.open) return true; // 게임 중
   if (lobby?.open) {
     if (lobby.classList.contains('is-busy') || lobby.querySelector('[data-ui="menu"]')?.hidden) return true; // 입장 · 대기 · 매칭 중
-  } else if (titleScreen.classList.contains('is-result')) {
-    return true; // 결과 화면 (보상 연출을 가리지 않는다)
-  }
+  } // 판 결과 오버레이는 타이틀이 닫힌 상태라 위의 '게임 중'에 걸린다
   return [...document.querySelectorAll('dialog[open]')].some((d) => d !== titleScreen && d !== lobby && d !== dialog); // 로그인 · 상점 · 계정 창 등
 }
 

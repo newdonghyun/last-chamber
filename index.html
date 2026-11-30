@@ -494,28 +494,6 @@
         <p class="title-sub" id="title-sub">마지막 약실의 주인은 누구인가</p>
       </div>
 
-      <!-- 경기 결과 (결과 화면에서만 — 타이틀의 다른 요소는 숨긴다): 승패 · 받은 탄피 · 나가는 버튼 -->
-      <section class="result" id="result" aria-labelledby="result-title" hidden>
-        <h2 class="result-title" id="result-title" lang="en">VICTORY</h2>
-        <p class="result-brass" aria-label="받은 탄피"><svg aria-hidden="true"><use href="#i-brass"></use></svg><b id="reward-total">+0</b></p>
-        <p class="reward-note" id="reward-note" role="status" aria-live="polite"></p>
-        <!-- 광고를 실제로 쓸 수 있는 곳에서만 보인다 -->
-        <div class="reward-actions" id="reward-actions" hidden>
-          <button class="ad-btn" id="btn-double" type="button" hidden>
-            <span class="ad-btn-icon"><svg aria-hidden="true"><use href="#i-ad"></use></svg></span>
-            <span class="ad-btn-text"><b>광고 보고 보상 2배 받기</b><small id="double-sub">+0 탄피 추가 지급</small></span>
-          </button>
-          <button class="ad-btn is-protect" id="btn-protect" type="button" hidden>
-            <span class="ad-btn-icon"><svg aria-hidden="true"><use href="#i-ad"></use></svg></span>
-            <span class="ad-btn-text"><b>광고 보고 연승 기록 보호하기</b><small id="protect-sub">연승 유지</small></span>
-          </button>
-        </div>
-        <div class="result-buttons">
-          <button class="title-btn title-btn-play" id="btn-again" type="button"><span class="title-btn-main">다시 하기</span></button>
-          <button class="title-btn title-btn-howto" id="btn-to-lobby" type="button"><span class="title-btn-main">로비로 돌아가기</span></button>
-        </div>
-      </section>
-
       <div class="title-actions">
         <p class="trial-note" id="trial-note" hidden></p>
         <button class="title-btn title-btn-play" id="btn-start" type="button">
@@ -529,6 +507,32 @@
         </button>
       </div>
       <p class="title-note">음악 · 효과음이 재생됩니다 · 헤드폰 권장</p>
+    </div>
+  </dialog>
+
+  <!-- ───────── 판 결과: 판 화면 위에 어둠만 깔고 글자와 1px 선 (상자 · 아이콘 없음) ───────── -->
+  <dialog class="result" id="result" aria-labelledby="result-title" aria-describedby="result-shells">
+    <div class="result-stage">
+      <p class="result-kicker" lang="en">ROUND OVER</p>
+      <h2 class="result-title" id="result-title" lang="en">VICTORY</h2>
+      <span class="result-rule" aria-hidden="true"></span>
+      <p class="result-shells" id="result-shells" lang="en"><b id="reward-total">± 0</b> SHELLS</p>
+      <!-- 광고를 실제로 쓸 수 있는 곳에서만 보인다 -->
+      <div class="reward-actions" id="reward-actions" hidden>
+        <button class="ad-btn" id="btn-double" type="button" hidden>
+          <span class="ad-btn-icon"><svg aria-hidden="true"><use href="#i-ad"></use></svg></span>
+          <span class="ad-btn-text"><b>광고 보고 보상 2배 받기</b><small id="double-sub">+0 탄피 추가 지급</small></span>
+        </button>
+        <button class="ad-btn is-protect" id="btn-protect" type="button" hidden>
+          <span class="ad-btn-icon"><svg aria-hidden="true"><use href="#i-ad"></use></svg></span>
+          <span class="ad-btn-text"><b>광고 보고 연승 기록 보호하기</b><small id="protect-sub">연승 유지</small></span>
+        </button>
+      </div>
+      <p class="reward-note" id="reward-note" role="status" aria-live="polite"></p>
+      <div class="result-buttons">
+        <button class="result-link" id="btn-to-lobby" type="button" lang="en">LOBBY</button>
+        <button class="result-link" id="btn-again" type="button" lang="en">REMATCH</button>
+      </div>
     </div>
   </dialog>
 

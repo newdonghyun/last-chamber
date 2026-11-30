@@ -809,19 +809,27 @@ function memoryStorage(initial = {}) {
 
   ok(/id="btn-lobby-sound"[^>]*data-sound-toggle/.test(html) && /class="mp-sound" type="button" data-sound-toggle/.test(lobby), '16 타이틀 · 대전 로비 머리줄에 소리 토글');
   ok(app.includes("if (ev.target instanceof Element && ev.target.closest('[data-sound-toggle]')) setMuted(!soundPrefs.muted);"), '16 토글은 게임 안 소리 설정과 같은 음소거');
-  ok(/matchPending \|\| el\.login\?\.open/.test(fn('lobbyMusicWanted')) && /!el\.title\.classList\.contains\('is-result'\)/.test(fn('lobbyMusicWanted')) && /vs-screen/.test(fn('lobbyMusicWanted')), '16 로비 BGM: 로그인 화면 · 매칭 뒤 · VS · 결과 화면에서는 끈다');
+  ok(/matchPending \|\| el\.login\?\.open/.test(fn('lobbyMusicWanted')) && /return lobbyOpen\(\) \|\| el\.title\.open;/.test(fn('lobbyMusicWanted')) && /vs-screen/.test(fn('lobbyMusicWanted')), '16 로비 BGM: 로그인 화면 · 매칭 뒤 · VS · 결과 화면에서는 끈다');
   ok(/window\.addEventListener\('pvp:start', \(\) => \{\s*matchPending = true;\s*syncLobbyMusic\(\);/.test(app) && app.indexOf("window.addEventListener('pvp:start'") < app.indexOf('initPvp({'), '16 매칭이 성사되면 곧바로 페이드아웃 (참가비 부족 취소보다 먼저)');
   ok(/sound\.stopCountdown\(\);/.test(fn('handleShoot')) && fn('handleShoot').indexOf('sound.stopCountdown()') < fn('handleShoot').indexOf('fireSequence'), '16 격발을 고르면 총소리보다 먼저 긴장 사운드를 끊는다');
   ok(/sound\.stopCountdown\(\);/.test(fn('handleItem')) && /sound\.stopCountdown\(\);/.test(fn('stopTimer')) && /if \(busy \|\| isPaused\(\)\) \{[^\n]*\n\s*sound\.stopCountdown\(\);/.test(fn('tickTimer')), '16 아이템 사용 · 턴 넘김 · 판 종료 · 연출 · 일시정지에도 정지');
   ok(/syncCountdown\(timer\.remaining\);/.test(fn('tickTimer')) && /sound\.setCountdown\(inMatch && !isPaused\(\) && gameSoundOk\(\) \? remaining : null\)/.test(fn('syncCountdown')), '16 내 턴: 게임 화면에서 흐르는 시간만');
   ok(/startFoeTimer\(token\);/.test(fn('advance')) && /pvpRemainingMs\(TURN_MS\)/.test(fn('startFoeTimer')) && /syncCountdown\(left\)/.test(fn('startFoeTimer')), '16 PvP 상대 턴도 서버의 남은 시간으로');
 
-  const result = html.slice(html.indexOf('id="result"'), html.indexOf('class="title-actions"'));
-  ok(['result-title', 'reward-total', 'btn-again', 'btn-to-lobby'].every((id) => result.includes(`id="${id}"`)) && /로비로 돌아가기/.test(result) && /다시 하기/.test(result), '16 결과 화면: VICTORY/DEFEAT · 탄피 · 로비로 · 다시 하기');
+  const from = html.indexOf('<dialog class="result" id="result"');
+  const result = html.slice(from, html.indexOf('</dialog>', from));
+  const titleScreen = html.slice(html.indexOf('id="start-modal"'), html.indexOf('</dialog>', html.indexOf('id="start-modal"')));
+  ok(from > 0 && !titleScreen.includes('result-title'), '16 결과는 타이틀 창이 아니라 별도의 오버레이');
+  ok(['result-title', 'reward-total', 'btn-again', 'btn-to-lobby'].every((id) => result.includes(`id="${id}"`)) && />ROUND OVER</.test(result) && /> SHELLS</.test(result.replace('</b>', '>')) && />LOBBY</.test(result) && />REMATCH</.test(result), '16 ROUND OVER · VICTORY/DEFEAT · 선 · SHELLS · LOBBY / REMATCH');
+  ok(!/title-btn|result-brass|i-brass/.test(result), '16 상자 버튼 · 탄피 아이콘 같은 장식은 없다');
   eq(['reward-lines', 'reward-streak', 'reward-mode', 'reward-rank', 'title-result', '획득 탄피'].filter((id) => html.includes(id)), [], '16 긴 설명 · 장식 문구는 없다');
   ok(!/SURVIVED|GAME<span>OVER|PLAY AGAIN/.test(app) && /setText\(el\.resultTitle, won \? 'VICTORY' : 'DEFEAT'\)/.test(fn('showResult')), '16 승패는 영문 타이틀로만');
-  ok(/\.title-screen\.is-result :is\(\.title-hud, \.title-art, \.title-logo, \.title-actions, \.title-note\) \{ display: none; \}/.test(css) && /\.result-title\.is-win/.test(css) && /\.result-title\.is-lose/.test(css), '16 결과 화면에서는 타이틀 요소를 숨기고, 승 · 패 색');
-  ok(/el\.btnAgain\.hidden = mode === 'ranked';/.test(fn('showResult')) && /if \(mode === 'practice'\) rulesFirst\(\(\) => startGame\(\)\);\s*else window\.dispatchEvent\(new CustomEvent\('lastchamber:open-lobby'\)\);/.test(fn('playAgain')) && lobby.includes("window.addEventListener('lastchamber:open-lobby', () => openLobby());"), '16 [다시 하기]: 연습 · 친선만 (연습은 새 판, 친선은 대전 로비)');
+  ok(!/headline\([^\n]*'VICTORY'/.test(fn('endGame')) && /await wait\(RESULT_BEAT_MS\)/.test(fn('endGame')) && !/el\.title\.showModal/.test(fn('endGame')), '16 판이 끝나면 타이틀 창을 열지 않고, 승패 글자는 오버레이 한 번만');
+  ok(/\.result\.is-win \.result-title \{ color: #E5C158; \}/.test(css) && /\.result\.is-lose \.result-title \{ color: #C94A4A; \}/.test(css) && /rgba\(0, 0, 0, \.75\);\n  -webkit-backdrop-filter: blur\(4px\);\n  backdrop-filter: blur\(4px\);/.test(css) && /letter-spacing: \.35em;/.test(css) && !/is-result[^-]/.test(css), '16 승 · 패 색, 어둠 + 블러, 넓은 자간');
+  ok(/body\.is-result-open [^{]*\{ animation-play-state: paused !important; \}/.test(css.replace(/,\n/g, ', ')) && /classList\.add\('is-result-open'\)/.test(fn('showResult')) && /classList\.remove\('is-result-open'\)/.test(fn('closeResult')), '16 블러 뒤의 판 화면은 멈춰 둔다 (깜빡임 방지)');
+  ok(app.includes('const net = outcome.total + (outcome.refunded ?? 0) - fee;') && /tweenNumber\(el\.rewardTotal, 0, net, \{ format: shellText/.test(fn('showReward')), '16 탄피는 참가비 · 환불을 반영한 증감');
+  ok(/!el\.result\.open/.test(app.match(/const onGameScreen = [^\n]*/)?.[0] ?? '') && app.includes('if (el.title.open || el.result.open ||'), '16 결과가 떠 있으면 인게임 소리 · 단축키가 나지 않는다');
+  ok(/el\.btnAgain\.hidden = mode === 'ranked';/.test(fn('showResult')) && /if \(mode === 'practice'\) \{\s*rulesFirst\(\(\) => startGame\(\)\);/.test(fn('playAgain')) && /backToTitle\(\);\s*window\.dispatchEvent\(new CustomEvent\('lastchamber:open-lobby'\)\);/.test(fn('playAgain')) && lobby.includes("window.addEventListener('lastchamber:open-lobby', () => openLobby());"), '16 REMATCH: 연습 · 친선만 (연습은 새 판, 친선은 대전 로비)');
   ok(/el\.btnDouble\.hidden = [^\n]*!adsReady/.test(fn('showReward')), '16 광고를 쓸 수 없는 곳에서는 광고 버튼이 없다');
 }
 

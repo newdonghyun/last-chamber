@@ -3,7 +3,7 @@
    --------------------------------------------------------------------------
    src/ui/monetization.js 가 만드는 요소만 꾸민다. style.css · app.js 는 건드리지 않고, 모든 클래스는 mz- 접두사.
    색·글꼴은 style.css :root 토큰(--brass · --ink · --font-ui …)을 쓰되, 토큰이 없어도 보이도록 fallback 을 둔다.
-   · .mz-offers     타이틀 화면 [게임 시작] 아래 상품 묶음 — 결과 화면(.title-screen.is-result)에서는 숨김
+   · .mz-offers     타이틀 화면 [게임 시작] 아래 상품 묶음
        .mz-starter  황금빛 스타터 팩 버튼 (.mz-badge = -80% 리본)    .mz-vip  VIP 광고 스킵 패스 버튼    .mz-status  보유 현황 알약
    · .mz-caption    결과 화면 광고 버튼 위 '광고 없이 즉시' 안내 (#reward-actions 맨 위, 패스·보호권 보유자만)
    · .mz-dialog     결제 팝업 (.is-starter | .is-vip · 결제 중 .is-busy · 영수증 .is-receipt)
@@ -21,7 +21,6 @@
 /* ── 타이틀 화면: [게임 시작] 아래 상품 묶음 ───────────────────────── */
 .mz-offers { display: grid; gap: 8px; }
 .mz-offers[hidden] { display: none; }
-.title-screen.is-result .mz-offers { display: none; } /* 결과 화면은 보상 패널 · 광고 버튼으로 이미 빠듯하다 */
 
 /* 황금빛 스타터 팩 버튼 */
 .mz-starter {

@@ -905,7 +905,7 @@ function rulesFirst(next) {
 /** 지금이 초대 입장을 시작해도 되는 때인가 (게임 중 · 결과 화면이 아니라 타이틀이나 로비) */
 function inviteScreenReady() {
   const title = document.getElementById('start-modal');
-  return dialog.open || Boolean(title?.open && !title.classList.contains('is-result'));
+  return dialog.open || Boolean(title?.open); // 판 결과 오버레이가 떠 있는 동안에는 타이틀이 닫혀 있다
 }
 
 /** 보관해 둔 초대 코드가 있으면 그 친선 비밀방 입장을 시작한다 → 맡았으면 true */
