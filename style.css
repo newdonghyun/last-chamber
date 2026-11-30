@@ -1563,7 +1563,8 @@ button.card:disabled::after { /* 사용 불가 빗금 */
   background: linear-gradient(90deg, transparent, var(--blood-hi), transparent);
   box-shadow: 0 0 10px var(--blood);
 }
-.title-result { font: 700 var(--fs-l)/1 var(--font-tech); letter-spacing: .24em; color: var(--ink); }
+.title-result { font: 700 var(--fs-l)/1.2 var(--font-tech); letter-spacing: .24em; text-indent: .24em; text-align: center; word-break: keep-all; color: var(--ink); }
+.title-result small { display: block; margin-top: 7px; font-size: .68em; letter-spacing: .2em; color: var(--ink-dim); }
 .title-result[hidden] { display: none; }
 
 .title-actions { display: grid; gap: 10px; width: min(100%, 340px); }

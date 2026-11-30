@@ -1720,7 +1720,8 @@ async function endGame(s, token) {
   el.titleHeading.classList.remove('is-brand');
   setHtml(el.titleHeading, won ? 'YOU<span>SURVIVED</span>' : 'GAME<span>OVER</span>'); // 같은 결과가 이어지면 다시 파싱하지 않는다
   el.titleSub.textContent = surrendered ? (won ? '상대가 테이블을 떠났다. 오늘 밤 마지막 약실은 당신의 것.' : '당신은 테이블을 떠났다. 다시 앉겠는가?') : vsFoe(won ? '딜러가 테이블 위에 쓰러졌다. 오늘 밤 마지막 약실은 당신의 것.' : '마지막 약실은 딜러의 것이었다. 다시 앉겠는가?');
-  el.titleResult.textContent = `${online ? 'OPPONENT' : 'DEALER'} ${s.opponent.wins} : ${s.me.wins} YOU${surrendered ? (won ? ' · 상대 항복' : ' · 항복') : ''}`;
+  el.titleResult.textContent = `${online ? 'OPPONENT' : 'DEALER'} ${s.opponent.wins} : ${s.me.wins} YOU`;
+  if (surrendered) el.titleResult.append(h('small', '', won ? '상대 항복' : '항복')); // 점수 아래 따로 한 줄 — 좁은 화면에서 글자 중간이 끊기지 않게
   el.titleResult.hidden = false;
   el.btnStart.querySelector('.title-btn-main').textContent = '다시 하기';
   el.btnStart.querySelector('.title-btn-sub').textContent = 'PLAY AGAIN';

@@ -74,7 +74,7 @@ const head = (port, urlPath) => new Promise((resolve, reject) => {
 
 
 /** 테스트 서버: 모두 127.0.0.1 에서 접속하므로 IP · 계정 제한을 넉넉히 둔다 (제한 자체는 Phase 14 에서 좁혀 검사) */
-const testServer = (options = {}) => createGameServer({ signupPer10Min: 10_000, signupPerDay: 10_000, roomsPerMinute: 10_000, joinFailsPerMinute: 10_000, maxSocketsPerIp: 10_000, ...options });
+const testServer = (options = {}) => createGameServer({ signupPer10Min: 10_000, signupPerDay: 10_000, roomsPerMinute: 10_000, joinFailsPerMinute: 10_000, maxSocketsPerIp: 10_000, eventsPerSec: 1000, ...options }); // eventsPerSec: 여러 판을 1초 안에 연달아 두면 기본 상한(30)에 걸려 surrender · join_queue 가 거절된다
 
 // ───────── 계정 도우미 ─────────
 const PASSWORD = 'secret-pass1';
