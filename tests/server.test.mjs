@@ -149,7 +149,7 @@ async function phase3() {
 
   // 14. 회원가입: 아이디(소문자로 맞춤) · 닉네임 중복 차단 · 규칙
   const a = await signupVia(port, '총잡이', { username: 'Gunner01' });
-  eq([a.username, a.nickname, a.me], ['gunner01', '총잡이', { nickname: '총잡이', avatarId: 'revolver', bio: '', wins: 0, losses: 0, games: 0, streak: 0, maxStreak: 0, mmr: 1000 }], '14 회원가입 → 계정 · 기본 전적 (아이디는 소문자로)');
+  eq([a.username, a.nickname, a.me], ['gunner01', '총잡이', { nickname: '총잡이', avatarId: 'revolver', bio: '', wins: 0, losses: 0, games: 0, streak: 0, maxStreak: 0, mmr: 1000, rank: null }], '14 회원가입 → 계정 · 기본 전적 (아이디는 소문자로)');
   ok(/^t1\.[0-9a-f-]{36}\.\d+\.[A-Za-z0-9_-]{43}$/.test(a.token) && /^[0-9a-f-]{36}$/.test(a.user_id), '14 로그인 토큰 · 서버가 만든 user_id');
   eq([(await api('signup', { username: 'GUNNER01', password: PASSWORD, nickname: '다른이름' })).error, (await api('signup', { username: 'other01', password: PASSWORD, nickname: '총잡이' })).error],
     ['USERNAME_TAKEN', 'NICKNAME_TAKEN'], '14 같은 아이디(대소문자 무관) · 같은 닉네임은 가입할 수 없다');
@@ -263,15 +263,18 @@ function fakeSupabase(rows = [], { accountColumns = true, walletColumns = true, 
     });
     return (r) => conds.some((f) => f(r));
   };
-  const query = (filters = [], sorts = [], lim = Infinity, bad = false) => {
+  const query = (filters = [], sorts = [], lim = Infinity, bad = false, counting = false) => {
     const run = () => {
       const out = [...table.values()].filter((r) => filters.every((f) => f(r)));
       for (const [c, asc] of [...sorts].reverse()) out.sort((x, y) => (asc ? x[c] - y[c] : y[c] - x[c]));
       return out.slice(0, lim).map((r) => ({ ...r }));
     };
-    const next = (more, sortMore = [], n = lim, col = '') => query([...filters, ...more], [...sorts, ...sortMore], n, bad || (!accountColumns && ACCOUNT.test(col)));
+    const next = (more, sortMore = [], n = lim, col = '') => query([...filters, ...more], [...sorts, ...sortMore], n, bad || (!accountColumns && ACCOUNT.test(col)), counting);
+    const answer = () => (counting ? { data: null, count: run().length, error: null } : { data: run(), error: null });
     return {
       eq: (c, v) => next([(r) => r[c] === v], [], lim, c),
+      neq: (c, v) => next([(r) => r[c] !== v], [], lim, c),
+      gt: (c, v) => next([(r) => r[c] > v], [], lim, c),
       ilike: (c, pattern) => { // % · _ 와일드카드 (\\ 로 이스케이프) · 대소문자 무시
         const body = pattern.replace(/\\(.)|([%_])|([.*+?^${}()|[\]\\])/g, (m, lit, wild, special) => (lit !== undefined ? lit.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : wild ? (wild === '%' ? '.*' : '.') : `\\${special}`));
         const re = new RegExp(`^${body}$`, 'i');
@@ -283,7 +286,7 @@ function fakeSupabase(rows = [], { accountColumns = true, walletColumns = true, 
       order: (c, o = {}) => next([], [[c, o.ascending !== false]]),
       limit: (n) => next([], [], n),
       maybeSingle: async () => (bad ? noColumn : { data: run()[0] ?? null, error: null }),
-      then: (res, rej) => Promise.resolve(bad ? noColumn : { data: run(), error: null }).then(res, rej),
+      then: (res, rej) => Promise.resolve(bad ? noColumn : answer()).then(res, rej),
     };
   };
   return {
@@ -292,7 +295,7 @@ function fakeSupabase(rows = [], { accountColumns = true, walletColumns = true, 
     addAccountColumns: () => { accountColumns = true; }, // ACCOUNT_SQL 을 실행한 것처럼
     addProfileColumns: () => { profileColumns = true; }, // PROFILE_SQL 을 실행한 것처럼
     from: () => ({
-      select: (cols = '*') => { calls.push('select'); return query([], [], Infinity, (!accountColumns && ACCOUNT.test(cols)) || (!walletColumns && WALLET.test(cols)) || (!profileColumns && PROFILE.test(cols))); },
+      select: (cols = '*', options = {}) => { calls.push('select'); return query([], [], Infinity, (!accountColumns && ACCOUNT.test(cols)) || (!walletColumns && WALLET.test(cols)) || (!profileColumns && PROFILE.test(cols)), options.head === true); },
       insert: async (row) => {
         calls.push('insert');
         if (!accountColumns && Object.keys(row).some((k) => ACCOUNT.test(k))) return noColumn;
@@ -386,7 +389,7 @@ async function phase4() {
   const again = testServer({ quiet: true, onError, supabaseClient: db, authSecret: 'test-secret' });
   const port2 = await again.start(0, '127.0.0.1');
   const R2 = await client(port2, { token: r.token });
-  eq((await R2.call('register_player', {})).me, { nickname: '중수', avatarId: 'revolver', bio: '', wins: 1, losses: 0, games: 1, streak: 1, maxStreak: 1, mmr: 1025 }, '24 재시작 뒤 토큰 → DB 계정 · 전적');
+  eq((await R2.call('register_player', {})).me, { nickname: '중수', avatarId: 'revolver', bio: '', wins: 1, losses: 0, games: 1, streak: 1, maxStreak: 1, mmr: 1025, rank: 2 }, '24 재시작 뒤 토큰 → DB 계정 · 전적');
   await again.stop();
 
   // 25. 계정 컬럼이 없는 테이블 (ACCOUNT_SQL 실행 전): 서버는 돌고 가입 · 로그인만 안내와 함께 막는다 → SQL 실행 뒤 다시 켜지 않아도 된다
@@ -1131,6 +1134,63 @@ async function phase15() {
   ok(/add column if not exists avatar_id text default 'revolver'/.test(PROFILE_SQL) && /add column if not exists bio text default ''/.test(PROFILE_SQL) && /char_length\(bio\) <= 24/.test(PROFILE_SQL), '97 PROFILE_SQL: 기본값 · 24자 제한');
 }
 
+// ───────── Phase 16: 내 실제 순위 (TOP 10 과 같은 기준) ─────────
+async function phase16() {
+  const server = testServer({ quiet: true, onError, authSecret: 'test-secret', standingPerMinute: 40 });
+  const port = await server.start(0, '127.0.0.1');
+  const api = apiOf(port);
+  const [A, B, C, D, E] = [await player(port, '순위갑'), await player(port, '순위을'), await player(port, '순위병'), await player(port, '순위정'), await player(port, '순위무')];
+  const standing = (who) => api('standing', who ? { token: who.account.token } : {});
+  const idOf = (who) => who.account.user_id;
+
+  eq([A.account.me.rank, (await standing(A)).me.rank, (await standing(A)).top.length], [null, null, 0], '98 랭킹전 0판 = 순위 없음(배치 전)');
+  server.users.recordMatch(idOf(A), idOf(B)); // A 1025 · B 980
+  server.users.recordMatch(idOf(C), idOf(D)); // C 1025 · D 980
+  const ranks = [(await standing(A)).me.rank, (await standing(C)).me.rank, (await standing(B)).me.rank, (await standing(D)).me.rank, (await standing(E)).me.rank];
+  eq(ranks, [1, 1, 3, 3, null], '99 MMR · 승수가 같으면 공동 순위 (1 · 1 · 3 · 3), 0판은 null');
+  const board = await standing(B);
+  eq([board.top.map((r) => r.rank), board.top.find((r) => r.isMe).nickname, board.me.rank, board.me.wins, board.me.losses], [[1, 1, 3, 3], '순위을', 3, 0, 1], '99 TOP 10 의 순위와 내 순위가 같다');
+  const socketMe = (await A.call('register_player', {}));
+  eq([socketMe.me.rank, (await A.call('get_leaderboard', {})).me.rank], [1, 1], '99 register_player · get_leaderboard 의 me 에도 순위');
+  eq([(await api('login', { username: B.account.username, password: PASSWORD })).me.rank], [3], '99 로그인 응답에도 순위');
+  const guest = await standing(null);
+  eq([guest.ok, guest.me, guest.top.length, guest.top.some((r) => r.isMe)], [true, null, 4, false], '100 손님: TOP 10 만 (내 줄 없음)');
+  eq([(await api('standing', { token: 'nope' })).status, JSON.stringify(board).includes(idOf(A))], [401, false], '100 틀린 토큰은 거절 · 유저 ID 는 싣지 않는다');
+
+  // 실제 랭킹전이 끝난 직후 새 순위 (B 980 → 1005, A 1025 → 1005: 둘은 C 1025 다음의 공동 2위)
+  const before = (await standing(B)).me.rank;
+  const [m] = await queueMatch(B, A);
+  await finishRound1(B, A, m.code);
+  await A.call('surrender');
+  await B.waitFor('game_over', (x) => x.code === m.code);
+  const after = await standing(B);
+  eq([before, after.me.rank, after.me.wins, after.me.losses, after.me.mmr, after.top[0].mmr], [3, 2, 1, 1, 1005, 1025], '101 판이 끝난 직후의 조회에 바로 반영 (B 3위 → 2위 · 1승 1패 · 1005)');
+  eq((await standing(A)).me.mmr, 1005, '101 진 쪽도');
+  server.users.recordMatch(idOf(B), idOf(C));
+  eq([(await standing(B)).me.rank, (await standing(C)).me.rank], [1, 2], '101 순위가 뒤바뀌면 바로');
+
+  let limited = null;
+  for (let i = 0; i < 40 && !limited; i += 1) { const r = await standing(null); if (!r.ok) limited = r; }
+  eq([limited?.error, limited?.status], ['RATE_LIMITED', 429], '102 IP 당 조회 횟수 제한');
+  await server.stop();
+
+  // DB: TOP 10 과 같은 대상(계정 · 1판 이상)만 세고, 개수 조회만 쓴다
+  const me = randomUUID();
+  const row = (user_id, nickname, mmr, wins, losses, username = nickname) => ({ user_id, nickname, username, password_hash: null, wins, losses, streak: 0, max_streak: 0, mmr });
+  const db = fakeSupabase([
+    { ...row(me, '나', 1100, 5, 2, 'rankme'), password_hash: await hashPassword(PASSWORD) },
+    row(randomUUID(), '위', 1200, 9, 1), row(randomUUID(), '동점승많', 1100, 6, 3), row(randomUUID(), '동점', 1100, 5, 9),
+    row(randomUUID(), '아래', 900, 1, 5), row(randomUUID(), '영판', 5000, 0, 0), row(randomUUID(), '옛행', 3000, 9, 9, null),
+  ]);
+  const dbServer = testServer({ quiet: true, onError, supabaseClient: db, authSecret: 'test-secret' });
+  const dbPort = await dbServer.start(0, '127.0.0.1');
+  const login = await apiOf(dbPort)('login', { username: 'rankme', password: PASSWORD });
+  eq([login.me.rank, login.me.wins, login.me.losses], [3, 5, 2], '103 DB: 나보다 앞선 계정(MMR → 승수) 수 + 1 (0판 · 계정 아닌 행 제외)');
+  const dbBoard = await apiOf(dbPort)('standing', { token: login.token });
+  eq([dbBoard.top.map((r) => [r.rank, r.nickname]), dbBoard.me.rank], [[[1, '위'], [2, '동점승많'], [3, '나'], [3, '동점'], [5, '아래']], 3], '103 DB: TOP 10 의 순위와 같다');
+  await dbServer.stop();
+}
+
 // ───────── Phase 12: 친선 비밀방 초대 — 방장이 링크를 보내러 자리를 비워도 방이 남는다 ─────────
 async function phase12() {
   const server = testServer({ quiet: true, onError, userDataFile: null, authSecret: 'test-secret', hostAwayMs: 700 });
@@ -1613,6 +1673,7 @@ try {
   await phase13();
   await phase14();
   await phase15();
+  await phase16();
 } catch (err) {
   fails.push(`테스트 중단: ${err.message}`);
   console.log(`  ✗ 테스트 중단: ${err.stack ?? err.message}`);

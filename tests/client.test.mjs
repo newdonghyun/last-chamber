@@ -24,6 +24,8 @@ import { AVATAR_DEFS, avatarMarkup } from '../src/ui/avatarArt.js';
 import { myLook, rememberLook } from '../src/ui/myCard.js';
 import { updateProfile } from '../src/ui/accountApi.js';
 import { VERSUS_MS, versusRecord } from '../src/ui/versus.js';
+import { myStanding, rememberStanding, rankText, rateText, topRank } from '../src/ui/myStanding.js';
+import { fetchStanding } from '../src/ui/accountApi.js';
 import { CHEST_ITEMS, chestOdds, buildVirtualLadder } from '../src/ui/storeData.js';
 import { PlayerProfile, STORAGE_KEY, MMR as CLIENT_MMR, REWARD } from '../src/ui/storeData.js';
 import { parseInviteCode, buildInviteLink, rememberInvite, peekInvite, clearInvite, cleanInviteUrl, captureInvite, INVITE_KEY } from '../src/ui/invite.js';
@@ -747,13 +749,53 @@ function memoryStorage(initial = {}) {
   const html = read('../index.html');
   const app = read('../src/ui/app.js');
   const lobby = read('../src/ui/multiplayer.js');
-  ok(/class="mp-me"[\s\S]*?data-ui="me-avatar"[\s\S]*?data-ui="me-bio"[\s\S]*?data-act="edit-profile">프로필 꾸미기/.test(lobby) && /승률 \$\{formatWinRate\(r\.wins, r\.losses\)\}/.test(lobby), '14 로비: 내 프로필 카드(아바타 · 닉네임 · 소개 · 전적 · 승률) + [프로필 꾸미기]');
+  ok(/class="mp-me"[\s\S]*?data-ui="me-avatar"[\s\S]*?data-ui="me-bio"[\s\S]*?data-ui="me-rank"[\s\S]*?data-ui="me-rate"[\s\S]*?data-act="edit-profile">프로필 꾸미기/.test(lobby), '14 로비: 내 프로필 카드(아바타 · 닉네임 · 소개 · 전적 · 승률) + [프로필 꾸미기]');
   ok(/avatarNode\(r\.avatarId, 'is-sm'\)/.test(lobby) && /avatarNode\(entry\.avatarId, 'is-sm'\)/.test(app), '14 랭킹 · 순위표 닉네임 옆에 아바타');
   ok(['foe-avatar', 'foe-record', 'me-avatar', 'me-record', 'pc-avatar', 'pf-profile'].every((id) => html.includes(`id="${id}"`)) && html.includes('src="./src/ui/profileEditor.js"') && html.includes('href="./src/ui/profile.css"'), '14 인게임 양쪽 아바타 · 전적 자리 · 편집 창 · 스타일 연결');
   ok(/showVersus\([\s\S]{0,200}?\.then\(\(\) => \{ if \(pvpOpponent\(\) === foe\) startGame\(true\); \}\)/.test(app) && /pvpResumed\(\) \|\| !me \|\| !foe/.test(app), '14 매칭이 성사되면 VS 연출 뒤에 판 (다시 들어온 판은 바로)');
   ok(/setText\(el\.foeRecord, 'AI 연습 상대'\)/.test(app), '14 AI 연습전에도 딜러 프로필');
   const style = read('../style.css').replace(/\r\n/g, '\n');
   eq(['.nick-form {\n  display: grid;', '.pf-heading', '.nick-form label', '.nick-row {', '.nick-msg {', '.pf-stats {', '.pf-stat dd', '.lb-summary {'].filter((rule) => !style.includes(rule)), [], '14 프로필 창의 닉네임 칸 · 전적표 모양은 그대로');
+}
+
+// ───────── 15. 내 랭킹 순위 · 승률 표시 ─────────
+{
+  eq([rankText(null), rankText({ rank: null }), rankText({ rank: 1 }), rankText({ rank: 42 })], ['-', '배치 전', '#1', '#42'], '15 순위 문구: 모름 · 배치 전 · #n');
+  eq([rateText(5, 2), rateText(0, 0), rateText(0, 3)], ['71.4% (5승 2패)', '- (0승 0패)', '0.0% (0승 3패)'], '15 승률 문구: 수치 + 승패 판수');
+  eq([1, 2, 3, 4, 0, null].map(topRank), ['1', '2', '3', '', '', ''], '15 1~3위만 골드 · 실버 · 브론즈');
+
+  const mem = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)) }; };
+  const storage = mem();
+  const me = { userId: 'u1', isLoggedIn: true, token: 't1.x' };
+  const rec = { rank: 2, wins: 5, losses: 2, mmr: 1090, streak: 1, maxStreak: 3 };
+  eq([rememberStanding(rec, { session: me, storage }), rememberStanding(rec, { session: me, storage }), rememberStanding({ wins: 1, losses: 0, mmr: 1025 }, { session: me, storage })], [true, false, false], '15 바뀔 때만 · rank 없는 예전 응답은 무시');
+  eq([myStanding({ session: me, storage }), myStanding({ session: { userId: 'u2' }, storage }), myStanding({ session: { userId: null }, storage })], [rec, null, null], '15 내 계정의 순위만');
+  eq([rememberStanding({ ...rec, rank: null, wins: 0, losses: 0 }, { session: me, storage }), myStanding({ session: me, storage }).rank], [true, null], '15 배치 전(null)도 저장');
+
+  const calls = [];
+  const reply = (body) => async (url, init) => { calls.push([url, JSON.parse(init.body)]); return { status: body.ok ? 200 : 401, json: async () => body }; };
+  const top = [{ rank: 1, nickname: '위', mmr: 1200 }];
+  const got = await fetchStanding({ session: me, base: 'http://srv', fetchImpl: reply({ ok: true, top, me: { ...rec, rank: 7, avatarId: 'cat', bio: '' } }) });
+  eq([got.ok, got.top.length, calls[0]], [true, 1, ['http://srv/api/standing', { token: 't1.x' }]], '15 순위 조회: POST /api/standing');
+  eq((await fetchStanding({ session: { isLoggedIn: false }, base: 'http://srv', fetchImpl: reply({ ok: true, top, me: null }) })).ok && calls.at(-1)[1], {}, '15 손님은 토큰 없이');
+  let logouts = 0;
+  const expired = await fetchStanding({ session: { ...me, logout: () => { logouts += 1; } }, base: 'http://srv', fetchImpl: reply({ ok: false, error: 'AUTH_REQUIRED' }) });
+  eq([expired.error, logouts], ['AUTH_REQUIRED', 0], '15 화면 갱신용 조회는 로그아웃시키지 않는다');
+  const switching = { userId: 'u3', isLoggedIn: true, token: 't1.y' };
+  const stale = mem();
+  await fetchStanding({ session: switching, storage: stale, base: 'http://srv', fetchImpl: async () => { switching.userId = 'u4'; return { status: 200, json: async () => ({ ok: true, top, me: { ...rec, rank: 9 } }) }; } });
+  eq(myStanding({ session: { userId: 'u4' } })?.rank === 9, false, '15 묻는 사이 계정이 바뀌면 버린다');
+
+  const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
+  const html = read('../index.html');
+  const app = read('../src/ui/app.js');
+  const lobby = read('../src/ui/multiplayer.js');
+  ok(/class="pc-stats"><span class="pc-rank rank-no" id="pc-rank">[^<]*<\/span><em id="pc-rate">/.test(html), '15 타이틀 카드: 순위와 승률이 서로 다른 칸');
+  ok(app.includes("const rank = standing && !standing.rank ? '배치 전' : `랭킹 ${rankText(standing)}`;") && app.includes('const rate = `승률 ${rateText(profile.wins, profile.losses)}`;') && !/`랭킹 \$\{profile\.winRateText\}`/.test(app), "15 '랭킹 71.4%' 처럼 섞어 쓰지 않는다");
+  ok(/if \(online\) refreshStanding\(\{ force: true \}\);/.test(app) && /document\.addEventListener\(STANDING_CHANGED/.test(app) && /document\.addEventListener\(STANDING_CHANGED, \(\) => paintMe\(\)\)/.test(lobby), '15 온라인 판이 끝나면 새로 받아 타이틀 · 로비 카드를 다시');
+  ok(/const res = await fetchStanding\(\);/.test(app) && !/leaderboard\.getStandings|buildVirtualLadder|가상 라이벌/.test(app), '15 순위표는 서버의 실제 랭킹 (가상 라이벌 아님)');
+  const css = read('../style.css');
+  eq(['1', '2', '3'].filter((n) => !css.includes(`.rank-no[data-top="${n}"]`)), [], '15 1~3위 강조 색');
 }
 
 const ms = Math.round(performance.now() - T0);

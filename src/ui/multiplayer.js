@@ -41,9 +41,10 @@
  *   서버가 토큰을 거절하면(AUTH_REQUIRED · 만료 등) 로그아웃하고 로그인 화면을 다시 연다.
  */
 
-import { PlayerProfile, MMR as RANKED_MMR, formatWinRate } from './storeData.js';
+import { PlayerProfile, MMR as RANKED_MMR } from './storeData.js';
 import { myLook, rememberLook, LOOK_CHANGED } from './myCard.js';
 import { avatarNode, paintAvatar } from './avatarArt.js';
+import { myStanding, rememberStanding, rankText, rateText, topRank, STANDING_CHANGED } from './myStanding.js';
 import { userSession } from './session.js';
 import { requireLogin } from './accountApi.js';
 import { retryUntil } from './wake.js';
@@ -166,6 +167,11 @@ dialog.innerHTML = `
         <p class="mp-me-line"><span class="mp-tier" data-ui="me-tier">—</span><b data-ui="me-name"></b><button class="mp-edit" type="button" data-act="edit-nick" data-ui="me-btn" aria-label="닉네임 변경">닉네임</button></p>
         <p class="mp-me-bio" data-ui="me-bio"></p>
       </div>
+      <!-- 랭킹 순위 · 승률(전적)을 따로 (순위는 서버가 TOP 10 과 같은 기준으로 센다) -->
+      <dl class="mp-stats" data-ui="me-stats">
+        <div class="mp-stat is-rank"><dt>랭킹</dt><dd class="rank-no" data-ui="me-rank">-</dd></div>
+        <div class="mp-stat"><dt>승률</dt><dd data-ui="me-rate">-</dd></div>
+      </dl>
       <small data-ui="me-record"></small>
       <button class="mp-me-edit" type="button" data-act="edit-profile">프로필 꾸미기</button>
     </section>
@@ -315,6 +321,9 @@ const ui = {
   meBtn: q('me-btn'),
   meAvatar: q('me-avatar'),
   meBio: q('me-bio'),
+  meStats: q('me-stats'),
+  meRank: q('me-rank'),
+  meRate: q('me-rate'),
   meRecord: q('me-record'),
   board: q('board'),
   boardNote: q('board-note'),
@@ -369,10 +378,11 @@ function say(text, tone = 'info') {
 
 const loggedIn = () => userSession.isLoggedIn;
 
-/** 로비 맨 위 내 프로필 카드: 아바타 · 티어 · 닉네임 · 한 줄 소개 · MMR · 승/패 · 승률 · 연승 (손님이면 로그인 안내) */
+/** 로비 맨 위 내 프로필 카드: 아바타 · 티어 · 닉네임 · 한 줄 소개 / 랭킹 순위 | 승률(전적) / MMR · 연승 (손님이면 로그인 안내) */
 function paintMe() {
   const user = userSession.user;
-  const r = user ? serverRecord : null;
+  const standing = user ? myStanding() : null;
+  const r = user ? (standing ?? serverRecord) : null;
   const tier = r ? rankTier(r.mmr) : null;
   const look = myLook();
   paintAvatar(ui.meAvatar, look.avatarId);
@@ -383,10 +393,14 @@ function paintMe() {
   ui.meBtn.textContent = user ? '닉네임' : '로그인';
   ui.meBtn.dataset.act = user ? 'edit-nick' : 'login';
   ui.meBtn.setAttribute('aria-label', user ? '닉네임 변경' : '로그인 · 회원가입');
+  ui.meStats.hidden = !user;
+  ui.meRank.textContent = rankText(standing);
+  ui.meRank.dataset.top = topRank(standing?.rank);
+  ui.meRate.textContent = r ? rateText(r.wins, r.losses) : '-';
   ui.meRecord.textContent = !user ? '로그인하면 랭킹전 · 공개 방 · 친선 비밀방에 참여할 수 있어요 (AI 딜러 연습은 그대로)'
     : !r ? '대전 서버에 연결되면 랭킹전 전적이 표시돼요'
-      : r.wins + r.losses > 0 ? `랭킹 MMR ${fmt(r.mmr)} · ${fmt(r.wins)}승 ${fmt(r.losses)}패 · 승률 ${formatWinRate(r.wins, r.losses)} · ${fmt(r.streak)}연승`
-        : `랭킹 MMR ${fmt(r.mmr)} · 아직 랭킹전 기록이 없어요`;
+      : r.wins + r.losses > 0 ? `랭킹 MMR ${fmt(r.mmr)} · ${fmt(r.streak)}연승`
+        : `랭킹 MMR ${fmt(r.mmr)} · 랭킹전을 1판 두면 순위가 생겨요`;
 }
 
 /** 손님이면 온라인 칸을 잠근다 (누르면 로그인 화면) */
@@ -415,7 +429,9 @@ function paintBoard(top) {
     pill.dataset.tier = tier.toLowerCase();
     const who = cell('span', 'mp-row-who', '');
     who.append(avatarNode(r.avatarId, 'is-sm'), cell('span', 'mp-row-name', String(r.nickname ?? '')));
-    li.append(cell('span', 'mp-row-rank', String(r.rank)), pill, who, cell('span', 'mp-row-mmr', fmt(r.mmr)),
+    const rank = cell('span', 'mp-row-rank rank-no', String(r.rank));
+    rank.dataset.top = topRank(r.rank);
+    li.append(rank, pill, who, cell('span', 'mp-row-mmr', fmt(r.mmr)),
       cell('span', 'mp-row-wl', `${fmt(r.wins)}승 ${fmt(r.losses)}패 · ${fmt(r.streak ?? 0)}연승`));
     return li;
   }));
@@ -475,7 +491,10 @@ async function refreshLobby() {
     if (mine !== session) return;
     if (!res.ok || !Array.isArray(res.top)) throw new Error(res.error ?? 'BAD_RESPONSE');
     const me = asRecord(res.me);
-    if (loggedIn()) rememberLook(res.me);
+    if (loggedIn()) {
+      rememberLook(res.me);
+      rememberStanding(res.me);
+    }
     if (me && loggedIn()) takeServerRecord(me);
     paintBoard(res.top);
   } catch (err) {
@@ -624,6 +643,7 @@ function registerPlayer(s) {
         return;
       }
       rememberLook(res.me);
+      rememberStanding(res.me);
       const record = asRecord(res.me ?? res.user);
       if (record) takeServerRecord(record);
       if (typeof res.hostedRoom === 'string' && s === sock) restoreHostedRoom(res.hostedRoom);
@@ -1299,6 +1319,9 @@ document.addEventListener(LOOK_CHANGED, () => {
   paintMe();
   if (dialog.open && sock?.connected) request('get_leaderboard').then((res) => { if (res.ok && dialog.open) paintBoard(res.top); });
 });
+
+// 순위 · 전적이 새로 왔다 (판이 끝난 뒤 app.js 가 받은 값 포함) → 로비 카드를 바로
+document.addEventListener(STANDING_CHANGED, () => paintMe());
 
 // 로그인 · 닉네임 변경 · 로그아웃: 로비의 내 이름 · 잠금을 바로 고치고, 연결 중이면 새 토큰으로 다시 확인한다. 로그아웃이면 로비를 닫는다(소켓도 정리)
 userSession.subscribe((user) => {

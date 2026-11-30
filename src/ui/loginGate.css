@@ -184,7 +184,7 @@ html.needs-login .title-screen { visibility: hidden; } /* 로그인 전에는 �
 .login-note { font-size: var(--fs-xxs); letter-spacing: .06em; line-height: 1.5; color: var(--ink-faint); }
 
 /* ── 타이틀 우상단: 탄피 + 계정 버튼 ─────────────── */
-.hud-right { flex: none; display: flex; align-items: center; gap: 6px; }
+.hud-right { flex: none; margin-left: auto; display: flex; align-items: center; gap: 6px; }
 .account-btn { --hud-h: 38px; flex: none; }
 @media (max-width: 400px) {
   .account-btn { --hud-h: 34px; }

@@ -4,6 +4,7 @@
  *   signUp({ username, password, nickname })  회원가입 → 성공하면 바로 로그인 (session.signIn — 토큰 · user_id · 아이디 · 닉네임을 이 기기에)
  *   checkNickname(nickname)                   가입 화면의 중복 확인 → { ok: true, available }
  *   logIn({ username, password })             로그인 → 같은 계정의 전적 · MMR 을 이어서 (다른 기기 · 브라우저에서도)
+ *   fetchStanding()                           랭킹 TOP 10 + 내 전적 · 순위 (POST /api/standing) → 이 기기의 거울(myStanding.js)도
  *   updateProfile({ avatarId, bio })          아바타 · 한 줄 소개 저장 (POST /api/profile) → 이 기기의 거울(myCard.js)도
  *   changeNickname(nickname)                  닉네임 변경 — 서버가 players 를 바로 UPDATE (다른 계정이 쓰는 닉네임이면 거절) → 이 기기 세션도
  *   토큰이 틀리거나 만료되면(AUTH_REQUIRED) 로그아웃하고 로그인 화면을 다시 연다 (window 'lastchamber:need-login').
@@ -13,6 +14,7 @@ import { userSession, validateUsername, validatePassword, nicknameErrorText } fr
 import { checkNewNickname, NEW_NICK_TEXT } from '../engine/nicknameRules.js';
 import { checkBio, isAvatarId, BIO_TEXT } from '../engine/profileRules.js';
 import { rememberLook } from './myCard.js';
+import { rememberStanding } from './myStanding.js';
 
 const DEFAULT_SERVER = 'https://last-chamber-aaz9.onrender.com';
 const TIMEOUT_MS = 75_000; // 무료 서버가 잠들어 있으면 첫 응답까지 1분 가까이 걸린다
@@ -88,6 +90,7 @@ function keep(res, session) {
   const signed = session.signIn({ token: res.token, id: res.user_id, username: res.username, nickname: res.nickname });
   if (!signed.ok) return failed('SERVER_ERROR');
   rememberLook(res.me, { session });
+  rememberStanding(res.me, { session });
   return { ok: true, user: signed.user, me: res.me ?? null };
 }
 
@@ -142,6 +145,21 @@ export async function walletCall(action, args = {}, { session = userSession, ...
 export function requireLogin(session = userSession, message = ACCOUNT_ERROR_TEXT.AUTH_REQUIRED) {
   session.logout();
   globalThis.window?.dispatchEvent?.(new CustomEvent('lastchamber:need-login', { detail: { message } }));
+}
+
+/**
+ * 랭킹 TOP 10 + (로그인 중이면) 내 전적 · 순위 → { ok: true, top, me } | { ok: false, error, message }
+ * 화면 갱신용 조회라 토큰이 거절돼도 로그아웃시키지 않는다 (로비에 들어가면 그때 다시 로그인을 부른다).
+ */
+export async function fetchStanding({ session = userSession, ...opts } = {}) {
+  const asked = session.isLoggedIn ? session.userId : null;
+  const res = await post('standing', asked ? { token: session.token } : {}, { timeoutMs: 20_000, ...opts });
+  if (!res.ok) return { ...res, message: accountErrorText(res.error, res) };
+  if (asked && session.userId === asked) { // 묻는 사이 다른 계정으로 바뀌었으면 버린다
+    rememberStanding(res.me, { session });
+    rememberLook(res.me, { session });
+  }
+  return res;
 }
 
 /** 아바타 · 한 줄 소개 저장 (로그인 중) → { ok: true, me } | { ok: false, error, message } */

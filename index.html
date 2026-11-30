@@ -420,13 +420,13 @@
   <!-- ───────── 타이틀 화면 ───────── -->
   <dialog class="title-screen" id="start-modal" open aria-labelledby="title-heading">
     <div class="title-inner">
-      <!-- 상단 HUD: 내 티어 · 닉네임 · 승률 미니 카드(좌, 누르면 프로필 & 랭킹) / 보유 탄피(BRASS) · 연승 + 계정 버튼(우, 닉네임 변경 · 로그아웃) -->
+      <!-- 상단 HUD: 내 프로필 카드(아바타 · 닉네임 · 티어 / 랭킹 순위 · 승률(전적), 누르면 프로필 & 랭킹) / 보유 탄피(BRASS) · 연승 + 계정 버튼 — 좁으면 두 줄 -->
       <div class="title-hud">
         <button class="player-card" id="player-card" type="button" aria-haspopup="dialog" aria-controls="profile-modal" aria-label="프로필 & 랭킹 열기">
           <span class="avatar pc-avatar" id="pc-avatar" aria-hidden="true"></span>
           <span class="pc-text">
-            <small id="pc-tier">브론즈 칩</small>
-            <span class="pc-line"><b id="pc-name">방랑자</b><i aria-hidden="true">·</i><em id="pc-rate">승률 0.0%</em></span>
+            <span class="pc-line"><b id="pc-name">방랑자</b><small id="pc-tier">브론즈 칩</small></span>
+            <span class="pc-stats"><span class="pc-rank rank-no" id="pc-rank">랭킹 -</span><em id="pc-rate">승률 - (0승 0패)</em></span>
           </span>
         </button>
         <div class="hud-right">

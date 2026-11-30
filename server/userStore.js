@@ -12,6 +12,7 @@
  *   · 닉네임 변경 rename(id, nickname) — 다른 계정이 쓰는 닉네임이면 NICKNAME_TAKEN, 아니면 players 를 바로 UPDATE
  *   · 전적: 랭킹전(무작위 매칭 · 공개 방) 판이 끝나면 roomManager 가 recordResult(userId, won) — 친선 비밀방 · AI 딜러 연습은 여기 오지 않는다
  *   · TOP 10(leaderboard): 계정이고 랭킹전을 1판 이상 둔 유저(wins + losses > 0)만
+ *   · 내 순위(rankOf): TOP 10 과 같은 기준 · 순서(MMR → 승수)에서 나보다 앞선 계정 수 + 1 (MMR · 승수가 같으면 공동 순위). 랭킹전 0판이면 null(배치 전)
  *   · 저장: file 을 주면 JSON 파일로 남긴다 (바뀐 뒤 saveDelayMs 동안 모아서 한 번 · 임시 파일에 쓴 뒤 바꿔치기 → 쓰다가 꺼져도 파일이 깨지지 않는다).
  *           주지 않으면 메모리에만 (테스트 · 임시 서버). 서버를 시작할 때 파일이 있으면 읽어 온다.
  *   · Supabase: db(Supabase 클라이언트 또는 그 Promise)를 주면 players 테이블이 원본이다 (파일 저장은 끈다). 메모리는 캐시 — 서버 인스턴스 1개 전제.
@@ -181,7 +182,7 @@ const fromDbRow = (row) => {
   const wallet = walletFromRow(row, statsOf(rec));
   return wallet ? { ...rec, wallet } : rec;
 };
-const byRank = (a, b) => b.mmr - a.mmr || b.wins - a.wins;
+export const byRank = (a, b) => b.mmr - a.mmr || b.wins - a.wins;
 const hasPlayed = (r) => r.wins + r.losses > 0; // 랭킹전을 1판 이상 — TOP 10 에 오를 자격
 /** unique 인덱스 위반(23505) → 어떤 값이 겹쳤는지 */
 const duplicateOf = (err) => {
@@ -197,7 +198,7 @@ const duplicateOf = (err) => {
  *   saveDelayMs 바뀐 뒤 파일에 쓰기까지 모으는 시간
  *   authSecret  로그인 토큰 서명에 섞는 서버 비밀 (환경 변수 AUTH_SECRET)
  *   now         시계 (테스트용)        onError(err)  읽기 · 쓰기 실패를 알린다 (서버는 계속 돈다)        log(...)  상태 로그
- * → { signup, checkNickname, login, authenticate, rename, setProfile, ready, get, recordResult, recordMatch, getWallet, commitWallet, walletNow, leaderboard, health, publicView, size, flush, close }
+ * → { signup, checkNickname, login, authenticate, rename, setProfile, rankOf, ready, get, recordResult, recordMatch, getWallet, commitWallet, walletNow, leaderboard, health, publicView, size, flush, close }
  */
 export function createUserStore({
   file = null, db = null, maxUsers = USER_DEFAULTS.maxUsers, saveDelayMs = USER_DEFAULTS.saveDelayMs, authSecret = '',
@@ -716,6 +717,31 @@ export function createUserStore({
     return [...users.values()].filter((r) => r.username && hasPlayed(r)).sort(byRank).slice(0, limit);
   }
 
+  /** 이 계정의 랭킹 순위 (1부터) | null(랭킹전 0판 · 모르는 계정 · DB 확인 실패). 앞선 전적 쓰기를 기다리려면 ready(id) 뒤에 부른다 */
+  async function rankOf(id) {
+    await schemaReady;
+    const rec = users.get(id);
+    if (!rec?.username || !hasPlayed(rec)) return null;
+    if (client) {
+      try {
+        const others = () => { // TOP 10 과 같은 대상 (나는 빼고 센다)
+          const query = client.from(TABLE).select('user_id', { count: 'exact', head: true }).or('wins.gt.0,losses.gt.0').neq('user_id', id);
+          return accountReady ? query.not('username', 'is', null) : query;
+        };
+        const [higher, tied] = await Promise.all([others().gt('mmr', rec.mmr), others().eq('mmr', rec.mmr).gt('wins', rec.wins)]);
+        check(higher, '순위 확인(MMR)');
+        check(tied, '순위 확인(승수)');
+        markDb(null);
+        return 1 + (higher.count ?? 0) + (tied.count ?? 0);
+      } catch (err) {
+        markDb(err);
+        onError(err);
+        return null;
+      }
+    }
+    return 1 + [...users.values()].filter((r) => r.id !== id && r.username && hasPlayed(r) && byRank(r, rec) < 0).length;
+  }
+
   /** 지금까지 바뀐 내용을 바로 쓴다 (파일 · DB 진행 중인 쓰기까지 기다린다) */
   async function flush() {
     clearTimeout(timer);
@@ -737,6 +763,7 @@ export function createUserStore({
     authenticate,
     rename: renameAccount,
     setProfile,
+    rankOf,
     ready: (id) => meta.get(id)?.chain ?? Promise.resolve(), // 그 유저의 DB 쓰기가 지금까지 줄 선 것까지 다 끝날 때 (메모리 모드면 바로)
     get: (id) => users.get(id) ?? null,
     recordResult,

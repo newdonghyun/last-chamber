@@ -11,8 +11,8 @@
  *
  * 모드별 정산: AI 딜러 대전 = 연습(연습 전적 · 탄피만, 랭킹 MMR 미반영) · 온라인 랭킹전(무작위 매칭) = 서버 랭킹 기록(MMR +25 / −20 · 전적 · 연승) · 친선 방 코드 = 탄피만.
  * 프로필·티어: 랭킹전이 끝나면 랭킹 전적(승·패·최대 연승)과 MMR 이 서버 기록으로 갱신되고, 티어(브론즈 칩 ~ 마피아)는 MMR에서 바로 계산된다.
- *   타이틀 좌상단 미니 카드(티어 · 닉네임 · 승률)를 누르면 프로필 & 랭킹 모달: [내 기록] 프로필(아바타 · 한 줄 소개) · 닉네임 · 전적 / [순위표] 가상 라이벌 15명 + 내 실시간 순위.
- *   순위 데이터는 storeData.js 의 leaderboard 소스가 준다 (Step B 서버 연동 시 leaderboard.useSource() 로 교체).
+ *   타이틀 좌상단 미니 카드(티어 · 닉네임 · 승률)를 누르면 프로필 & 랭킹 모달: [내 기록] 프로필(아바타 · 한 줄 소개) · 닉네임 · 순위 · 전적 / [순위표] 서버의 실제 TOP 10 + 내 순위.
+ *   순위 데이터는 서버가 준다 (accountApi.fetchStanding → myStanding.js). 앱을 켤 때 · 로그인 · 온라인 판 직후 · 화면에 돌아올 때 새로 받는다.
  *
  * 수익화·커스터마이징: 경기가 끝나면 탄피(BRASS)를 지급하고(승리 150 + 연승×30 · 패배 40), 결과 화면에서 보상형 광고로
  *   '보상 2배'·'연승 보호'를 받는다. 상점(#store-modal)에서 총기 스킨·테이블 테마를 탄피/결제/광고로 얻어 장착하면
@@ -39,7 +39,7 @@ import { watchLifecycle } from './lifecycle.js';
 import { GuideState, RULE_LINES, COACH_STEPS, GUIDED_TURN_MS } from './guide.js'; // 처음 하는 사람의 룰 팝업 · 4단계 코치마크 · 넉넉한 턴 제한
 import { platformBridge as platform } from '../platform/platformBridge.js';
 import {
-  KIND, CATALOG, SKIN_VAR_KEYS, REWARD, MMR, LEADERBOARD, PlayerProfile, getItem, loadoutVars, adGoalOf, leaderboard, formatWinRate,
+  KIND, CATALOG, SKIN_VAR_KEYS, REWARD, PlayerProfile, getItem, loadoutVars, adGoalOf, tierOf, formatWinRate,
   CHEST, CHEST_ITEMS, LIMITED_FLAMES, RARITY, DEFAULT_FLAME_ID, TAUNTS, chestOdds, getFlame, getTaunt, makeTauntEvent, validateTauntEvent,
 } from './storeData.js';
 import { initPvp, pvpEngine, pvpOpponent, pvpLoadoutFor, pvpRemainingMs, pvpSettle, pvpEnd, pvpSurrender, pvpMode, pvpOver, pvpSelf, pvpResumed } from './pvpSession.js'; // 실시간 PvP: 소켓 · 상태 동기화는 전부 여기 (4-3단계)
@@ -48,7 +48,8 @@ import { sharedWallet, WALLET_CHANGED } from './walletClient.js'; // 탄피 · �
 import { avatarNode, paintAvatar } from './avatarArt.js'; // 프로필 아바타
 import { myLook, LOOK_CHANGED } from './myCard.js'; // 내 아바타 · 한 줄 소개
 import { showVersus } from './versus.js'; // 매칭 성사(VS) 연출
-import { changeNickname } from './accountApi.js'; // 닉네임 변경은 서버가 players 를 바로 UPDATE (다른 계정이 쓰는 닉네임이면 거절)
+import { myStanding, rankText, rateText, topRank, STANDING_CHANGED } from './myStanding.js'; // 서버가 알려 준 내 순위
+import { changeNickname, fetchStanding } from './accountApi.js'; // 닉네임 변경은 서버가 players 를 바로 UPDATE (다른 계정이 쓰는 닉네임이면 거절)
 
 const PLAYER = 'player';
 const AI = 'ai';
@@ -239,6 +240,7 @@ const el = {
   pcTier: $('pc-tier'),
   pcName: $('pc-name'),
   pcRate: $('pc-rate'),
+  pcRank: $('pc-rank'),
   rewardRank: $('reward-rank'),
   profile: $('profile-modal'),
   btnProfileClose: $('btn-profile-close'),
@@ -449,6 +451,7 @@ function syncMood(s) {
 function onVisibilityChange() {
   tabHidden = document.hidden;
   if (tabHidden) return;
+  refreshStanding(); // 자리를 비운 사이 다른 사람의 판으로 순위가 바뀌었을 수 있다
   timer.last = performance.now(); // 숨겨 둔 시간이 턴 타이머에서 깎이지 않게
   profile.reload(); // 다른 탭에서 탄피·스킨·전적이 바뀌었을 수 있다
   syncWallet();
@@ -725,7 +728,7 @@ function tierBadge(tier, size = '') {
   return badge;
 }
 
-// 타이틀 좌상단 미니 카드: 내 아바타 + 티어 이름 + `닉네임 · 승률` (누르면 프로필 & 랭킹)
+// 타이틀 좌상단 프로필 카드: 아바타 · 닉네임 · 티어 / 랭킹 순위 · 승률(승패) (누르면 프로필 & 랭킹). 순위는 서버가 센 값, 손님 · 아직 모를 때는 '-'
 function syncPlayerCard() {
   const tier = profile.tier;
   paintTier(el.playerCard, tier);
@@ -733,8 +736,13 @@ function syncPlayerCard() {
   paintAvatar(el.pcAvatar, myLook().avatarId);
   setText(el.pcTier, tier.ko);
   setText(el.pcName, profile.nickname);
-  setText(el.pcRate, profile.games ? `랭킹 ${profile.winRateText}` : '랭킹전 기록 없음'); // 짧게 — 닉네임이 말줄임되지 않게 (전체 뜻은 aria-label)
-  setAttr(el.playerCard, 'aria-label', `프로필 & 랭킹 열기 — ${profile.nickname}, ${tier.label}, 랭킹 MMR ${fmt(profile.mmr)}, 랭킹 승률 ${profile.winRateText}`);
+  const standing = userSession.isLoggedIn ? myStanding() : null;
+  const rank = standing && !standing.rank ? '배치 전' : `랭킹 ${rankText(standing)}`;
+  const rate = `승률 ${rateText(profile.wins, profile.losses)}`;
+  setText(el.pcRank, rank);
+  setAttr(el.pcRank, 'data-top', topRank(standing?.rank));
+  setText(el.pcRate, rate);
+  setAttr(el.playerCard, 'aria-label', `프로필 & 랭킹 열기 — ${profile.nickname}, ${rank}, ${rate}, ${tier.label}, 랭킹 MMR ${fmt(profile.mmr)}`);
 }
 
 /** 이름표의 전적 한 줄 */
@@ -818,6 +826,7 @@ function renderRecord() {
 
   const practice = profile.practice;
   const stats = [ // 랭킹전(서버 기록)과 AI 연습을 따로 — 섞어서 보여 주지 않는다
+    ['랭킹 순위', rankText(userSession.isLoggedIn ? myStanding() : null)],
     ['랭킹전 전적', `${profile.wins}승 ${profile.losses}패`],
     ['랭킹 승률', profile.winRateText],
     ['랭킹 연승', `${profile.streak}연승 · 최대 ${profile.maxStreak}`],
@@ -835,46 +844,49 @@ function renderRecord() {
 function lbRow(entry) {
   const li = h('li', entry.isMe ? 'lb-row is-me' : 'lb-row');
   li.dataset.rank = String(entry.rank);
+  const rank = h('span', 'lb-rank rank-no', `#${entry.rank}`);
+  rank.dataset.top = topRank(entry.rank);
   const name = h('span', 'lb-name');
   name.append(h('span', '', entry.isMe ? `${entry.nickname} (나)` : entry.nickname));
-  li.append(h('span', 'lb-rank', `#${entry.rank}`), tierBadge(entry.tier, 'is-sm'), avatarNode(entry.avatarId, 'is-sm'), name, h('b', 'lb-mmr', fmt(entry.mmr)));
+  li.append(rank, tierBadge(entry.tier, 'is-sm'), avatarNode(entry.avatarId, 'is-sm'), name, h('b', 'lb-mmr', fmt(entry.mmr)));
   return li;
 }
 
-// [순위표]: 내 MMR 기준 실시간 순위 — 소스는 storeData.js 의 leaderboard (지금은 가상 라이벌, Step B에서 서버)
+// [순위표]: 서버의 실제 랭킹 TOP 10 (랭킹전 1판 이상 둔 계정 · MMR → 승수 순 · 같으면 공동 순위) + 내 순위
 async function renderBoard() {
   const gen = ++boardGen;
-  let standings;
-  try {
-    standings = await leaderboard.getStandings({ ...profile.forLeaderboard(), avatarId: myLook().avatarId }, { top: LEADERBOARD.top });
-  } catch (err) {
-    console.error('[ODD ROULETTE] 순위표', err);
-    if (gen !== boardGen) return;
+  if (!el.boardList.childElementCount) el.boardNote.textContent = '순위를 불러오는 중…';
+  const res = await fetchStanding();
+  if (gen !== boardGen) return;
+  if (!res.ok || !Array.isArray(res.top)) {
     el.boardSummary.replaceChildren(h('small', '', 'LIVE RANK'), h('p', 'lb-me-line', '순위를 불러오지 못했어요. 잠시 뒤에 다시 열어 주세요'));
     el.boardList.replaceChildren();
     el.boardNote.textContent = '';
     return;
   }
-  if (gen !== boardGen) return;
-  const { me, above, entries, total, source, meInList } = standings;
-
-  paintTier(el.boardSummary, me.tier);
-  const line = h('div', 'lb-rank-line');
-  line.append(h('b', '', `#${me.rank}위`), ' ', h('span', '', `/ 상위 ${me.percentile}%`));
-  const next = above
-    ? `한 칸 위 #${above.rank} ${above.nickname} (${fmt(above.mmr)}) — ${fmt(above.gap)} MMR 차이 · 승리 ${Math.ceil(above.gap / MMR.win)}번이면 역전`
-    : '정상에 올랐다 — 지금 이 순위표의 1위';
-  el.boardSummary.setAttribute('aria-label', `내 순위 ${me.rank}위, 상위 ${me.percentile}퍼센트`);
-  el.boardSummary.replaceChildren(h('small', '', 'LIVE RANK'), line, h('p', 'lb-me-line', `${me.nickname} · MMR ${fmt(me.mmr)} · ${me.tier.label}`), h('p', 'lb-next', next));
-
-  const rows = entries.map(lbRow);
-  if (!meInList) { // 상위권 밖이면 구분선 아래에 내 줄
+  const me = userSession.isLoggedIn ? res.me : null;
+  const entry = (r, rank = r.rank) => ({ rank, nickname: r.nickname, avatarId: r.avatarId, mmr: r.mmr, tier: tierOf(r.mmr), isMe: r === me || r.isMe === true });
+  const rows = res.top.map((r) => lbRow(entry(r)));
+  if (me?.rank && !res.top.some((r) => r.isMe)) { // TOP 10 밖이면 구분선 아래에 내 줄
     const gap = h('li', 'lb-gap', '· · ·');
     gap.setAttribute('aria-hidden', 'true');
-    rows.push(gap, lbRow(me));
+    rows.push(gap, lbRow(entry(me)));
   }
   el.boardList.replaceChildren(...rows);
-  el.boardNote.textContent = source === 'virtual' ? `가상 라이벌 ${fmt(total - 1)}명 기준 순위예요 · 서버가 연결되면 실제 유저 순위로 바뀝니다` : '';
+
+  paintTier(el.boardSummary, tierOf(me?.mmr ?? profile.mmr));
+  const line = h('div', 'lb-rank-line');
+  const big = h('b', 'rank-no', !me ? '-' : me.rank ? `${me.rank}위` : '배치 전');
+  big.dataset.top = topRank(me?.rank);
+  line.append(big);
+  const above = me?.rank > 1 ? res.top.filter((r) => r.rank < me.rank).at(-1) : null;
+  const next = !me ? '로그인하면 내 순위가 보여요'
+    : !me.rank ? '랭킹전(공개 방 · 빠른 매칭)을 1판 두면 순위가 생겨요'
+      : above ? `한 칸 위 #${above.rank} ${above.nickname} (${fmt(above.mmr)}) — MMR ${fmt(Math.max(0, above.mmr - me.mmr))} 차이`
+        : me.rank === 1 ? '지금 1위예요' : '';
+  el.boardSummary.setAttribute('aria-label', !me?.rank ? '내 순위 없음' : `내 순위 ${me.rank}위`);
+  el.boardSummary.replaceChildren(h('small', '', 'LIVE RANK'), line, ...(me ? [h('p', 'lb-me-line', `${me.nickname} · 승률 ${rateText(me.wins, me.losses)} · MMR ${fmt(me.mmr)}`)] : []), h('p', 'lb-next', next));
+  el.boardNote.textContent = res.top.length ? '온라인 랭킹전을 1판 이상 둔 계정의 TOP 10이에요' : '아직 랭킹전 기록이 없어요';
 }
 
 // 프로필 모달의 닉네임 저장도 로그인 세션을 거친다 (계정 창과 같은 규칙 · 같은 저장소 — 서버로 가는 닉네임이 어긋나지 않게)
@@ -1717,6 +1729,7 @@ async function endGame(s, token) {
   el.titleInner.scrollTop = 0; // 첫 포커스(광고 버튼)가 화면을 밀어 제목이 잘리지 않게
   syncWallet({ animate: true }); // 획득한 탄피가 배지로 굴러 들어간다
   syncPlayerCard(); // 전적·티어가 바뀌었으니 좌상단 미니 카드도
+  if (online) refreshStanding({ force: true }); // 서버가 승패를 반영한 순위 · 승률 (새로고침 없이)
 }
 
 // ───────── 첫 판 가이드: 룰 팝업 · 4단계 코치마크 ─────────
@@ -2637,6 +2650,16 @@ function idleTimer() { // 딜러 턴·대기 중: 꽉 찬 게이지, 숫자 없�
   setText(el.timerText, '—');
 }
 
+// ───────── 내 순위 · 승률 (서버가 원본) ─────────
+
+let standingAt = 0;
+/** 로그인 중이면 순위를 새로 받는다 — 화면은 STANDING_CHANGED 로 다시 그린다. force 가 아니면 15초에 한 번 */
+function refreshStanding({ force = false } = {}) {
+  if (!userSession.isLoggedIn || (!force && Date.now() - standingAt < 15_000)) return;
+  standingAt = Date.now();
+  guardUi(fetchStanding());
+}
+
 // ───────── 게임 룰 & 아이템 도감 ─────────
 
 function openRules(tab) {
@@ -2759,6 +2782,20 @@ document.addEventListener(WALLET_CHANGED, () => {
 });
 userSession.subscribe((user) => { if (user) guardUi(wallet.sync()); });
 if (userSession.isLoggedIn) guardUi(wallet.sync());
+// 순위 · 승률: 앱을 켤 때 · 다른 계정으로 로그인할 때 받고, 바뀔 때마다 랭킹 전적까지 맞춰 다시 그린다
+let standingUser = null;
+userSession.subscribe((user) => {
+  if (user?.id !== standingUser) refreshStanding({ force: true });
+  standingUser = user?.id ?? null;
+});
+standingUser = userSession.userId;
+refreshStanding({ force: true });
+document.addEventListener(STANDING_CHANGED, () => {
+  const standing = myStanding();
+  if (standing) profile.syncRanked(standing);
+  syncPlayerCard();
+  if (el.profile.open) renderRecord();
+});
 el.playerCard.addEventListener('click', () => openProfile());
 el.btnProfileClose.addEventListener('click', closeProfile);
 el.profile.addEventListener('click', (ev) => { if (ev.target === el.profile) closeProfile(); }); // 바깥 어두운 곳

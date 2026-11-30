@@ -18,6 +18,7 @@
  *   POST /api/login  { username, password }             로그인   → 같은 모양   BAD_CREDENTIALS(아이디가 없거나 비밀번호가 틀림) · LOGIN_LOCKED(5번 틀리면 15분)
  *   POST /api/rename { token, nickname }                닉네임 변경 (players 바로 UPDATE) → { ok, nickname, me }   NICKNAME_TAKEN · AUTH_REQUIRED
  *   POST /api/profile { token, avatarId, bio }          아바타 · 한 줄 소개 저장 → { ok, me }   INVALID_AVATAR · INVALID_BIO(reason) · PROFILE_SETUP_REQUIRED(DB 프로필 컬럼 없음 — server/userStore.js PROFILE_SQL)
+ *   POST /api/standing { token? }                       랭킹 TOP 10 + (토큰이 있으면) 내 전적 · 순위 → { ok, top, me }   — 판이 끝난 뒤 · 앱을 켤 때 화면이 묻는다
  *     token = 로그인 토큰(server/auth.js) — 클라이언트가 localStorage 에 두고 자동 로그인에 쓴다. 비밀번호는 해시로만 저장한다.
  *
  *   POST /api/wallet { token, action, ...args }          서버 지갑 (탄피 · 스킨 · 출석 · 긴급 보급) — 로그인한 계정의 원본은 이 서버다 → { ok, result, wallet, state }
@@ -35,7 +36,7 @@
  *   ── 클라이언트 → 서버 (마지막 인자로 ack 콜백을 줄 수 있다: { ok: true, ... } | { ok: false, error: 'CODE' }) ──
  *   register_player({ token })                    로비 접속 즉시: 토큰 확인 → { ok, user, me, top }  (me · top = get_leaderboard 와 같다) · 틀린 토큰은 AUTH_REQUIRED
  *                                                 끊긴 채 남아 있는 내 친선 방이 있으면 hostedRoom: 코드 (→ resume_room)
- *   get_leaderboard()                             → { ok, top: [{ rank, nickname, avatarId, bio, wins, losses, games, streak, maxStreak, mmr, isMe }] (랭킹전 1판 이상 둔 계정만 · mmr 내림차순 10명), me: 내 전적 | null }
+ *   get_leaderboard()                             → { ok, top: [{ rank, nickname, avatarId, bio, wins, losses, games, streak, maxStreak, mmr, isMe }] (랭킹전 1판 이상 둔 계정만 · mmr → 승수 순 10명 · 같으면 공동 순위), me: 내 전적 + rank(0판이면 null) | null }
  *   watch_rooms() / unwatch_rooms()               로비 방 목록 보기 시작 · 그만 → { ok, rooms, online, queued }  (+ 바뀔 때마다 room_list, 주기적으로 lobby_stats)
  *   create_public_room({ profile })               공개 방 (로비 목록에 보임 · 랭킹전) → { ok, code, mode }  (+ room_created { code, mode })   ⟵ 로그인 필요
  *   join_public_room({ code, profile })           목록에서 누른 공개 방에 입장 → 곧바로 판이 시작된다                                    ⟵ 로그인 필요
@@ -100,7 +101,7 @@ import express from 'express';
 import { Server } from 'socket.io';
 import { createRoomManager, fail, cleanProfile, ROOM_DEFAULTS, TURN_MS, GRACE_MS, ROOM_TTL_MS, RESULT_TTL_MS, LOBBY_CHANNEL } from './roomManager.js';
 import { createMatchmaker, QUEUE_TIERS } from './matchmaker.js';
-import { createUserStore, supabaseOrigin, USER_DEFAULTS } from './userStore.js';
+import { createUserStore, supabaseOrigin, byRank, USER_DEFAULTS } from './userStore.js';
 import { cleanUsername, cleanPassword, issueToken, createLoginLimiter, createWindowLimiter, LOGIN_LIMITS } from './auth.js';
 import { checkNewNickname } from '../src/engine/nicknameRules.js';
 import { checkBio, isAvatarId } from '../src/engine/profileRules.js';
@@ -131,6 +132,7 @@ const SERVER_DEFAULTS = {
   signupPer10Min: 10, // IP 당 가입 시도 (10분)
   signupPerDay: 40, // IP 당 가입 시도 (하루)
   nickChecksPerMinute: 60, // IP 당 닉네임 중복 확인 (1분) — 가입 화면에서 입력을 멈출 때마다 한 번
+  standingPerMinute: 120, // IP 당 순위 조회 (POST /api/standing, 1분)
   profileEditsPerMinute: 20, // 계정당 아바타 · 한 줄 소개 저장 (1분)
   roomsPerMinute: 12, // 계정당 방 만들기 · 매칭 요청 (1분)
   joinFailsPerMinute: 15, // 계정 · IP 당 '없는 방' 응답 (1분) — 4자리 방 코드 대입 방지
@@ -319,6 +321,7 @@ export function createGameServer(options = {}) {
   const signupBurst = createWindowLimiter({ max: cfg.signupPer10Min, windowMs: 10 * 60_000 });
   const signupDaily = createWindowLimiter({ max: cfg.signupPerDay, windowMs: 24 * 3600_000 });
   const nickChecks = createWindowLimiter({ max: cfg.nickChecksPerMinute, windowMs: 60_000 });
+  const standingChecks = createWindowLimiter({ max: cfg.standingPerMinute, windowMs: 60_000 });
   const profileEdits = createWindowLimiter({ max: cfg.profileEditsPerMinute, windowMs: 60_000 });
   const roomStarts = createWindowLimiter({ max: cfg.roomsPerMinute, windowMs: 60_000 });
   const joinMisses = createWindowLimiter({ max: cfg.joinFailsPerMinute, windowMs: 60_000 });
@@ -326,8 +329,13 @@ export function createGameServer(options = {}) {
   const ipOfRequest = (req) => addressOf(req.headers, req.socket?.remoteAddress).ip;
 
   // ── 계정: 가입 · 로그인 · 닉네임 변경 (HTTP) ──
-  const sessionOf = (rec) => ({
-    ok: true, token: issueToken(rec, authSecret), user_id: rec.id, username: rec.username, nickname: rec.nickname, me: users.publicView(rec),
+  /** 내 전적 + 지금 순위 (rank: 랭킹전 0판이면 null) */
+  const standingOf = async (id) => {
+    const rec = users.get(id);
+    return rec ? { ...users.publicView(rec), rank: await users.rankOf(id) } : null;
+  };
+  const sessionOf = async (rec) => ({
+    ok: true, token: issueToken(rec, authSecret), user_id: rec.id, username: rec.username, nickname: rec.nickname, me: await standingOf(rec.id),
   });
 
   /** POST /api/signup { username, password, nickname } */
@@ -464,14 +472,30 @@ export function createGameServer(options = {}) {
   /** TOP 10 (mmr 내림차순) + 내 전적. 유저 ID 는 응답에 넣지 않는다 (내 줄은 isMe 로만) */
   async function getLeaderboard(socket) {
     await socket.data.authReady;
-    const me = socket.data.user;
-    if (me) await users.ready(me.id);
+    return boardFor(socket.data.user?.id ?? null);
+  }
+
+  /** TOP 10 + 내 전적 · 순위. 방금 끝난 판의 DB 쓰기를 기다린 뒤에 읽는다 (순위는 MMR · 승수가 같으면 공동 순위) */
+  async function boardFor(userId) {
+    if (userId) await users.ready(userId);
     const top = await users.leaderboard(LEADERBOARD_SIZE);
+    let rank = 0;
     return {
       ok: true,
-      top: top.map((rec, i) => ({ rank: i + 1, ...users.publicView(rec), isMe: rec.id === me?.id })),
-      me: me ? users.publicView(users.get(me.id)) : null,
+      top: top.map((rec, i) => {
+        if (i === 0 || byRank(top[i - 1], rec) !== 0) rank = i + 1;
+        return { rank, ...users.publicView(rec), isMe: rec.id === userId };
+      }),
+      me: userId ? await standingOf(userId) : null,
     };
+  }
+
+  /** POST /api/standing { token? } — 소켓 없이 순위를 묻는다 (타이틀 카드 · 프로필 창 · 판이 끝난 뒤) */
+  async function apiStanding(req) {
+    if (!standingChecks.hit(ipOfRequest(req))) return fail('RATE_LIMITED');
+    if (req.body?.token === undefined) return boardFor(null);
+    const rec = await users.authenticate(req.body.token);
+    return rec ? boardFor(rec.id) : fail('AUTH_REQUIRED');
   }
 
   /** 로그인한 소켓만 (방 · 매칭) — 연결할 때 보낸 토큰 확인이 끝날 때까지 기다린다 */
@@ -510,6 +534,7 @@ export function createGameServer(options = {}) {
   app.post('/api/login', (req, res) => respond(res, apiLogin(req)));
   app.post('/api/rename', (req, res) => respond(res, apiRename(req)));
   app.post('/api/profile', (req, res) => respond(res, apiProfile(req)));
+  app.post('/api/standing', (req, res) => respond(res, apiStanding(req)));
   app.post('/api/wallet', (req, res) => respond(res, apiWallet(req)));
   app.use('/api', (err, req, res, next) => { // 깨진 JSON 등
     if (res.headersSent) { next(err); return; }

@@ -95,12 +95,6 @@
 }
 .daily-btn.has-error::after { content: '!'; width: 13px; height: 13px; font: 900 10px/13px var(--font-ui, sans-serif); color: #fff; }
 
-/* [출석] 버튼 자리만큼 좁아진 프로필 카드: 좁은 화면에서는 승률 칸을 접어 닉네임이 보이게 한다 (승률은 프로필 창에 있다) */
-@media (max-width: 480px) {
-  .title-hud:has(.daily-btn:not([hidden])) .pc-line i,
-  .title-hud:has(.daily-btn:not([hidden])) .pc-line em { display: none; }
-}
-
 @media (max-width: 359px) {
   .daily-card { padding: 16px 9px 13px; }
   .daily-grid { gap: 4px; }
