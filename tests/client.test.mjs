@@ -11,6 +11,8 @@
 //   5. 모드별 정산(PlayerProfile): AI 딜러 = 연습 기록만 · 랭킹전 = 서버 기록으로 MMR · 전적 · 연승 · 친선전 = 탄피만 · 예전 저장값 옮기기
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import vm from 'node:vm';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { PlatformBridge, HAPTIC_COOLDOWN_MS } from '../src/platform/platformBridge.js';
 import { randomUUID } from 'node:crypto';
 import { UserSession, validateNickname, validateUsername, validatePassword, isUserId, SESSION_KEY } from '../src/ui/session.js';
@@ -334,6 +336,8 @@ function memoryStorage(initial = {}) {
   const files = [...walk('src/'), ...walk('server/'), ...walk('scripts/'), 'index.html', 'style.css'].filter((f) => /\.(js|mjs|html|css)$/.test(f));
   const text = (f) => readFileSync(new URL(f, root), 'utf8');
   const hits = (re) => files.filter((f) => re.test(text(f)));
+  // 화면 모듈(app.js 등)은 여기서 import 하지 않으므로 문법 오류를 따로 본다 — 함수 이름이 겹치는 것만으로도 화면 전체가 멈춘다
+  eq(files.filter((f) => /.m?js$/.test(f) && spawnSync(process.execPath, ['--check', fileURLToPath(new URL(f, root))]).status !== 0), [], '8 모든 스크립트가 문법 검사를 통과한다');
   eq(hits(/createOscillator|createBufferSource|new (?:window\.)?AudioContext|webkitAudioContext/), ['src/ui/soundEngine.js'], '8 Web Audio 를 쓰는 파일은 soundEngine.js 한 곳뿐');
   eq(hits(/new Audio\(|<audio\b|HTMLAudioElement|speechSynthesis|SpeechSynthesisUtterance/), [], '8 <audio> · new Audio · 음성 합성은 쓰지 않는다');
   eq(hits(/\x07|\\x07|\\u0007|\\a['"`]|\bbeep\b/i), [], '8 시스템 벨(\\x07) · beep 출력은 코드 어디에도 없다 (서버 포함)');
@@ -436,7 +440,7 @@ function memoryStorage(initial = {}) {
     gb.markRuleCard();
     gb.markCoachDone();
     eq(gb.shouldCoach(), false, '9 저장소가 막혀도 던지지 않는다 (이번 접속 안에서는 기억)');
-    eq([GUIDED_TURN_MS > 20_000, RULE_LINES.length, COACH_STEPS.map((s) => s.target)], [true, 3, ['shells', 'trigger-panel', 'player-items', 'player-hp']], '9 첫 판 턴 제한은 보통(20초)보다 길다 · 3줄 룰 · 코치마크 4단계(잔탄 · 격발 · 아이템 · 체력)');
+    eq([GUIDED_TURN_MS > 20_000, RULE_LINES.length, COACH_STEPS.map((s) => s.target)], [true, 5, ['shells', 'trigger-panel', 'player-items', 'player-hp']], '9 첫 판 턴 제한은 보통(20초)보다 길다 · 룰 5줄 · 코치마크 4단계(잔탄 · 격발 · 아이템 · 체력)');
   }
 
   // 닉네임 직접 입력 가입 · 중복 확인 (accountApi.signUp · checkNickname)
@@ -480,7 +484,7 @@ function memoryStorage(initial = {}) {
     ok(/\.login-form\[data-mode="login"\] \.login-nick \{ display: none; \}/.test(gateCss) && /\.login-nick-state\.is-ok/.test(gateCss) && /\.login-nick-state\.is-bad/.test(gateCss) && /\.login-submit:disabled/.test(gateCss), '9 닉네임 칸은 회원가입에서만 · 초록/빨강 결과 · 비활성 버튼 모양');
     ok(/id="login-eye"[^>]*aria-pressed="false"/.test(gateHtml) && /id="login-eye-icon"/.test(gateHtml) && /id="i-eye"/.test(html) && /id="i-eye-off"/.test(html), '9 비밀번호 보기 / 숨기기 눈 아이콘 토글');
     ok(/id="login-guest"[^>]*>[^<]*AI 맛보기/.test(gateHtml), '9 하단 버튼은 "로그인 없이 AI 맛보기"');
-    ok(/id="trigger-panel"/.test(html) && /id="first-rules"/.test(html) && /<dialog[^>]*id="coach"/.test(html), '9 3줄 룰 카드 · 코치마크 요소와 짚을 대상(#trigger-panel)이 있다');
+    ok(/id="trigger-panel"/.test(html) && /<dialog[^>]*id="rules-pop"/.test(html) && !html.includes('id="first-rules"') && /<dialog[^>]*id="coach"/.test(html), '9 룰 팝업 · 코치마크 요소와 짚을 대상(#trigger-panel)이 있다');
     for (const step of COACH_STEPS) ok(html.includes(`id="${step.target}"`), `9 코치마크 대상 #${step.target} 가 index.html 에 있다`);
     const lobby = readFileSync(new URL('../src/ui/multiplayer.js', import.meta.url), 'utf8');
     ok(/CONNECT_TIMEOUT_MS = 30_000/.test(lobby) && /retryUntil\(/.test(lobby) && /서버를 깨우는 중입니다/.test(lobby), '9 소켓 연결 제한 30초 · 재시도 · "서버를 깨우는 중입니다" 안내');
@@ -501,6 +505,8 @@ function memoryStorage(initial = {}) {
     ok(shop.includes('starterBtn.hidden = !canBuy() || profile.starterPurchased;') && shop.includes('vipBtn.hidden = !canBuy() || profile.hasNoAdsPass;') && !shop.includes("'준비 중'"), '9 결제를 쓸 수 없으면 스타터 팩 · VIP 패스 버튼을 숨긴다');
     const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8');
     ok(/const turnLimit = \(\) => \(online \? TURN_MS : guidedGame \? GUIDED_TURN_MS : TURN_MS\)/.test(app) && /el\.coach\.open/.test(app), '9 첫 AI 판만 턴 제한이 길고, 코치마크가 열려 있는 동안 시간이 멈춘다 (온라인은 서버의 20초 그대로)');
+    ok(app.includes("el.btnStart.addEventListener('click', () => rulesFirst(() => startGame()));") && /function rulesFirst\(next = \(\) => \{\}\) \{\s*if \(!guide\.shouldShowRuleCard \|\| !el\.rulesPop\) \{\s*next\(\);/.test(app), '9 AI 판은 룰 팝업을 거쳐 시작 · 본 사람은 곧바로');
+    ok(/refreshWallet\(\);\s*rulesFirst\(\);/.test(lobby) && /rulesFirst\(\(\) => \{[\s\S]{0,200}?attemptInvite\(code\);/.test(lobby), '9 로비를 처음 열 때 · 초대 방에 들어가기 전에도 룰 팝업');
     ok(/guide\.shouldCoach\(\{ online \}\) && !coaching/.test(app) && /guide\.markCoachDone\(\)/.test(app) && /guide\.markRuleCard\(\)/.test(app), '9 코치마크는 첫 AI 판 내 첫 턴에 한 번 · 끝(건너뛰기 포함)이면 기록');
   }
 }

@@ -850,6 +850,12 @@ function openLobby() {
   dialog.showModal();
   refreshLobby();
   refreshWallet();
+  rulesFirst(); // 처음 하는 사람에게는 로비 위에 룰 팝업 (대전을 고르기 전에)
+}
+
+/** 처음 하는 사람의 룰 팝업(app.js)을 거쳐 next 를 부른다 — 이미 본 사람은 곧바로 */
+function rulesFirst(next) {
+  window.dispatchEvent(new CustomEvent('lastchamber:rules-first', { detail: { next } }));
 }
 
 // ───────── 초대 링크로 입장 ─────────
@@ -869,10 +875,14 @@ function joinInvite() {
   openLobby();
   if (phase === 'invite') return true; // 이미 시도 중
   if (phase !== 'menu' || busy) return false;
-  inviteUntil = Date.now() + INVITE_WAIT_MS;
   setPhase('invite');
   say('');
-  attemptInvite(code);
+  paintInviteState(`초대 방(코드: ${code})에 입장하는 중...`);
+  rulesFirst(() => { // 들어가면 바로 판이 시작된다 → 처음 하는 사람은 룰을 읽은 뒤에 입장
+    if (phase !== 'invite') return; // 그새 그만뒀다
+    inviteUntil = Date.now() + INVITE_WAIT_MS;
+    attemptInvite(code);
+  });
   return true;
 }
 

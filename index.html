@@ -364,12 +364,6 @@
             <p class="reveal-note">순서는 아무도 모른다</p>
           </div>
 
-          <!-- 첫 게임의 장전 연출과 함께 뜨는 핵심 3줄 룰 (src/ui/guide.js RULE_LINES) — 탭하면 닫힌다 -->
-          <aside class="first-rules" id="first-rules" hidden aria-label="핵심 3줄 룰">
-            <p class="first-rules-head"><span>3줄 룰</span><small>탭하면 닫혀요</small></p>
-            <ol class="first-rules-list" id="first-rules-list"></ol>
-          </aside>
-
           <div class="scope-popup" id="scope-popup" role="status">
             <p class="scope-kicker"><svg aria-hidden="true"><use href="#i-scope"></use></svg><span id="scope-kicker">SECRET · 약실 확인</span></p>
             <p class="scope-result" id="scope-result">—</p>
@@ -847,6 +841,17 @@
       </form>
       <button class="login-guest" id="login-guest" type="button">로그인 없이 AI 맛보기 <small>연습만</small></button>
       <p class="login-note">닉네임은 로비에서 언제든 바꿀 수 있어요 · 랭킹전 · 공개 방 · 친선 비밀방은 가입한 계정으로만 참여할 수 있고, 다른 기기에서도 같은 아이디로 전적이 이어져요</p>
+    </div>
+  </dialog>
+
+  <!-- ───────── 처음 하는 사람의 룰 팝업: 판을 시작하기 전에 한 번, [알겠어요]를 눌러야 넘어간다 (app.js rulesFirst · 문구는 guide.js RULE_LINES) ───────── -->
+  <dialog class="acct-modal rules-pop" id="rules-pop" aria-labelledby="rules-pop-title" aria-describedby="rules-pop-list">
+    <div class="acct-card">
+      <h2 class="rules-pop-title" id="rules-pop-title">처음이라면, 이것만!</h2>
+      <p class="rules-pop-shells" aria-hidden="true"><span class="is-live">● 실탄</span><span class="is-blank">● 공포탄</span></p>
+      <ol class="rules-pop-list" id="rules-pop-list"></ol>
+      <p class="rules-pop-more">자세한 규칙은 게임 화면 오른쪽 위 <b>?</b> 버튼</p>
+      <button class="title-btn title-btn-play rules-pop-go" id="rules-pop-go" type="button"><span class="title-btn-main">알겠어요</span></button>
     </div>
   </dialog>
 

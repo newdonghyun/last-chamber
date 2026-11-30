@@ -36,7 +36,7 @@ import { GameEngine, ITEM, SHELL } from '../engine/gameEngine.js';
 import { AIDealer } from '../engine/aiDealer.js';
 import { SoundEngine } from './soundEngine.js';
 import { watchLifecycle } from './lifecycle.js';
-import { GuideState, RULE_LINES, COACH_STEPS, GUIDED_TURN_MS } from './guide.js'; // 첫 판 3줄 룰 카드 · 4단계 코치마크 · 넉넉한 턴 제한
+import { GuideState, RULE_LINES, COACH_STEPS, GUIDED_TURN_MS } from './guide.js'; // 처음 하는 사람의 룰 팝업 · 4단계 코치마크 · 넉넉한 턴 제한
 import { platformBridge as platform } from '../platform/platformBridge.js';
 import {
   KIND, CATALOG, SKIN_VAR_KEYS, REWARD, MMR, LEADERBOARD, TITLES, PlayerProfile, getItem, getTitle, loadoutVars, adGoalOf, leaderboard,
@@ -216,8 +216,9 @@ const el = {
   leaveTitle: $('leave-title'),
   leaveText: $('leave-text'),
   leaveConfirm: $('leave-confirm'),
-  ruleCard: $('first-rules'),
-  ruleCardList: $('first-rules-list'),
+  rulesPop: $('rules-pop'),
+  rulesList: $('rules-pop-list'),
+  rulesGo: $('rules-pop-go'),
   coach: $('coach'),
   coachSpot: $('coach-spot'),
   coachBubble: $('coach-bubble'),
@@ -311,17 +312,14 @@ const profile = new PlayerProfile(); // 탄피 · 해금/장착 · 체험 · 연
 const wallet = sharedWallet(); // 로그인한 계정은 구매 · 장착 · 상자 · 보상을 서버가 처리한다 (손님은 예전처럼 이 기기에서)
 const WALLET_OFFLINE = '서버에 연결할 수 없어요. 잠시 뒤에 다시 시도해 주세요';
 const walletDown = (r) => r?.reason === 'offline' || r?.reason === 'server';
-// 첫 판 가이드: 이미 게임을 해 본 프로필이면 처음부터 '봤음'. 3줄 룰 카드는 첫 게임(어느 모드든), 코치마크 · 넉넉한 턴 제한은 첫 AI 판에서만 (온라인은 서버 시계라 멈출 수 없다)
+// 첫 판 가이드: 이미 게임을 해 본 프로필이면 처음부터 '봤음'. 룰 팝업은 판을 시작하기 전(어느 모드든), 코치마크 · 넉넉한 턴 제한은 첫 AI 판에서만 (온라인은 서버 시계라 멈출 수 없다)
 const guide = new GuideState({ hadPlayed: profile.games + profile.practice.games > 0 });
-const RULE_CARD_MS = 9000; // 카드가 떠 있는 시간 (탭하면 바로 닫힘)
-const RULE_CARD_MIN_MS = 5000; // 코치마크가 카드를 밀어내기 전에 최소한 보여 주는 시간
 const SHOOT_LOCK_MS = 350; // 내 턴이 시작된 직후 이 시간 동안은 격발 버튼을 잠근다 (앞선 터치가 격발로 이어지는 오조작 방지)
 let shootLockUntil = 0;
 let wasMyTurn = false; // 직전 advance 에서 내 턴이었는가 (새로 시작된 턴만 잠그려고)
 let guidedGame = false; // 이번 판이 첫 AI 판인가 → 턴 제한 GUIDED_TURN_MS
 let coaching = false; // 코치마크 진행 중 (advance 가 다시 불려도 한 번만)
-let ruleCardTimer = 0;
-let ruleCardAt = 0;
+let rulesWaiting = []; // 룰 팝업을 닫으면 이어서 할 일
 let adBusy = false; // 광고·결제 화면이 떠 있는 동안 중복 요청과 단축키를 막는다
 let lastOutcome = null; // 이번 경기 결과 { won, base, bonus, total, streak, prevStreak, canProtect, doubled, protectedStreak }
 let recordedGame = 0; // 결과를 기록한 gameId — 한 판에 한 번만 지급
@@ -1631,7 +1629,6 @@ function startGame(pvp = false) { // pvp: 실시간 PvP 판 (pvpSession.js 가 �
   wasMyTurn = false;
   shootLockUntil = 0;
   guidedGame = guide.shouldCoach({ online }); // 첫 AI 판: 턴 제한을 넉넉하게 + 내 첫 턴에 코치마크
-  if (guide.shouldShowRuleCard) showRuleCard(); // 첫 게임: 장전 연출과 함께 핵심 3줄 룰
 
   guard((async () => {
     await present(token); // ROUND_START → LOAD(장전 연출) → DEAL → TURN
@@ -1716,7 +1713,6 @@ async function endGame(s, token) {
   const surrendered = online && pvpOver()?.reason === 'surrender'; // 서버가 항복으로 끝낸 판 (won = 상대가 항복) — 문구만 다르고 정산은 같은 경로
   setInMatch(false); // 결과가 나왔다 — 항복 버튼과 확인 모달은 치운다
   closeLeave();
-  hideRuleCard();
   stopTimer();
   idleTimer();
   busy = true;
@@ -1752,21 +1748,29 @@ async function endGame(s, token) {
   syncPlayerCard(); // 전적·티어가 바뀌었으니 좌상단 미니 카드도
 }
 
-// ───────── 첫 판 가이드: 3줄 룰 카드 · 4단계 코치마크 ─────────
+// ───────── 첫 판 가이드: 룰 팝업 · 4단계 코치마크 ─────────
 
-function showRuleCard() {
-  if (!el.ruleCard || !el.ruleCardList) return;
-  el.ruleCardList.replaceChildren(...RULE_LINES.map((line) => h('li', '', line)));
-  el.ruleCard.hidden = false;
-  ruleCardAt = performance.now();
-  guide.markRuleCard(); // 보여 준 순간 기록 — 새로고침해도 두 번째 판부터는 생략
-  clearTimeout(ruleCardTimer);
-  ruleCardTimer = setTimeout(hideRuleCard, RULE_CARD_MS);
+/** 처음 하는 사람에게는 판을 시작하기 전에 룰 팝업. 이미 본 사람은 next 를 바로 부른다 (누른 손짓 안에서 — 소리가 켜지게) */
+function rulesFirst(next = () => {}) {
+  if (!guide.shouldShowRuleCard || !el.rulesPop) {
+    next();
+    return;
+  }
+  rulesWaiting.push(next);
+  if (el.rulesPop.open) return;
+  el.rulesList.replaceChildren(...RULE_LINES.map((line) => h('li', '', line)));
+  el.rulesPop.showModal();
+  el.rulesGo.focus({ preventScroll: true });
 }
 
-function hideRuleCard() {
-  clearTimeout(ruleCardTimer);
-  if (el.ruleCard && !el.ruleCard.hidden) el.ruleCard.hidden = true;
+/** [알겠어요] (Esc · 뒤로 가기로 닫혀도) → '봤음'으로 기록하고 기다리던 일을 이어서 */
+function closeRulesPop() {
+  if (!rulesWaiting.length) return;
+  const waiting = rulesWaiting;
+  rulesWaiting = [];
+  guide.markRuleCard();
+  if (el.rulesPop.open) el.rulesPop.close();
+  for (const next of waiting) next();
 }
 
 // 코치마크 한 단계: 요소 위치에 구멍을 내고 말풍선을 위/아래 중 자리가 넉넉한 쪽에 놓는다
@@ -1826,16 +1830,13 @@ function showCoachSteps() {
   });
 }
 
-// 첫 AI 판의 내 첫 턴: (3줄 카드를 최소 시간 보여 준 뒤) 코치마크 → 끝나면 완료로 기록하고 이어서 타이머 시작
+// 첫 AI 판의 내 첫 턴: 코치마크 → 끝나면 완료로 기록하고 이어서 타이머 시작
 async function runCoach(token) {
   coaching = true;
   busy = true; // 코치마크가 떠 있는 동안 입력 · 타이머 잠금
   stopTimer();
   idleTimer();
   render();
-  const shown = performance.now() - ruleCardAt;
-  if (!el.ruleCard.hidden && shown < RULE_CARD_MIN_MS) await sleep(RULE_CARD_MIN_MS - shown);
-  hideRuleCard();
   if (token === gameId) await showCoachSteps();
   coaching = false;
   guide.markCoachDone(); // 건너뛰어도 완료 — 2번째 판부터는 생략
@@ -1897,7 +1898,6 @@ async function confirmLeave() {
 
 // AI 연습에서 나가기: 진행 중인 연출 · 타이머 · 딜러 턴을 토큰으로 끊고 타이틀로. 결과를 기록하지 않는다 (recordedGame 은 그대로 → 지급 · 전적 없음)
 function leaveAiGame() {
-  hideRuleCard();
   ++gameId; // 이 판의 비동기 흐름(연출 · 딜러 턴 · 타이머)이 다음 확인에서 모두 멈춘다
   busy = true;
   setInMatch(false);
@@ -2708,7 +2708,7 @@ function wireTabs(tabs, onSelect) { // 클릭 · ←/→ 로 탭 전환 (도감 
 
 // ───────── 이벤트 연결 ─────────
 
-el.btnStart.addEventListener('click', () => startGame()); // AI 딜러 대전 (PvP 는 로비(multiplayer.js)가 이 클릭을 가로채고, 매칭이 성사되면 pvpSession.js 가 startGame(true) 를 부른다)
+el.btnStart.addEventListener('click', () => rulesFirst(() => startGame())); // AI 딜러 대전 (PvP 는 로비(multiplayer.js)가 이 클릭을 가로채고, 매칭이 성사되면 pvpSession.js 가 startGame(true) 를 부른다)
 initPvp({
   profile,
   onStart: () => startGame(true),
@@ -2821,7 +2821,9 @@ document.addEventListener(TAUNT_IN, (ev) => { // Step B: 상대가 보낸 도발
 });
 
 el.btnLeave.addEventListener('click', openLeave);
-el.ruleCard?.addEventListener('click', hideRuleCard); // 3줄 룰 카드는 탭하면 닫힌다
+el.rulesGo?.addEventListener('click', closeRulesPop);
+el.rulesPop?.addEventListener('close', closeRulesPop);
+window.addEventListener('lastchamber:rules-first', (ev) => rulesFirst(ev.detail?.next)); // 로비 · 초대 입장 (multiplayer.js)
 el.leave.addEventListener('click', (ev) => {
   if (ev.target === el.leave) { closeLeave(); return; } // 바깥 어두운 곳 = 취소
   const act = ev.target.closest('button[data-leave]')?.dataset.leave;
