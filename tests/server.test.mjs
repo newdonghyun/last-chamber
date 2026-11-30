@@ -240,7 +240,7 @@ async function phase3() {
 
 // ───────── Phase 4: 계정 · Supabase 흉내 ─────────
 // accountColumns: false 면 username · password_hash 컬럼이 아직 없는 테이블 (ACCOUNT_SQL 실행 전)
-function fakeSupabase(rows = [], { accountColumns = true, walletColumns = true, profileColumns = true } = {}) {
+function fakeSupabase(rows = [], { accountColumns = true, walletColumns = true, profileColumns = true, countError = false } = {}) {
   const PROFILE = /avatar_id|\bbio\b/; // 프로필 컬럼 (PROFILE_SQL)
   const table = new Map(rows.map((r) => [r.user_id, { ...r }]));
   const calls = [];
@@ -270,7 +270,8 @@ function fakeSupabase(rows = [], { accountColumns = true, walletColumns = true, 
       return out.slice(0, lim).map((r) => ({ ...r }));
     };
     const next = (more, sortMore = [], n = lim, col = '') => query([...filters, ...more], [...sorts, ...sortMore], n, bad || (!accountColumns && ACCOUNT.test(col)), counting);
-    const answer = () => (counting ? { data: null, count: run().length, error: null } : { data: run(), error: null });
+    const answer = () => (!counting ? { data: run(), error: null }
+      : countError ? { data: null, count: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } } : { data: null, count: run().length, error: null });
     return {
       eq: (c, v) => next([(r) => r[c] === v], [], lim, c),
       neq: (c, v) => next([(r) => r[c] !== v], [], lim, c),
@@ -1189,6 +1190,13 @@ async function phase16() {
   const dbBoard = await apiOf(dbPort)('standing', { token: login.token });
   eq([dbBoard.top.map((r) => [r.rank, r.nickname]), dbBoard.me.rank], [[[1, '위'], [2, '동점승많'], [3, '나'], [3, '동점'], [5, '아래']], 3], '103 DB: TOP 10 의 순위와 같다');
   await dbServer.stop();
+
+  const errors = [];
+  const flaky = testServer({ quiet: true, onError: (err) => errors.push(err), supabaseClient: fakeSupabase([{ ...row(randomUUID(), '느린날', 1100, 5, 2, 'slowday'), password_hash: await hashPassword(PASSWORD) }], { countError: true }), authSecret: 'test-secret' });
+  const flakyPort = await flaky.start(0, '127.0.0.1');
+  const slow = await apiOf(flakyPort)('login', { username: 'slowday', password: PASSWORD });
+  eq([slow.ok, 'rank' in slow.me, slow.me.wins, errors.length > 0], [true, false, 5, true], "104 순위 조회가 실패하면 rank 를 싣지 않는다 ('배치 전'으로 속이지 않는다) · 로그인 · 전적은 그대로");
+  await flaky.stop();
 }
 
 // ───────── Phase 12: 친선 비밀방 초대 — 방장이 링크를 보내러 자리를 비워도 방이 남는다 ─────────

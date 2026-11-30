@@ -876,12 +876,14 @@ async function renderBoard() {
 
   paintTier(el.boardSummary, tierOf(me?.mmr ?? profile.mmr));
   const line = h('div', 'lb-rank-line');
-  const big = h('b', 'rank-no', !me ? '-' : me.rank ? `${me.rank}위` : '배치 전');
+  const unplaced = Boolean(me) && me.rank === null; // rank 가 아예 없으면 서버가 이번에 순위를 세지 못한 것
+  const big = h('b', 'rank-no', me?.rank ? `${me.rank}위` : unplaced ? '배치 전' : '-');
   big.dataset.top = topRank(me?.rank);
   line.append(big);
   const above = me?.rank > 1 ? res.top.filter((r) => r.rank < me.rank).at(-1) : null;
   const next = !me ? '로그인하면 내 순위가 보여요'
-    : !me.rank ? '랭킹전(공개 방 · 빠른 매칭)을 1판 두면 순위가 생겨요'
+    : unplaced ? '랭킹전(공개 방 · 빠른 매칭)을 1판 두면 순위가 생겨요'
+      : !me.rank ? '지금은 순위를 확인하지 못했어요. 잠시 뒤에 다시 열어 주세요'
       : above ? `한 칸 위 #${above.rank} ${above.nickname} (${fmt(above.mmr)}) — MMR ${fmt(Math.max(0, above.mmr - me.mmr))} 차이`
         : me.rank === 1 ? '지금 1위예요' : '';
   el.boardSummary.setAttribute('aria-label', !me?.rank ? '내 순위 없음' : `내 순위 ${me.rank}위`);

@@ -717,7 +717,7 @@ export function createUserStore({
     return [...users.values()].filter((r) => r.username && hasPlayed(r)).sort(byRank).slice(0, limit);
   }
 
-  /** 이 계정의 랭킹 순위 (1부터) | null(랭킹전 0판 · 모르는 계정 · DB 확인 실패). 앞선 전적 쓰기를 기다리려면 ready(id) 뒤에 부른다 */
+  /** 이 계정의 랭킹 순위 (1부터) | null(랭킹전 0판 · 모르는 계정) | undefined(DB 확인 실패 — 응답에서 빠져 화면은 '-'). 앞선 전적 쓰기를 기다리려면 ready(id) 뒤에 부른다 */
   async function rankOf(id) {
     await schemaReady;
     const rec = users.get(id);
@@ -736,7 +736,7 @@ export function createUserStore({
       } catch (err) {
         markDb(err);
         onError(err);
-        return null;
+        return undefined;
       }
     }
     return 1 + [...users.values()].filter((r) => r.id !== id && r.username && hasPlayed(r) && byRank(r, rec) < 0).length;
