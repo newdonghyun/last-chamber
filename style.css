@@ -1957,6 +1957,8 @@ button.card:disabled::after { /* 사용 불가 빗금 */
 .result-rule { width: min(320px, 72%); height: 1px; background: linear-gradient(90deg, transparent, rgba(216, 213, 205, .55) 20% 80%, transparent); animation: result-rule .9s .6s cubic-bezier(.2, .7, .2, 1) both; }
 .result-shells { margin: 0; font: 400 14px/1.4 var(--font-type); letter-spacing: .24em; text-indent: .24em; white-space: nowrap; color: #a9a6a0; animation: result-fade .8s .9s ease-out both; }
 .result-shells b { font-weight: 400; font-variant-numeric: tabular-nums; color: #ece9e0; }
+.result-reason { margin: -6px 0 0; font: 400 12px/1.5 var(--font-ui); word-break: keep-all; color: #8d8b87; animation: result-fade .8s 1s ease-out both; }
+.result-reason:empty { display: none; }
 .result-buttons { display: flex; justify-content: center; gap: clamp(32px, 11vw, 60px); margin-top: clamp(8px, calc(var(--vh) * 3), 30px); animation: result-fade .7s 1s ease-out both; }
 .result-link {
   display: inline-flex;

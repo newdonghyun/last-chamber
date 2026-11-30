@@ -511,12 +511,14 @@
   </dialog>
 
   <!-- ───────── 판 결과: 판 화면 위에 어둠만 깔고 글자와 1px 선 (상자 · 아이콘 없음) ───────── -->
-  <dialog class="result" id="result" aria-labelledby="result-title" aria-describedby="result-shells">
+  <dialog class="result" id="result" aria-labelledby="result-title" aria-describedby="result-shells result-reason">
     <div class="result-stage">
       <p class="result-kicker" lang="en">ROUND OVER</p>
       <h2 class="result-title" id="result-title" lang="en">VICTORY</h2>
       <span class="result-rule" aria-hidden="true"></span>
       <p class="result-shells" id="result-shells" lang="en"><b id="reward-total">± 0</b> SHELLS</p>
+      <!-- 보상이 없는 판에만: 왜 ± 0 인지 -->
+      <p class="result-reason" id="result-reason"></p>
       <!-- 광고를 실제로 쓸 수 있는 곳에서만 보인다 -->
       <div class="reward-actions" id="reward-actions" hidden>
         <button class="ad-btn" id="btn-double" type="button" hidden>

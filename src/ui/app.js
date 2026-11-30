@@ -189,6 +189,7 @@ const el = {
   rewardTotal: $('reward-total'),
   rewardActions: $('reward-actions'),
   rewardNote: $('reward-note'),
+  resultReason: $('result-reason'),
   btnDouble: $('btn-double'),
   doubleSub: $('double-sub'),
   btnProtect: $('btn-protect'),
@@ -594,6 +595,7 @@ function closeResult() {
   el.btnProtect.hidden = true;
   el.btnDouble.hidden = true;
   rewardNote('');
+  el.resultReason.textContent = '';
   el.btnAgain.disabled = false;
   el.btnAgain.classList.remove('is-offered');
   for (const btn of [el.btnDouble, el.btnProtect]) {
@@ -632,6 +634,14 @@ function showResult(won, outcome, mode) {
   (el.btnAgain.hidden ? el.btnToLobby : el.btnAgain).focus({ preventScroll: true });
 }
 
+// 보상이 없는 판은 이유를 한 줄로 (± 0 SHELLS 가 오류로 보이지 않게). 3판 · 5판은 서버의 하루 한도 (roomManager pairDailyLimit · wallet practicePerDay)
+function noRewardReason(outcome) {
+  if (outcome.voided === 'EARLY_END') return outcome.refunded > 0 ? '1라운드 전에 끝나 무효 · 참가비는 돌려받았어요' : '1라운드 전에 끝난 판은 보상이 없어요';
+  if (outcome.voided === 'PAIR_LIMIT') return outcome.ranked ? '같은 상대와는 하루 3판까지만 반영돼요' : '같은 상대와의 보상은 하루 3판까지예요';
+  if (outcome.limited) return '오늘 연습 보상(하루 5판)을 모두 받았어요';
+  return '';
+}
+
 // 탄피 증감 + (광고를 실제로 쓸 수 있는 곳에서만) [광고 보고 보상 2배] · [연승 기록 보호]
 function showReward(outcome) {
   lastOutcome = { ...outcome, doubled: false, protectedStreak: false };
@@ -646,6 +656,7 @@ function showReward(outcome) {
   el.protectSub.textContent = `${outcome.prevStreak}연승 기록 유지`;
   el.rewardActions.hidden = el.btnDouble.hidden && el.btnProtect.hidden;
   tweenNumber(el.rewardTotal, 0, net, { format: shellText, ms: 750 });
+  el.resultReason.textContent = noRewardReason(outcome);
   const brassText = net > 0 ? `탄피 ${fmt(net)}개를 얻었다` : net < 0 ? `탄피 ${fmt(-net)}개를 잃었다` : '탄피 변동 없음';
   el.srLog.textContent = `${outcome.won ? '승리' : '패배'}. ${brassText}. ${modeText(outcome)}.${outcome.limited ? ' 오늘 AI 연습 보상 한도를 채웠다.' : ''}${outcome.tierChange ? ` ${outcome.tierChange === 'up' ? '승급' : '강등'}: ${outcome.tier.label}.` : ''}`;
 }

@@ -833,6 +833,10 @@ function memoryStorage(initial = {}) {
   ok(/if \(mode === 'friendly'\) paintRematch\(pvpRematchState\(\)\);/.test(fn('showResult')) && /onRematch: \(state\) => \{ if \(el\.result\.open && el\.btnAgain\.dataset\.mode === 'friendly'\) paintRematch\(state\); \},/.test(app) && /pvpLeaveRematch\(\);[^\n]*\n\s*closeResult\(\);/.test(fn('backToTitle')), '16 친선 재대결: 상태를 화면에 · LOBBY 로 나가면 연결을 놓는다');
   ok(/상대를 기다리는 중/.test(app) && /상대가 재대결을 원해요/.test(app) && /상대가 나갔어요/.test(app) && /\.result\.is-friendly \.reward-note:empty \{ display: block; \}/.test(css) && /\.result-link:disabled/.test(css), '16 재대결 안내 한 줄 (버튼이 밀리지 않게 자리를 잡아 둔다)');
   ok(/el\.btnDouble\.hidden = [^\n]*!adsReady/.test(fn('showReward')), '16 광고를 쓸 수 없는 곳에서는 광고 버튼이 없다');
+  const why = new Function(`${fn('noRewardReason')}; return noRewardReason;`)();
+  eq([why({ voided: 'PAIR_LIMIT', ranked: false }), why({ voided: 'PAIR_LIMIT', ranked: true }), why({ voided: 'EARLY_END', refunded: 0 }), why({ voided: 'EARLY_END', refunded: 200 }), why({ limited: true }), why({ total: 150, limited: false })],
+    ['같은 상대와의 보상은 하루 3판까지예요', '같은 상대와는 하루 3판까지만 반영돼요', '1라운드 전에 끝난 판은 보상이 없어요', '1라운드 전에 끝나 무효 · 참가비는 돌려받았어요', '오늘 연습 보상(하루 5판)을 모두 받았어요', ''], '16 보상이 없는 판만 이유 한 줄');
+  ok(result.includes('id="result-reason"') && /el\.resultReason\.textContent = noRewardReason\(outcome\);/.test(fn('showReward')) && /el\.resultReason\.textContent = '';/.test(fn('closeResult')) && /\.result-reason:empty \{ display: none; \}/.test(css), '16 이유는 탄피 줄 아래 · 다음 판에는 지운다');
 }
 
 const ms = Math.round(performance.now() - T0);
