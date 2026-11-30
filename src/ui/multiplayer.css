@@ -75,6 +75,11 @@
   text-shadow: 0 2px 14px rgba(201, 163, 91, .25);
 }
 
+.mp-sound { flex: none; width: 40px; height: 40px; display: grid; place-items: center; margin: -4px 0 0 auto; padding: 0; border: 1px solid var(--line, rgba(201, 163, 91, .45)); border-radius: 50%; cursor: pointer; color: var(--brass-hi, #f4dda2); background: rgba(0, 0, 0, .35); }
+.mp-sound svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.mp-sound.is-muted { color: var(--ink-faint, #5f594f); }
+.mp-sound:focus-visible { outline: 2px solid var(--brass-hi, #f4dda2); outline-offset: 2px; }
+.mp-daily-open:not([hidden]) + .mp-sound { margin-left: 0; }
 .mp-close {
   flex: none;
   width: 44px;

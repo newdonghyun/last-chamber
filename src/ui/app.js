@@ -34,12 +34,12 @@
  */
 import { GameEngine, ITEM, SHELL } from '../engine/gameEngine.js';
 import { AIDealer } from '../engine/aiDealer.js';
-import { SoundEngine } from './soundEngine.js';
+import { SoundEngine, COUNTDOWN } from './soundEngine.js';
 import { watchLifecycle } from './lifecycle.js';
 import { GuideState, RULE_LINES, COACH_STEPS, GUIDED_TURN_MS } from './guide.js'; // 처음 하는 사람의 룰 팝업 · 4단계 코치마크 · 넉넉한 턴 제한
 import { platformBridge as platform } from '../platform/platformBridge.js';
 import {
-  KIND, CATALOG, SKIN_VAR_KEYS, REWARD, PlayerProfile, getItem, loadoutVars, adGoalOf, tierOf, formatWinRate,
+  KIND, CATALOG, SKIN_VAR_KEYS, PlayerProfile, getItem, loadoutVars, adGoalOf, tierOf, formatWinRate,
   CHEST, CHEST_ITEMS, LIMITED_FLAMES, RARITY, DEFAULT_FLAME_ID, TAUNTS, chestOdds, getFlame, getTaunt, makeTauntEvent, validateTauntEvent,
 } from './storeData.js';
 import { initPvp, pvpEngine, pvpOpponent, pvpLoadoutFor, pvpRemainingMs, pvpSettle, pvpEnd, pvpSurrender, pvpMode, pvpOver, pvpSelf, pvpResumed } from './pvpSession.js'; // 실시간 PvP: 소켓 · 상태 동기화는 전부 여기 (4-3단계)
@@ -170,9 +170,11 @@ const el = {
   ambValue: $('val-ambient'),
   title: $('start-modal'),
   titleInner: document.querySelector('#start-modal .title-inner'),
-  titleHeading: $('title-heading'),
   titleSub: $('title-sub'),
-  titleResult: $('title-result'),
+  result: $('result'),
+  resultTitle: $('result-title'),
+  btnAgain: $('btn-again'),
+  btnToLobby: $('btn-to-lobby'),
   btnStart: $('btn-start'),
   btnHowto: $('btn-howto'),
   rules: $('rules-modal'),
@@ -184,11 +186,7 @@ const el = {
   walletStreak: $('wallet-streak'),
   btnArmory: $('btn-armory'),
   trialNote: $('trial-note'),
-  reward: $('reward'),
   rewardTotal: $('reward-total'),
-  rewardLines: $('reward-lines'),
-  rewardStreak: $('reward-streak'),
-  rewardMode: $('reward-mode'),
   rewardActions: $('reward-actions'),
   rewardNote: $('reward-note'),
   btnDouble: $('btn-double'),
@@ -241,7 +239,6 @@ const el = {
   pcName: $('pc-name'),
   pcRate: $('pc-rate'),
   pcRank: $('pc-rank'),
-  rewardRank: $('reward-rank'),
   profile: $('profile-modal'),
   btnProfileClose: $('btn-profile-close'),
   profileTabs: [$('tab-record'), $('tab-board')],
@@ -314,6 +311,7 @@ let lastTension = -1; // 배경음 긴장도 (바뀔 때만 엔진에 전달)
 const slotKeys = { [PLAYER]: null, [AI]: null }; // 지금 화면에 그려진 아이템 줄 ('SCOPE|DOUBLE|…') — 같으면 슬롯을 다시 만들지 않는다
 let inMatch = false; // 판이 진행 중인가 (인게임 [항복] / [나가기] 버튼을 보이는 동안) — 결과가 나오거나 나가면 false
 let leaving = false; // 항복 요청을 서버에 보내고 답을 기다리는 중 (중복 클릭 방지)
+let matchPending = false; // 매칭이 성사돼 판을 여는 중 (첫 상태 · VS 연출 대기) — 로비 BGM 은 이미 끈다
 let audioUnlockArmed = false; // PvP 시작 때 붙이는 '첫 터치에 오디오 깨우기' 리스너가 이미 대기 중인가 (판마다 쌓이지 않게)
 
 const profile = new PlayerProfile(); // 탄피 · 해금/장착 · 체험 · 연승 (localStorage에 영구 저장)
@@ -399,6 +397,37 @@ function syncSoundUi() {
   el.soundIcon.setAttribute('href', on ? '#i-sound' : '#i-mute');
   el.btnSound.classList.toggle('is-muted', !on);
   el.soundPanel.classList.toggle('is-muted', !on);
+  paintSoundToggles();
+}
+
+function paintSoundToggles() {
+  const label = soundPrefs.muted ? '소리 켜기' : '소리 끄기';
+  for (const btn of document.querySelectorAll('[data-sound-toggle]')) {
+    setAttr(btn, 'aria-label', label);
+    setAttr(btn, 'title', label);
+    setAttr(btn, 'aria-pressed', String(soundPrefs.muted));
+    btn.classList.toggle('is-muted', soundPrefs.muted);
+    const use = btn.querySelector('use');
+    if (use) setAttr(use, 'href', soundPrefs.muted ? '#i-mute' : '#i-sound');
+  }
+}
+
+// ───────── 로비 BGM · 턴 막바지 긴장 사운드 ─────────
+
+/** 로비 BGM 은 판 밖의 타이틀 · 대전 로비에서만 (로그인 화면 · 매칭 성사 뒤 · 판 · 결과 화면에서는 끈다) */
+function lobbyMusicWanted() {
+  if (lobbyOpen()) matchPending = false; // 로비로 돌아왔다
+  if (inMatch || matchPending || el.login?.open || document.documentElement.classList.contains('needs-login') || document.getElementById('vs-screen')) return false;
+  return lobbyOpen() || (el.title.open && !el.title.classList.contains('is-result'));
+}
+function syncLobbyMusic() {
+  sound.setLobbyMusic(lobbyMusicWanted());
+  paintSoundToggles(); // 대전 로비의 토글은 multiplayer.js 가 나중에 만든다
+}
+
+/** 남은 턴 시간을 소리 엔진에 — 지금 흐르는 타이머가 보이는 판 화면에서만. 10초 이하면 심장박동 · 초침이 돈다 */
+function syncCountdown(remaining) {
+  sound.setCountdown(inMatch && !isPaused() && gameSoundOk() ? remaining : null);
 }
 
 function setMuted(muted, announce = false) {
@@ -557,17 +586,14 @@ function syncTitleExtras() {
 function resetRewardUi() {
   lastOutcome = null;
   el.title.classList.remove('is-result');
-  el.reward.hidden = true;
+  el.result.hidden = true;
   el.rewardActions.hidden = true;
   el.btnProtect.hidden = true;
-  el.btnDouble.hidden = false;
-  el.rewardRank.hidden = true;
-  el.rewardRank.replaceChildren();
-  el.rewardMode.textContent = '';
+  el.btnDouble.hidden = true;
   rewardNote('');
   for (const btn of [el.btnDouble, el.btnProtect]) {
     btn.disabled = false;
-    btn.classList.remove('is-busy', 'is-done', 'is-soon');
+    btn.classList.remove('is-busy', 'is-done');
   }
 }
 
@@ -576,51 +602,59 @@ function rewardNote(text, bad = false) {
   el.rewardNote.classList.toggle('is-bad', bad);
 }
 
-function addRewardLine(label, amount, { ad = false } = {}) {
-  const li = h('li', ad ? 'is-ad' : '');
-  li.append(h('span', '', label), h('b', '', `+${fmt(amount)}`));
-  el.rewardLines.append(li);
+/** 보상이 평소와 다를 때만 한 줄 (무효 판 · 참가비 환불 · 오늘 연습 보상 한도) */
+function resultNote(outcome) {
+  if (outcome.voided) return [VOID_TEXT[outcome.voided] ?? '무효 판이에요', outcome.refunded > 0 ? `참가비 ${fmt(outcome.refunded)} 환불` : ''].filter(Boolean).join(' · ');
+  return outcome.limited ? '오늘 AI 연습 보상 한도(5판)를 채웠어요' : '';
 }
 
-// 경기 결과 화면: 획득 탄피 내역 + [광고 보고 보상 2배] (+ 2연승 이상에서 졌다면 [광고 보고 연승 기록 보호])
-function showReward(outcome) {
+// 결과 화면: 승패(VICTORY · DEFEAT) · 받은 탄피 · 나가는 버튼만. 랭킹전은 [로비로 돌아가기]만, 친선전 · 연습은 [다시 하기]도
+function showResult(won, outcome, mode) {
   resetRewardUi();
-  lastOutcome = { ...outcome, doubled: false, protectedStreak: false };
   el.title.classList.add('is-result');
-  el.rewardLines.replaceChildren();
-  const stakes = (outcome.pvp?.fee ?? 0) > 0; // PvP 판돈 테이블: 탄피 보상은 서버 상금뿐 (광고 2배 없음)
-  if (outcome.base > 0) addRewardLine(stakes ? '판돈 상금' : outcome.won ? '승리 보상' : '위로 보상', outcome.base);
-  if (outcome.bonus) addRewardLine(`${outcome.mode === 'practice' ? '연습 ' : ''}${outcome.streak}연승 보너스 (×${REWARD.streakStep})`, outcome.bonus);
-  el.rewardStreak.textContent = streakText(outcome);
-  el.rewardMode.dataset.mode = outcome.mode;
-  el.rewardMode.textContent = modeText(outcome); // 랭킹전: MMR 증감 / 연습 · 친선전: 'MMR 미반영' 배지
-  // 티어가 바뀌었을 때(랭킹전만) · 모드별 기록 한 줄
-  const notes = [];
-  if (outcome.tierChange) notes.push(h('p', outcome.tierChange === 'up' ? 'is-up' : 'is-down', `${outcome.tierChange === 'up' ? '▲ 승급' : '▼ 강등'} — ${outcome.tier.label}`));
-  if (outcome.mode === 'ranked') notes.push(h('p', '', `랭킹전 전적 ${fmt(outcome.wins)}승 ${fmt(outcome.losses)}패`));
-  else if (outcome.mode === 'practice') notes.push(h('p', '', `AI 연습 전적 ${fmt(outcome.practice.wins)}승 ${fmt(outcome.practice.losses)}패`));
-  if (outcome.limited) notes.push(h('p', '', '오늘 AI 연습 보상 한도(5판)를 채웠어요 — 내일 다시 받을 수 있어요'));
-  el.rewardRank.replaceChildren(...notes);
-  el.rewardRank.hidden = notes.length === 0;
-  el.doubleSub.textContent = `+${fmt(outcome.total)} 탄피 추가 지급`;
-  el.btnProtect.hidden = !outcome.canProtect;
-  el.btnDouble.hidden = stakes || Boolean(outcome.voided) || outcome.total <= 0;
-  el.protectSub.textContent = `${outcome.prevStreak}연승 기록 유지`;
-  // 광고 SDK 가 아직 없는 곳(공개 웹 등): 버튼은 보이되 '준비 중' — VIP 패스 · 연승 보호권은 광고 없이 되므로 그대로 쓸 수 있다
-  const adsReady = platform.isAvailable('ads') || profile.hasNoAdsPass;
-  comingSoon(el.btnDouble, el.doubleSub, !adsReady || wallet.remote); // 서버 지갑 계정의 광고 2배는 서버가 광고 시청을 확인할 수 있을 때 열린다 (지금은 클라이언트가 탄피를 더할 수 없다)
-  comingSoon(el.btnProtect, el.protectSub, !adsReady && profile.streakShields < 1);
-  el.reward.hidden = false;
-  el.rewardActions.hidden = false;
-  tweenNumber(el.rewardTotal, 0, outcome.total, { prefix: '+', ms: 750 });
-  el.srLog.textContent = `탄피 ${outcome.total}개를 얻었다. ${modeText(outcome)}.${outcome.tierChange ? ` ${outcome.tierChange === 'up' ? '승급' : '강등'}: ${outcome.tier.label}.` : ''} ${outcome.won ? `${outcome.streak}연승 중.` : outcome.canProtect ? '광고를 보면 연승 기록을 지킬 수 있다.' : ''}`.replace(/\s+/g, ' ').trim();
+  el.result.hidden = false;
+  setText(el.resultTitle, won ? 'VICTORY' : 'DEFEAT');
+  el.resultTitle.classList.toggle('is-win', won);
+  el.resultTitle.classList.toggle('is-lose', !won);
+  el.btnAgain.hidden = mode === 'ranked';
+  el.btnAgain.dataset.mode = mode;
+  if (outcome) showReward(outcome);
+  else setText(el.rewardTotal, '+0');
 }
 
-function comingSoon(btn, sub, on) { // 결과 화면 광고 버튼을 '준비 중'으로 잠근다 (resetRewardUi 가 판마다 되돌린다)
-  btn.classList.toggle('is-soon', on);
-  if (!on) return;
-  btn.disabled = true;
-  sub.textContent = '준비 중 — 곧 열려요';
+// 받은 탄피 + (광고를 실제로 쓸 수 있는 곳에서만) [광고 보고 보상 2배] · [연승 기록 보호]
+function showReward(outcome) {
+  lastOutcome = { ...outcome, doubled: false, protectedStreak: false };
+  const stakes = (outcome.pvp?.fee ?? 0) > 0; // PvP 판돈 테이블: 탄피 보상은 서버 상금뿐 (광고 2배 없음)
+  const adsReady = platform.isAvailable('ads') || profile.hasNoAdsPass;
+  // 서버 지갑 계정의 광고 2배는 서버가 광고 시청을 확인할 수 있을 때 열린다 (지금은 클라이언트가 탄피를 더할 수 없다)
+  el.btnDouble.hidden = stakes || Boolean(outcome.voided) || outcome.total <= 0 || !adsReady || wallet.remote;
+  el.btnProtect.hidden = !outcome.canProtect || (!adsReady && profile.streakShields < 1);
+  el.doubleSub.textContent = `+${fmt(outcome.total)} 탄피 추가 지급`;
+  el.protectSub.textContent = `${outcome.prevStreak}연승 기록 유지`;
+  el.rewardActions.hidden = el.btnDouble.hidden && el.btnProtect.hidden;
+  rewardNote(resultNote(outcome));
+  tweenNumber(el.rewardTotal, 0, outcome.total, { prefix: '+', ms: 750 });
+  el.srLog.textContent = `${outcome.won ? '승리' : '패배'}. 탄피 ${outcome.total}개를 얻었다. ${modeText(outcome)}.${outcome.tierChange ? ` ${outcome.tierChange === 'up' ? '승급' : '강등'}: ${outcome.tier.label}.` : ''}`;
+}
+
+/** 결과 화면 → 타이틀(로비) */
+function backToTitle() {
+  resetRewardUi();
+  el.titleSub.textContent = '마지막 약실의 주인은 누구인가';
+  syncTitleExtras();
+  syncWallet();
+  syncPlayerCard();
+  el.titleInner.scrollTop = 0;
+  el.btnStart.focus({ preventScroll: true });
+}
+
+/** 연습 · 친선전의 [다시 하기]: 연습은 곧바로 새 판, 친선전은 대전 로비에서 방을 다시 만들거나 코드로 입장 */
+function playAgain() {
+  const { mode } = el.btnAgain.dataset;
+  backToTitle();
+  if (mode === 'practice') rulesFirst(() => startGame());
+  else window.dispatchEvent(new CustomEvent('lastchamber:open-lobby'));
 }
 
 function adFailText(reason) {
@@ -652,7 +686,7 @@ function markDone(btn, title, sub) { // 광고 버튼을 '완료' 상태로 (다
   btn.querySelector('b').textContent = title;
   btn.querySelector('small').textContent = sub;
   btn.querySelector('use').setAttribute('href', '#i-check');
-  if (hadFocus) el.btnStart.focus({ preventScroll: true });
+  if (hadFocus) (el.btnAgain.hidden ? el.btnToLobby : el.btnAgain).focus({ preventScroll: true });
 }
 
 async function onDouble() { // [광고 보고 보상 2배 받기] → 방금 얻은 탄피만큼 즉시 추가 지급
@@ -669,7 +703,6 @@ async function onDouble() { // [광고 보고 보상 2배 받기] → 방금 얻
   sound.playItem(); // 탄피가 찰랑거리는 소리
   syncWallet({ animate: true });
   if (outcome !== lastOutcome) return;
-  addRewardLine('광고 보상 2배', outcome.total, { ad: true });
   tweenNumber(el.rewardTotal, outcome.total, outcome.total * 2, { prefix: '+' });
   markDone(el.btnDouble, '보상 2배 지급 완료', `+${fmt(outcome.total)} 탄피가 추가됐다`);
 }
@@ -688,13 +721,13 @@ async function onProtect() { // [광고 보고 연승 기록 보호하기] → �
   sound.playItem();
   syncWallet();
   if (outcome !== lastOutcome) return;
-  el.rewardStreak.textContent = `AI 연습 ${outcome.prevStreak}연승 기록이 보호됐다 · 최대 ${profile.practice.maxStreak}연승`;
+  rewardNote(`AI 연습 ${outcome.prevStreak}연승 기록이 보호됐어요`);
   markDone(el.btnProtect, '연승 기록 보호 완료', `${outcome.prevStreak}연승 유지`);
 }
 
 // ───────── 프로필 · 티어 · 순위표 ─────────
 
-// 결과 화면의 모드 배지: 랭킹전만 MMR 증감(서버가 기록한 값), 연습 · 친선전은 랭킹에 반영되지 않는다는 표시
+// 결과를 읽어 주는 문구(화면 낭독): 랭킹전만 MMR 증감(서버가 기록한 값), 연습 · 친선전은 랭킹에 반영되지 않는다
 const MODE_BADGE = { practice: '연습 모드 (랭킹 MMR 미반영)', friendly: '친선전 (랭킹 MMR 미반영)' };
 const VOID_TEXT = Object.freeze({
   EARLY_END: '조기 종료로 인해 MMR이 변동되지 않았습니다',
@@ -703,14 +736,6 @@ const VOID_TEXT = Object.freeze({
 const modeText = (outcome) => (outcome.voided ? VOID_TEXT[outcome.voided] : outcome.mode === 'ranked'
   ? `랭킹전 · MMR ${outcome.mmrDelta > 0 ? '+' : outcome.mmrDelta < 0 ? '−' : '±'}${Math.abs(outcome.mmrDelta)} → ${fmt(outcome.mmr)}`
   : MODE_BADGE[outcome.mode] ?? MODE_BADGE.friendly);
-const streakText = (outcome) => {
-  if (outcome.voided) return outcome.refunded > 0 ? `무효 판 — 참가비 ${fmt(outcome.refunded)} 탄피를 돌려받았다` : '무효 판 — 전적 · 연승 · 탄피 보상에 넣지 않는다';
-  if (outcome.mode === 'friendly') return '친선전 — 전적 · 연승에 넣지 않는다';
-  const label = outcome.mode === 'practice' ? 'AI 연습 ' : '랭킹 ';
-  if (outcome.won) return `${label}${outcome.streak}연승 중 · 최대 ${outcome.maxStreak}연승`;
-  return outcome.prevStreak > 0 ? `${label}${outcome.prevStreak}연승이 끊겼다` : '다음 판엔 이길 수 있다';
-};
-
 // 티어 색을 CSS 변수로 칠한다 (뱃지 · 진행 바 · 빛무리가 이 값을 쓴다)
 function paintTier(node, tier) {
   node.style.setProperty('--tier-hi', tier.hi);
@@ -1554,7 +1579,8 @@ function startGame(pvp = false) { // pvp: 실시간 PvP 판 (pvpSession.js 가 �
       sound.unlock().catch(() => {});
     }, { once: true });
   }
-  sound.setInGame(true); // 잠금 2 열기 — 실제 판이 시작됐다
+  matchPending = false;
+  sound.setInGame(true); // 잠금 2 열기 — 실제 판이 시작됐다 (로비 BGM 은 서서히 꺼진다)
   sound.setTension(0);
   sound.startAmbient(); // 앰비언트 배경음 (다시 하기로 재시작해도 한 번만 켜짐)
   const token = ++gameId;
@@ -1662,6 +1688,7 @@ function advance(token) {
   else if (online) { // 상대 차례: 서버가 진행한다 — 다음 state_update 를 기다린다
     idleTimer();
     thinking(true);
+    startFoeTimer(token);
   } else guard(runAITurn(token));
 }
 
@@ -1717,20 +1744,13 @@ async function endGame(s, token) {
   if (token === gameId) platform.triggerHaptic(won ? 'win' : 'lose'); // 승패 확정: 진동 1회 (승리 Medium · 패배 Heavy)
   await headline(surrendered && !won ? 'SURRENDER' : won ? 'VICTORY' : 'DEFEAT', won ? 'info' : 'danger', 1900);
   if (token !== gameId) return;
-  el.titleHeading.classList.remove('is-brand');
-  setHtml(el.titleHeading, won ? 'YOU<span>SURVIVED</span>' : 'GAME<span>OVER</span>'); // 같은 결과가 이어지면 다시 파싱하지 않는다
-  el.titleSub.textContent = surrendered ? (won ? '상대가 테이블을 떠났다. 오늘 밤 마지막 약실은 당신의 것.' : '당신은 테이블을 떠났다. 다시 앉겠는가?') : vsFoe(won ? '딜러가 테이블 위에 쓰러졌다. 오늘 밤 마지막 약실은 당신의 것.' : '마지막 약실은 딜러의 것이었다. 다시 앉겠는가?');
-  el.titleResult.textContent = `${online ? 'OPPONENT' : 'DEALER'} ${s.opponent.wins} : ${s.me.wins} YOU`;
-  if (surrendered) el.titleResult.append(h('small', '', won ? '상대 항복' : '항복')); // 점수 아래 따로 한 줄 — 좁은 화면에서 글자 중간이 끊기지 않게
-  el.titleResult.hidden = false;
-  el.btnStart.querySelector('.title-btn-main').textContent = '다시 하기';
-  el.btnStart.querySelector('.title-btn-sub').textContent = 'PLAY AGAIN';
-  if (outcome) showReward(outcome);
+  showResult(won, outcome, outcome?.mode ?? (online ? 'friendly' : 'practice'));
   applyLoadout(profile.activeLoadout()); // 1판 체험이 끝났으면 장착해 둔 스킨으로 복귀
   syncTitleExtras();
   if (!el.title.open) el.title.showModal();
-  el.titleInner.scrollTop = 0; // 첫 포커스(광고 버튼)가 화면을 밀어 제목이 잘리지 않게
-  syncWallet({ animate: true }); // 획득한 탄피가 배지로 굴러 들어간다
+  el.titleInner.scrollTop = 0;
+  (el.btnAgain.hidden ? el.btnToLobby : el.btnAgain).focus({ preventScroll: true });
+  syncWallet({ animate: true });
   syncPlayerCard(); // 전적·티어가 바뀌었으니 좌상단 미니 카드도
   if (online) refreshStanding({ force: true }); // 서버가 승패를 반영한 순위 · 승률 (새로고침 없이)
 }
@@ -1907,12 +1927,8 @@ function leaveAiGame() {
   sound.stopAmbient({ fade: 1.5 });
   sound.setInGame(false); // 잠금 2 닫기
   applyLoadout(profile.activeLoadout()); // 1판 체험 스킨이었다면 장착해 둔 스킨으로 복귀
-  el.titleHeading.classList.add('is-brand');
-  setHtml(el.titleHeading, '오드 룰렛<span lang="en">ODD ROULETTE</span>');
+  resetRewardUi();
   el.titleSub.textContent = '연습 게임을 마쳤다. 다시 앉겠는가?';
-  el.titleResult.hidden = true;
-  el.btnStart.querySelector('.title-btn-main').textContent = '게임 시작';
-  el.btnStart.querySelector('.title-btn-sub').textContent = 'AI 연습 · 랭킹전 · 친선전';
   syncTitleExtras();
   if (!el.title.open) el.title.showModal();
   el.titleInner.scrollTop = 0;
@@ -1932,6 +1948,7 @@ function armShootLock(token) {
 
 async function handleItem(index) {
   if (!playerCanAct()) return;
+  sound.stopCountdown(); // 행동을 골랐다 — 긴장 사운드는 곧바로 끊는다
   const token = gameId;
   busy = true;
   render();
@@ -1953,6 +1970,7 @@ async function handleItem(index) {
 
 async function handleShoot(target) {
   if (!playerCanAct() || shootLocked()) return;
+  sound.stopCountdown(); // 격발음과 겹치지 않게 먼저 끊는다
   const token = gameId;
   busy = true; // 중복 클릭 방지
   render();
@@ -2613,6 +2631,27 @@ function startTimer(token) {
 function stopTimer() {
   clearInterval(timer.handle);
   timer.handle = 0;
+  sound.stopCountdown(); // 턴이 넘어감 · 연출 · 판 종료
+}
+
+/** PvP 상대 차례: 서버의 남은 시간을 지켜보다가 10초 이하가 되면 숫자와 긴장 사운드를 낸다 (평소에는 '—') */
+function startFoeTimer(token) {
+  stopTimer();
+  timer.handle = setInterval(() => {
+    if (token !== gameId || !online || !inMatch) {
+      stopTimer();
+      return;
+    }
+    const left = pvpRemainingMs(TURN_MS);
+    if (busy || left <= 0 || left > COUNTDOWN.fromMs) {
+      sound.stopCountdown();
+      if (!busy) idleTimer();
+      return;
+    }
+    timer.remaining = left;
+    drawTimer();
+    syncCountdown(left);
+  }, 100);
 }
 
 function tickTimer(token) {
@@ -2623,10 +2662,14 @@ function tickTimer(token) {
     stopTimer();
     return;
   }
-  if (busy || isPaused()) return; // 연출 중·도감 보는 중·탭 숨김 중에는 멈춤
+  if (busy || isPaused()) { // 연출 중·도감 보는 중·탭 숨김 중에는 멈춤
+    sound.stopCountdown();
+    return;
+  }
   const ticked = Math.max(0, timer.remaining - dt);
   timer.remaining = online ? pvpRemainingMs(ticked) : ticked; // PvP: 연출로 멈춘 시간도 서버는 기다려 주지 않으므로 deadline 에서 바로 구한다
   drawTimer();
+  syncCountdown(timer.remaining);
   if (timer.remaining > 0) return;
   stopTimer();
   subtitle('시간 초과 — 방아쇠가 저절로 당겨진다', 'danger');
@@ -2706,6 +2749,11 @@ function wireTabs(tabs, onSelect) { // 클릭 · ←/→ 로 탭 전환 (도감 
 // ───────── 이벤트 연결 ─────────
 
 el.btnStart.addEventListener('click', () => rulesFirst(() => startGame())); // AI 딜러 대전 (PvP 는 로비(multiplayer.js)가 이 클릭을 가로채고, 매칭이 성사되면 pvpSession.js 가 startGame(true) 를 부른다)
+// 매칭이 성사되면 로비 BGM 을 먼저 끈다 — initPvp 보다 앞에 두어, 참가비 부족 취소(onAbort)가 그 뒤에 되돌리게
+window.addEventListener('pvp:start', () => {
+  matchPending = true;
+  syncLobbyMusic();
+});
 initPvp({
   profile,
   onStart: () => { // 첫 상태가 왔다: 서로의 프로필을 잠깐 마주 보여 준 뒤 판을 연다 (하던 판에 다시 들어온 때는 바로)
@@ -2720,7 +2768,11 @@ initPvp({
   },
   onUpdate: onPvpUpdate,
   onNotice: (text, tone) => subtitle(text, tone),
-  onAbort: (text) => { el.titleSub.textContent = text; }, // 참가비를 내지 못해 시작하지 못함 → 타이틀 화면에 이유를 보여 준다
+  onAbort: (text) => { // 참가비를 내지 못해 시작하지 못함 → 타이틀 화면에 이유를 보여 준다
+    el.titleSub.textContent = text;
+    matchPending = false;
+    syncLobbyMusic();
+  },
 });
 syncSoundUi(); // 저장된 소리 설정을 화면에 반영
 // 아바타 · 한 줄 소개를 바꿨다 → 미니 카드 · 이름표 · 열린 프로필 · 순위표
@@ -2751,10 +2803,19 @@ window.addEventListener('pagehide', (ev) => {
   guardUi(sound.close());
   pvpEnd();
 });
-// 닫았다 다시 만든 컨텍스트 · iOS 처럼 제스처가 있어야 켜지는 경우: 화면 안에서의 다음 터치가 소리를 되살린다
-document.addEventListener('pointerdown', () => {
-  if (sound.needsUnlock) guardUi(sound.unlock());
-}, { capture: true, passive: true });
+// 첫 터치 · 키 입력에서 오디오를 켠다(로비 BGM 이 서서히 시작) · 닫았다 다시 만든 컨텍스트 · iOS 는 다음 터치가 소리를 되살린다
+const wakeAudio = () => { if (!sound.started || sound.needsUnlock) guardUi(sound.unlock()); };
+document.addEventListener('pointerdown', wakeAudio, { capture: true, passive: true });
+for (const type of ['pointerup', 'keydown', 'click']) document.addEventListener(type, wakeAudio, { capture: true, passive: true }); // 터치는 pointerup 이 사용자 동작으로 인정된다 · click 만 오는 보조 기기
+// 로비 BGM: 창이 열리고 닫힐 때 · 결과 화면이 뜨고 걷힐 때 · 매칭이 성사될 때 다시 판단한다
+new MutationObserver(syncLobbyMusic).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] });
+new MutationObserver(syncLobbyMusic).observe(el.title, { attributes: true, attributeFilter: ['class'] });
+document.addEventListener('click', (ev) => { // 타이틀 · 대전 로비의 소리 토글
+  if (ev.target instanceof Element && ev.target.closest('[data-sound-toggle]')) setMuted(!soundPrefs.muted);
+});
+syncLobbyMusic();
+el.btnToLobby.addEventListener('click', backToTitle);
+el.btnAgain.addEventListener('click', playAgain);
 el.btnSound.addEventListener('click', () => setSoundPanel(el.soundPanel.hidden));
 el.btnMute.addEventListener('click', () => setMuted(!soundPrefs.muted));
 el.sfxRange.addEventListener('input', () => onVolumeInput('sfx'));

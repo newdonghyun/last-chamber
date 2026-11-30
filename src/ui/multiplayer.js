@@ -157,6 +157,7 @@ dialog.innerHTML = `
         <h2 class="mp-title" id="mp-title" data-ui="title">대전 모드 선택</h2>
       </div>
       <button class="mp-daily-open" type="button" data-act="open-daily" hidden>출석</button>
+      <button class="mp-sound" type="button" data-sound-toggle aria-pressed="false" aria-label="소리 끄기" title="소리 끄기"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-sound"></use></svg></button>
       <button class="mp-close" type="button" data-act="close" aria-label="닫기">&#10005;</button>
     </header>
     <p class="mp-online" data-ui="online" aria-live="off">접속자 수를 불러오는 중…</p>
@@ -1033,6 +1034,9 @@ window.addEventListener('lastchamber:signed-in', (e) => {
 
 /** 시작 화면의 [바로 해 보기] (loginGate.js): 로비를 거치지 않고 AI 딜러 판 */
 window.addEventListener('lastchamber:play-solo', () => startSolo());
+
+/** 친선전 결과 화면의 [다시 하기] (app.js): 대전 로비에서 방을 다시 만들거나 코드로 들어간다 */
+window.addEventListener('lastchamber:open-lobby', () => openLobby());
 
 /** 온라인 대전은 로그인한 계정만 — 손님이면 로그인 화면을 부르고 false */
 function needLogin() {

@@ -186,6 +186,7 @@ html.needs-login .title-screen { visibility: hidden; } /* 로그인 전에는 �
 /* ── 타이틀 우상단: 탄피 + 계정 버튼 ─────────────── */
 .hud-right { flex: none; margin-left: auto; display: flex; align-items: center; gap: 6px; }
 .account-btn { --hud-h: 38px; flex: none; }
+.account-btn.is-muted { color: var(--ink-faint); }
 @media (max-width: 400px) {
   .account-btn { --hud-h: 34px; }
 }

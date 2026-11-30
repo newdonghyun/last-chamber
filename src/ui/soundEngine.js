@@ -22,6 +22,11 @@
  * - 배경 앰비언트(startAmbient)는 음악이 아니라 저음 드론·실내 소음·전등 험·드문 먼 소리를 합성해 까는 소리 바닥이다.
  *   setTension(0~1)으로 긴장도에 따라 서서히 커지고, duckAmbient()는 총성 때 잠깐 낮춘다.
  *   효과음 음량(volume)·배경음 음량(ambientVolume)·음소거(muted)는 따로 조절한다.
+ * - 로비 BGM(setLobbyMusic): public/sounds/lobby-bgm.mp3 가 있으면 그 파일을 이어 틀고, 없으면 낮은 드론 + 드문 단조 선율(16박 루프)을 합성한다.
+ *   판 밖에서만 난다 — 판이 열리면(setInGame(true)) 스스로 접는다. 서서히 켜지고(2.5초) 서서히 꺼진다(0.8초). 배경음 음량 · 음소거를 따른다.
+ * - 카운트다운(setCountdown(남은 ms)): 턴 제한 10초 이하에서 심장박동 '두-근' + 초침 '째-깍' + 서브베이스. 5초 아래로는 조금씩 빨라지고 커진다.
+ *   stopCountdown() 은 12ms 만에 무음으로 만들고 예약해 둔 소리까지 모두 끊는다. 갱신이 끊기면(0.6초) 스스로 멈춘다. 총성보다 훨씬 작게.
+ *   (로비 BGM · 카운트다운은 효과음과 따로 관리해, 서로의 노드를 섞거나 남기지 않는다.)
  * - 소리 이중 잠금 (실시간 컨텍스트에만 — OfflineAudioContext 는 스피커로 나가지 않으므로 대상이 아니다):
  *   잠금 1  모든 소리: 탭이 보이고(document.hidden 아님) · 창에 포커스가 있고(document.hasFocus()) · suspend() 중이 아닐 때만. 가려지거나 포커스를 잃는 순간(visibilitychange · blur)
  *           마스터 · 배경 게인을 곧바로 0 으로 만들고, 그동안의 효과음 요청은 소리를 만들지도 않는다 (돌아와 focus 가 오면 원래 음량).
@@ -34,6 +39,8 @@
  *              효과음 요청을 버리고(돌아왔을 때 몰아서 터지지 않게) 무엇도 컨텍스트를 다시 깨우지 못한다 (unlock() · iOS 'interrupted' 복구 포함).
  *   resume()   화면으로 돌아옴 → 컨텍스트 재가동 · 음량 복구 · 배경음 예약 재개 (close() 뒤라면 새 컨텍스트를 만들고 배경음도 이어서 켠다)
  *   close()    페이지 이탈 → 모든 소스 정지 · 타이머 해제 · 컨텍스트 close()
+ *
+ * 카운트다운은 잠금 2(인게임)에서만, 로비 BGM 은 반대로 판 밖에서만 난다.
  *
  * 사용 노드: OscillatorNode, 화이트 노이즈 AudioBuffer(AudioBufferSourceNode), BiquadFilterNode, GainNode, WaveShaperNode, DynamicsCompressorNode, ConvolverNode
  */
@@ -84,6 +91,38 @@ function roomImpulse(ctx) {
   return ir;
 }
 
+// ───────── 로비 BGM ─────────
+const LOBBY_TRACK_URL = new URL('../../public/sounds/lobby-bgm.mp3', import.meta.url).href; // 있으면 이 파일, 없으면 합성
+export const LOBBY_MUSIC = Object.freeze({ fadeIn: 2.5, fadeOut: 0.8, trackLevel: 0.6, beat: 60 / 70, loopBeats: 16 });
+const LOBBY_DRONE = [['sine', 55, 0.5], ['sine', 55.4, 0.34], ['triangle', 82.41, 0.14]]; // A1 + 살짝 어긋난 A1(느린 맥놀이) + 5도
+const LOBBY_DRONE_LEVEL = 0.17;
+// A 단조 16박 루프: [박, 음(Hz), 길이(박), 크기]. G#3 이 풀리지 않고 남아 긴장감을 준다. 모두 700Hz 아래
+const LOBBY_BASS = [[0, 110, 3.6, 0.17], [4, 87.31, 3.6, 0.17], [8, 73.42, 3.6, 0.17], [12, 82.41, 3.6, 0.17]];
+const LOBBY_MELODY = [[1, 329.63, 1.6, 0.11], [2.5, 261.63, 1.6, 0.09], [5, 349.23, 1.6, 0.1], [6.5, 329.63, 1.6, 0.09], [9, 293.66, 1.6, 0.1], [10.5, 220, 1.8, 0.09], [13, 246.94, 1.2, 0.09], [14.5, 207.65, 1.8, 0.1]];
+const LOBBY_PULSE = [0, 8]; // 아주 낮은 '쿵' (멀리서 뛰는 심장)
+
+/** 합성 루프의 한 박에 들어가는 소리들 (step = 0 ~ loopBeats-1) */
+function lobbyStep(step) {
+  const layers = [];
+  const { beat: length } = LOBBY_MUSIC;
+  for (const [at, freq, beats, peak] of LOBBY_BASS) {
+    if (Math.floor(at) === step) layers.push({ at: (at - step) * length, osc: 'triangle', freq, filters: [['lowpass', 320]], peak, attack: 0.06, decay: beats * length });
+  }
+  for (const [at, freq, beats, peak] of LOBBY_MELODY) {
+    if (Math.floor(at) !== step) continue;
+    const when = (at - step) * length;
+    layers.push({ at: when, osc: 'sine', freq, peak, attack: 0.025, decay: beats * length });
+    layers.push({ at: when, osc: 'triangle', freq: freq * 2, filters: [['lowpass', 900]], peak: peak * 0.16, attack: 0.02, decay: beats * length * 0.5 });
+  }
+  if (LOBBY_PULSE.includes(step)) layers.push({ osc: 'sine', freq: 58, to: 40, glide: 0.3, peak: 0.16, attack: 0.02, decay: 0.45 });
+  return layers;
+}
+
+// ───────── 턴 막바지 카운트다운 ─────────
+/** fromMs 이하에서 켜지고, urgentMs 아래로는 period 가 slow → fast 로 짧아진다. staleSec 동안 갱신이 없으면 스스로 멈춘다 */
+export const COUNTDOWN = Object.freeze({ fromMs: 10_000, urgentMs: 5000, slow: 1, fast: 0.55, staleSec: 0.6, lookahead: 0.12 });
+const COUNTDOWN_SUB = [['sine', 43, 0.7], ['triangle', 86.5, 0.22]]; // 서브베이스 + 작은 스피커에서도 들리는 배음
+
 // 앰비언트 층별 기본 음량 (효과음이 늘 앞에 서도록 아주 낮게)
 const AMBIENT = { room: 0.2, air: 0.03, drone: 0.05, hum: 0.014, tension: 0.07, event: 0.06 };
 const AMBIENT_FADE_IN = 3; // 초
@@ -102,6 +141,14 @@ const clank = (at, click, body, peak) => [
   { at, filters: [['bandpass', vary(click), 2.5]], peak, attack: 0.0006, decay: 0.03 },
   { at, osc: 'sine', freq: vary(click * 0.67), peak: peak * 0.1, attack: 0.001, decay: 0.05 }, // 금속 울림은 짧게 — 길면 '띠링' 알림음처럼 들린다
   { at, osc: 'sine', freq: body, to: body * 0.62, glide: 0.05, peak: peak * 0.45, attack: 0.002, decay: 0.08 },
+];
+
+// 카운트다운 한 박: 심장박동 '두-근' + 초침 '째-깍' (초침은 음정 없는 좁은 대역 노이즈 — 알림음처럼 들리지 않게)
+const countdownBeat = (period, level) => [
+  ...beat(0, 56, 0.5 * level),
+  ...beat(period * 0.18, 66, 0.36 * level),
+  { filters: [['bandpass', 4200, 7]], peak: 1.1 * level, attack: 0.0004, decay: 0.018 },
+  { at: period / 2, filters: [['bandpass', 3000, 7]], peak: 0.85 * level, attack: 0.0004, decay: 0.022 },
 ];
 
 // 심장박동 한 번: 저음 사인 + 작은 스피커용 2배음 + 저역 노이즈 '퍽'
@@ -148,6 +195,12 @@ export class SoundEngine {
   #held = false; // 화면 밖(백그라운드 · 페이지 이탈): 소리를 만들지도, 컨텍스트를 깨우지도 않는다
   #visBound = false; // visibilitychange · window blur/focus 리스너를 이 엔진이 한 번만 달았는가
   #inGame; // 잠금 2: 실제 인게임 화면인가 (게임 전용 소리가 이것을 본다)
+  #lobbyWanted = false; // 앱이 로비 BGM 을 원한다 (컨텍스트가 없거나 화면 밖이면 돌아와서 켠다)
+  #lobby = null; // 켜져 있는 로비 BGM { out, nodes, kind: 'file' | 'synth', step, next }
+  #lobbyTimer = 0; // 합성 루프를 이어서 예약하는 setInterval
+  #lobbyTrack; // undefined = 아직 모름 · AudioBuffer = 파일 · null = 파일 없음(합성)
+  #lobbyLoading = null;
+  #countdown = null; // 켜져 있는 카운트다운 { out, sub, nodes, next, remaining, at, timer }
   #unlockedOnce = false; // 사용자가 한 번이라도 오디오를 켰는가 (close() 뒤 돌아오면 새 컨텍스트를 만들어도 되는가)
   #tension = 0;
 
@@ -244,7 +297,259 @@ export class SoundEngine {
   /** 잠금 2 — 앱이 실제 인게임 화면이면 true. false 가 되면 켜져 있던 배경음도 곧바로 접는다 (총성 · 피격 · 심박 · 배경음은 true 일 때만 난다) */
   setInGame(on) {
     this.#inGame = Boolean(on);
-    if (!this.#inGame) this.stopAmbient({ fade: 0.4 }); // 이미 접는 중이면(fade 가 더 긴 호출이 먼저 왔다면) 그대로 둔다
+    if (this.#inGame) { // 판이 열렸다 → 로비 BGM 은 서서히 접는다
+      this.#lobbyWanted = false;
+      this.#stopLobby(LOBBY_MUSIC.fadeOut);
+      return;
+    }
+    this.stopCountdown();
+    this.stopAmbient({ fade: 0.4 }); // 이미 접는 중이면(fade 가 더 긴 호출이 먼저 왔다면) 그대로 둔다
+  }
+
+  /** 처음 사용자 터치로 컨텍스트를 만들었는가 */
+  get started() {
+    return this.#ctx !== null;
+  }
+
+  // ───────── 로비 BGM ─────────
+
+  /** 로비 BGM 켜기 · 끄기 (여러 번 불러도 안전). 컨텍스트가 아직 없으면 기억해 두었다가 첫 터치에서 켠다. preschedule: 미리 예약할 길이(초, 측정용) */
+  setLobbyMusic(on, { preschedule } = {}) {
+    this.#lobbyWanted = Boolean(on);
+    if (this.#lobbyWanted) this.#startLobby(preschedule);
+    else this.#stopLobby(LOBBY_MUSIC.fadeOut);
+  }
+
+  /** 지금 울리는 로비 BGM: 'file' | 'synth' | null */
+  get lobbyMusic() {
+    return this.#lobby?.kind ?? null;
+  }
+
+  /** lobby-bgm.mp3 를 한 번 불러와 둔다 → 있으면 true. 없으면(404) false — 합성 루프를 쓴다 */
+  loadLobbyTrack(fetchImpl = globalThis.fetch) {
+    if (this.#lobbyTrack !== undefined) return Promise.resolve(this.#lobbyTrack !== null);
+    const ctx = this.#ctx;
+    if (!ctx) return Promise.resolve(false);
+    if (typeof ctx.decodeAudioData !== 'function' || typeof fetchImpl !== 'function') {
+      this.#lobbyTrack = null;
+      return Promise.resolve(false);
+    }
+    this.#lobbyLoading ??= (async () => {
+      try {
+        const res = await fetchImpl(LOBBY_TRACK_URL);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const bytes = await res.arrayBuffer();
+        this.#lobbyTrack = await new Promise((resolve, reject) => { ctx.decodeAudioData(bytes, resolve, reject)?.catch?.(() => {}); });
+        return true;
+      } catch (err) {
+        if (err?.message !== 'HTTP 404') console.warn('[ODD ROULETTE] 로비 BGM 파일을 불러오지 못해 합성음을 씁니다', err?.message ?? err);
+        this.#lobbyTrack = null; // 이번 방문에는 다시 시도하지 않는다
+        return false;
+      } finally {
+        this.#lobbyLoading = null;
+      }
+    })();
+    return this.#lobbyLoading;
+  }
+
+  #startLobby(preschedule = 1.2) {
+    if (!this.#lobbyWanted || this.#inGame || this.#lobby) return;
+    const ctx = this.#ready();
+    if (!ctx) return;
+    if (this.#lobbyTrack === undefined) {
+      if (typeof ctx.decodeAudioData !== 'function') this.#lobbyTrack = null;
+      else {
+        this.loadLobbyTrack().then(() => { if (this.#lobbyTrack !== undefined) this.#startLobby(preschedule); });
+        return;
+      }
+    }
+    const t0 = ctx.currentTime;
+    const out = ctx.createGain();
+    out.gain.setValueAtTime(0, t0);
+    out.gain.linearRampToValueAtTime(1, t0 + LOBBY_MUSIC.fadeIn);
+    out.connect(this.#ambientBus); // 배경음 음량 · 음소거 · 화면 밖 무음을 따른다
+    const nodes = new Set();
+    const lobby = { out, nodes, kind: this.#lobbyTrack ? 'file' : 'synth', step: 0, next: t0 + 0.1 };
+    if (this.#lobbyTrack) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.#lobbyTrack;
+      src.loop = true;
+      const level = ctx.createGain();
+      level.gain.value = LOBBY_MUSIC.trackLevel;
+      src.connect(level);
+      level.connect(out);
+      src.start(t0);
+      nodes.add(src);
+    } else {
+      const lowpass = ctx.createBiquadFilter();
+      lowpass.type = 'lowpass';
+      lowpass.frequency.value = 240;
+      const level = ctx.createGain();
+      level.gain.value = LOBBY_DRONE_LEVEL;
+      lowpass.connect(level);
+      level.connect(out);
+      for (const [type, freq, amount] of LOBBY_DRONE) {
+        const osc = ctx.createOscillator();
+        osc.type = type;
+        osc.frequency.value = freq;
+        const gain = ctx.createGain();
+        gain.gain.value = amount;
+        osc.connect(gain);
+        gain.connect(lowpass);
+        osc.start(t0);
+        nodes.add(osc);
+      }
+    }
+    this.#lobby = lobby;
+    if (lobby.kind === 'synth') {
+      this.#scheduleLobby(t0 + preschedule);
+      this.#armLobbyTimer();
+    }
+  }
+
+  #scheduleLobby(until) {
+    const lobby = this.#lobby;
+    const ctx = this.#ctx;
+    if (!lobby || !ctx || lobby.kind !== 'synth') return;
+    if (lobby.next < ctx.currentTime) lobby.next = ctx.currentTime + 0.1; // 타이머가 늦었다면 밀린 박을 몰아 내지 않는다
+    while (lobby.next < until) {
+      for (const layer of lobbyStep(lobby.step % LOBBY_MUSIC.loopBeats)) this.#layer(ctx, lobby.next, { ...layer, out: lobby.out, owner: lobby.nodes });
+      lobby.next += LOBBY_MUSIC.beat;
+      lobby.step += 1;
+    }
+  }
+
+  #armLobbyTimer() {
+    if (this.#lobbyTimer || this.#lobby?.kind !== 'synth') return;
+    this.#lobbyTimer = setInterval(() => {
+      const ctx = this.#ctx;
+      if (ctx && !this.#held) this.#scheduleLobby(ctx.currentTime + 1.2);
+    }, 400);
+  }
+
+  #disarmLobbyTimer() {
+    if (!this.#lobbyTimer) return;
+    clearInterval(this.#lobbyTimer);
+    this.#lobbyTimer = 0;
+  }
+
+  #stopLobby(fade) {
+    this.#disarmLobbyTimer();
+    const lobby = this.#lobby;
+    const ctx = this.#ctx;
+    if (!lobby || !ctx) return;
+    this.#lobby = null;
+    const t = ctx.currentTime;
+    const end = t + Math.max(0.02, fade);
+    lobby.out.gain.cancelScheduledValues(t);
+    lobby.out.gain.setValueAtTime(lobby.out.gain.value, t);
+    lobby.out.gain.linearRampToValueAtTime(0, end);
+    for (const node of lobby.nodes) {
+      try {
+        node.stop(end + 0.05); // 아직 시작 전인 예약음은 그대로 나지 않고 끝난다
+      } catch {
+        // 이미 멈춤 - 무시
+      }
+    }
+  }
+
+  // ───────── 턴 막바지 카운트다운 ─────────
+
+  /**
+   * 남은 턴 시간(ms)을 알린다 — 10초 이하 · 인게임 · 화면 안이면 긴장 루프가 돌고(켜져 있으면 갱신), 그 밖(null 포함)에는 곧바로 멈춘다 → 켜져 있으면 true
+   * 앱의 턴 타이머가 흐르는 동안 계속 불러야 한다. lookahead: 미리 예약할 길이(초, 측정용)
+   */
+  setCountdown(remainingMs, { lookahead = COUNTDOWN.lookahead } = {}) {
+    const due = Number.isFinite(remainingMs) && remainingMs > 0 && remainingMs <= COUNTDOWN.fromMs && this.#inGame;
+    const ctx = due ? this.#ready() : null;
+    if (!ctx) {
+      this.stopCountdown();
+      return false;
+    }
+    const countdown = this.#countdown ?? this.#startCountdown(ctx, remainingMs);
+    countdown.remaining = remainingMs;
+    countdown.at = ctx.currentTime;
+    const closeness = 1 - remainingMs / COUNTDOWN.fromMs;
+    countdown.sub.gain.setTargetAtTime(0.05 + 0.12 * closeness, ctx.currentTime, 0.25);
+    this.#scheduleCountdown(lookahead);
+    return true;
+  }
+
+  get countdownPlaying() {
+    return this.#countdown !== null;
+  }
+
+  /** 행동 선택 · 턴 넘김 · 판 종료: 지금 바로 끊는다 (예약해 둔 박까지) */
+  stopCountdown() {
+    const countdown = this.#countdown;
+    if (!countdown) return;
+    this.#countdown = null;
+    clearInterval(countdown.timer);
+    const ctx = this.#ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    countdown.out.gain.cancelScheduledValues(t);
+    countdown.out.gain.setValueAtTime(countdown.out.gain.value, t);
+    countdown.out.gain.linearRampToValueAtTime(0, t + 0.012); // 0 으로 뚝 끊을 때의 '틱' 만 막는다
+    for (const node of countdown.nodes) {
+      try {
+        node.stop(t + 0.015);
+      } catch {
+        // 이미 멈춤 - 무시
+      }
+    }
+    countdown.nodes.clear();
+  }
+
+  #startCountdown(ctx, remaining) {
+    const t = ctx.currentTime;
+    const out = ctx.createGain();
+    out.gain.setValueAtTime(1, t);
+    out.connect(this.#ambientBus);
+    const sub = ctx.createGain();
+    sub.gain.setValueAtTime(0, t);
+    sub.connect(out);
+    const lowpass = ctx.createBiquadFilter();
+    lowpass.type = 'lowpass';
+    lowpass.frequency.value = 130;
+    lowpass.connect(sub);
+    const nodes = new Set();
+    for (const [type, freq, amount] of COUNTDOWN_SUB) {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.value = freq;
+      const gain = ctx.createGain();
+      gain.gain.value = amount;
+      osc.connect(gain);
+      gain.connect(lowpass);
+      osc.start(t);
+      nodes.add(osc);
+    }
+    const countdown = { out, sub, nodes, next: t + 0.02, remaining, at: t, timer: 0 };
+    this.#countdown = countdown;
+    countdown.timer = setInterval(() => {
+      const now = this.#ctx?.currentTime ?? 0;
+      if (now - countdown.at > COUNTDOWN.staleSec) this.stopCountdown(); // 갱신이 끊겼다 — 혼자 계속 울리지 않게
+      else this.#scheduleCountdown(COUNTDOWN.lookahead);
+    }, 60);
+    return countdown;
+  }
+
+  #scheduleCountdown(lookahead) {
+    const countdown = this.#countdown;
+    const ctx = this.#ctx;
+    if (!countdown || !ctx) return;
+    if (countdown.next < ctx.currentTime - 0.05) countdown.next = ctx.currentTime + 0.01;
+    while (countdown.next < ctx.currentTime + lookahead) {
+      const left = countdown.remaining - (countdown.next - countdown.at) * 1000; // 이 박이 울릴 때 남아 있을 시간
+      if (left <= 0) break;
+      const urgency = left >= COUNTDOWN.urgentMs ? 0 : 1 - left / COUNTDOWN.urgentMs;
+      const closeness = 1 - Math.min(1, left / COUNTDOWN.fromMs);
+      const period = COUNTDOWN.slow - (COUNTDOWN.slow - COUNTDOWN.fast) * urgency;
+      const level = 0.7 + 0.15 * closeness + 0.15 * urgency;
+      for (const layer of countdownBeat(period, level)) this.#layer(ctx, countdown.next, { ...layer, out: countdown.out, owner: countdown.nodes });
+      countdown.next += period;
+    }
   }
 
   get inGame() {
@@ -268,6 +573,8 @@ export class SoundEngine {
   async suspend() {
     this.#held = true;
     this.#disarmAmbientTimer();
+    this.#disarmLobbyTimer();
+    this.stopCountdown(); // 돌아왔을 때 시간이 남아 있으면 앱의 타이머가 다시 켠다
     this.#silence();
     this.#stopVoices();
     await this.#suspendContext();
@@ -285,6 +592,8 @@ export class SoundEngine {
     this.#applyVolumes(); // 무음(0)에서 원래 음량으로 30ms 램프
     if (this.#ambient) this.#armAmbientTimer();
     else if (this.#ambientWanted) this.startAmbient();
+    if (this.#lobby) this.#armLobbyTimer();
+    else this.#startLobby();
     if (ctx.state !== 'running') {
       try {
         await ctx.resume();
@@ -299,8 +608,18 @@ export class SoundEngine {
   async close() {
     this.#held = true;
     this.#disarmAmbientTimer();
+    this.#disarmLobbyTimer();
+    this.stopCountdown();
     this.#silence();
     this.#stopVoices();
+    for (const n of this.#lobby?.nodes ?? []) {
+      try {
+        n.stop();
+      } catch {
+        // 이미 멈춤 - 무시
+      }
+    }
+    this.#lobby = null; // #lobbyWanted 는 남긴다 → 새 컨텍스트에서 이어서
     const ambient = this.#ambient;
     this.#ambient = null; // #ambientWanted 는 남긴다 → 돌아와 새 컨텍스트를 만들면 배경음을 이어서 켠다
     for (const n of ambient?.nodes ?? []) {
@@ -348,6 +667,7 @@ export class SoundEngine {
       await this.#suspendContext();
       return false;
     }
+    this.#startLobby(); // 로비 BGM 을 기다리던 중이면 지금 (아니면 아무것도 하지 않는다)
     return ctx.state === 'running';
   }
 
@@ -849,7 +1169,7 @@ export class SoundEngine {
    * 소리 한 겹: 오실레이터(osc 지정 시) 또는 화이트 노이즈 → (shape 면 포화) → 필터 체인 → 엔벌로프 GainNode → 마스터 (bus: 'gun' = 총성 버스 → 마스터 · 'room' = 방 울림으로만)
    * filters: [type, freq, Q = 1, 목표 freq?, 스윕 시간?][]   shape: 파형을 WaveShaper 로 포화시켜 배음을 늘린다   반환: 끝나는 절대 시각
    */
-  #layer(ctx, t0, { at = 0, bus, osc, freq, to, glide, shape = false, filters = [], peak, attack = 0.002, decay }) {
+  #layer(ctx, t0, { at = 0, bus, osc, freq, to, glide, shape = false, filters = [], peak, attack = 0.002, decay, out = null, owner = null }) {
     const t = t0 + at;
     const end = t + attack + decay;
     let src;
@@ -886,11 +1206,14 @@ export class SoundEngine {
     amp.gain.exponentialRampToValueAtTime(SILENT, end);
     node.connect(amp);
     if (bus === 'room' && this.#room) this.#roomDirty = true;
-    amp.connect(bus === 'gun' ? this.#gunBus : bus === 'room' ? (this.#room ?? this.#gunBus) : this.#master);
+    amp.connect(out ?? (bus === 'gun' ? this.#gunBus : bus === 'room' ? (this.#room ?? this.#gunBus) : this.#master));
     if (osc) src.start(t);
     else src.start(t, Math.random() * (NOISE_SECONDS - 0.5)); // 노이즈 버퍼의 임의 지점부터 → 매번 다른 질감
     src.stop(end + 0.02);
-    this.#track(src);
+    if (owner) { // 로비 BGM · 카운트다운의 소리는 효과음과 따로 — 각자 끌 때 함께 끊는다
+      owner.add(src);
+      src.onended = () => owner.delete(src);
+    } else this.#track(src);
     return end + 0.02;
   }
 }

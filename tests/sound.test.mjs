@@ -7,7 +7,7 @@
 //   4. 배경음: 드문 먼 소리까지 전부 돌려 봐도 1kHz 이상 오실레이터 없음 (유리잔 '챙' 제거)
 //   5. 실탄 녹음(public/sounds/live-shot.mp3): 실탄에만 · 앞 무음 건너뛰기 · 크기 맞춤 · 마스터로 직접 · 실패하면 합성음
 import { readFileSync } from 'node:fs';
-import { SoundEngine } from '../src/ui/soundEngine.js';
+import { SoundEngine, LOBBY_MUSIC, COUNTDOWN } from '../src/ui/soundEngine.js';
 
 const T0 = performance.now();
 let pass = 0;
@@ -40,7 +40,7 @@ class Node {
   connect(to) { this.to = to; return to; }
   disconnect() {}
   start() { this.started = true; }
-  stop() {}
+  stop(when) { (this.stops ??= []).push(when ?? 0); }
 }
 class FakeAudioContext {
   constructor() { Object.assign(this, { state: 'running', currentTime: 0, sampleRate: 48000, destination: {}, nodes: [] }); }
@@ -298,6 +298,113 @@ const gunshot = render((s) => s.playGunshot());
   broken.sound.playGunshot();
   ok(!broken.okLoad && !broken.sound.shotSampleReady && broken.ctx.nodes.slice(from).some((n) => n.kind === 'osc'), '5 불러오기에 실패하면 합성 총성이 대신 난다');
   ok(broken.sound.playDamage() > 0, '5 합성 총성일 때는 피격음도 그대로');
+}
+
+// ───────── 6. 로비 BGM ─────────
+{
+  const ctx = new FakeAudioContext();
+  const sound = new SoundEngine({ context: ctx, inGame: false });
+  const [master, ambientBus] = ctx.nodes; // #setup 이 처음 만드는 두 GainNode
+  const from = ctx.nodes.length;
+  sound.setLobbyMusic(true, { preschedule: LOBBY_MUSIC.beat * LOBBY_MUSIC.loopBeats });
+  const made = ctx.nodes.slice(from);
+  const sources = made.filter((n) => (n.kind === 'osc' || n.kind === 'source') && n.started);
+  ok(sound.lobbyMusic === 'synth' && sources.length >= 25, `6 파일이 없으면 합성 루프: 드론 + 한 바퀴 선율 (${sources.length}개 소리)`);
+  const out = made[0];
+  const reaches = (node, goal) => { for (let n = node; n; n = n.to) if (n === goal) return true; return false; };
+  ok(out.to === ambientBus && sources.every((s) => reaches(s, out)) && !sources.some((s) => reaches(s, master)), '6 모두 배경음 버스로 (배경음 음량 · 음소거를 따르고, 효과음 버스와 섞이지 않는다)');
+  ok(out.gain.events[0][1] === 0 && out.gain.events[1][0] === 'lin' && out.gain.events[1][1] === 1 && out.gain.events[1][2] === LOBBY_MUSIC.fadeIn, '6 2.5초에 걸쳐 페이드인');
+  const freqs = sources.filter((s) => s.kind === 'osc').flatMap((o) => [o.frequency.value, ...o.frequency.events.map((e) => e[1])]);
+  ok(Math.max(...freqs) <= 700, `6 낮고 어두운 음만 (최고 ${Math.max(...freqs).toFixed(0)}Hz)`);
+  const again = ctx.nodes.length;
+  sound.setLobbyMusic(true);
+  ok(ctx.nodes.length === again, '6 이미 켜져 있으면 겹쳐 틀지 않는다');
+
+  sound.setInGame(true); // 판 시작
+  const end = LOBBY_MUSIC.fadeOut;
+  ok(sound.lobbyMusic === null && out.gain.events.at(-1)[1] === 0 && Math.abs(out.gain.events.at(-1)[2] - end) < 1e-9, '6 판이 열리면 0.8초에 걸쳐 페이드아웃');
+  ok(sources.every((s) => (s.stops ?? []).some((t) => t <= end + 0.06)), '6 드론 · 예약해 둔 음까지 모두 멈춘다 (잔음 없음)');
+  sound.setLobbyMusic(true);
+  ok(sound.lobbyMusic === null, '6 판 안에서는 로비 BGM 이 켜지지 않는다');
+  sound.setInGame(false);
+  sound.setLobbyMusic(true);
+  ok(sound.lobbyMusic === 'synth', '6 로비로 돌아오면 다시');
+  sound.setMuted(true);
+  ok(ambientBus.gain.value === 0, '6 음소거면 로비 BGM 도 무음');
+  sound.setLobbyMusic(false);
+  ok(sound.lobbyMusic === null, '6 끄기');
+}
+{
+  // lobby-bgm.mp3 가 있으면 그 파일을 반복, 404 면 합성
+  const withFile = async (res) => {
+    const ctx = new FakeAudioContext();
+    const buffer = { duration: 12 };
+    ctx.decodeAudioData = (_bytes, resolve) => { resolve(buffer); };
+    const sound = new SoundEngine({ context: ctx, inGame: false });
+    const asked = [];
+    const has = await sound.loadLobbyTrack(async (url) => { asked.push(url); return res; });
+    sound.setLobbyMusic(true);
+    return { ctx, sound, buffer, has, asked };
+  };
+  const file = await withFile({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) });
+  const loop = file.ctx.nodes.filter((n) => n.kind === 'source' && n.started && n.buffer === file.buffer);
+  ok(file.has && file.asked[0].endsWith('/public/sounds/lobby-bgm.mp3') && file.sound.lobbyMusic === 'file', '6 lobby-bgm.mp3 가 있으면 우선 재생');
+  ok(loop.length === 1 && loop[0].loop === true && file.ctx.nodes.filter((n) => n.kind === 'osc').length === 0, '6 파일은 한 개를 반복 재생 (합성음은 겹치지 않는다)');
+  file.sound.setInGame(true);
+  ok((loop[0].stops ?? []).length === 1, '6 판이 열리면 파일도 멈춘다');
+  const none = await withFile({ ok: false, status: 404 });
+  ok(!none.has && none.sound.lobbyMusic === 'synth', '6 파일이 없으면(404) 합성 루프');
+  none.sound.setLobbyMusic(false);
+}
+
+// ───────── 7. 턴 막바지 카운트다운 ─────────
+{
+  const ctx = new FakeAudioContext();
+  const sound = new SoundEngine({ context: ctx });
+  const [master, ambientBus] = ctx.nodes;
+  ok(sound.setCountdown(12_000) === false && sound.setCountdown(0) === false && sound.setCountdown(null) === false && !sound.countdownPlaying, '7 10초 밖 · 시간 끝 · null 이면 울리지 않는다');
+  const from = ctx.nodes.length;
+  ok(sound.setCountdown(10_000, { lookahead: 20 }) && sound.countdownPlaying, '7 10초 이하면 시작');
+  const made = ctx.nodes.slice(from);
+  const out = made[0];
+  const sources = made.filter((n) => (n.kind === 'osc' || n.kind === 'source') && n.started);
+  const reaches = (node, goal) => { for (let n = node; n; n = n.to) if (n === goal) return true; return false; };
+  ok(out.to === ambientBus && sources.every((s) => reaches(s, out)) && !sources.some((s) => reaches(s, master)), '7 배경음 버스로만 (총성 · 효과음 버스와 분리)');
+  ok(sources.filter((s) => s.kind === 'osc').every((o) => o.frequency.value <= 200 && o.frequency.events.every((e) => e[1] <= 200)), '7 오실레이터는 심장박동 · 서브베이스의 저음뿐 (초침은 노이즈)');
+  const thumps = made.filter((n) => n.kind === 'osc' && n.frequency.events[0]?.[1] === 56).map((n) => n.frequency.events[0][2]);
+  const gaps = thumps.slice(1).map((t, i) => t - thumps[i]);
+  ok(thumps.length >= 11 && thumps.at(-1) < 10, `7 남은 10초 동안만 예약 (${thumps.length}박, 마지막 ${thumps.at(-1)?.toFixed(2)}초)`);
+  ok(gaps.slice(0, 5).every((g) => Math.abs(g - COUNTDOWN.slow) < 0.01), '7 10~5초: 1초에 한 번');
+  ok(gaps.slice(5).every((g, i, a) => g < COUNTDOWN.slow && (i === 0 || g <= a[i - 1])) && gaps.at(-1) < 0.65, `7 5초 아래: 점점 빨라진다 (${gaps.slice(5).map((g) => g.toFixed(2)).join(' ')})`);
+  const levels = made.filter((n) => n.kind === 'osc' && n.frequency.events[0]?.[1] === 56).map((n) => n.to.gain.events.find((e) => e[0] === 'exp')[1]);
+  ok(levels.every((v, i) => i === 0 || v >= levels[i - 1]) && levels.at(-1) > levels[0] * 1.2, `7 점점 커진다 (${levels[0].toFixed(2)} → ${levels.at(-1).toFixed(2)})`);
+  const gun = Math.max(...gunshot.voices.map((v) => v.peak));
+  ok(levels.at(-1) < gun / 2, '7 가장 큰 박도 합성 총성 최대 겹의 절반 아래 (격발음을 덮지 않는다)');
+
+  sound.stopCountdown();
+  ok(!sound.countdownPlaying && out.gain.events.at(-1)[1] === 0 && out.gain.events.at(-1)[2] <= 0.0121, '7 정지: 12ms 만에 무음');
+  ok(sources.every((s) => (s.stops ?? []).some((t) => t <= 0.0151)), `7 정지: 예약해 둔 박 · 서브베이스까지 ${sources.length}개 소리를 모두 끊는다 (잔음 없음)`);
+  const before = ctx.nodes.length;
+  sound.stopCountdown();
+  ok(ctx.nodes.length === before, '7 두 번 멈춰도 안전');
+
+  sound.setCountdown(4000);
+  sound.setInGame(false);
+  ok(!sound.countdownPlaying && sound.setCountdown(4000) === false, '7 판이 끝나면 멈추고, 판 밖에서는 켜지지 않는다');
+  sound.setInGame(true);
+  sound.setCountdown(4000);
+  sound.setMuted(true);
+  ok(ambientBus.gain.value === 0, '7 음소거면 카운트다운도 무음');
+  sound.stopCountdown();
+}
+{
+  // 갱신이 끊기면 스스로 멈춘다
+  const ctx = new FakeAudioContext();
+  const sound = new SoundEngine({ context: ctx });
+  sound.setCountdown(8000);
+  ctx.currentTime = COUNTDOWN.staleSec + 0.1;
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  ok(!sound.countdownPlaying, '7 0.6초 넘게 갱신이 없으면 스스로 멈춘다');
 }
 
 console.log(`\nsound.test.mjs ${pass} 통과 · ${fails.length} 실패 (${(performance.now() - T0).toFixed(0)}ms)`);

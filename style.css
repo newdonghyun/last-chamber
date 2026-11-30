@@ -32,7 +32,7 @@
    · #profile-modal      프로필 & 랭킹 (탭 #tab-record / #tab-board · 내 기록 #pf-* · 순위표 #board-summary / #board-list)
    · #reward-rank        결과 화면의 티어 승급·강등 · 전적 줄 (있을 때만)
    · #wallet / #wallet-amount / #wallet-streak   보유 탄피 · 연승 배지 (.is-gain 획득 연출)
-   · #start-modal        .is-result           결과 화면 (#reward 획득 탄피 · #reward-actions 광고 버튼 · #btn-double / #btn-protect)
+   · #start-modal        .is-result           결과 화면 (#result: #result-title VICTORY/DEFEAT · #reward-total · #btn-again / #btn-to-lobby · 광고 #reward-actions) — 타이틀의 다른 요소는 숨김
    · #store-modal        상점 & 무기고 (탭 #tab-guns / #tab-tables / #tab-chest / #tab-taunts · 카드 .skin-card.is-equipped / .is-locked / .is-rare · 버튼 .sk-btn)
    · #chest-stage        암시장 상자의 실린더 무대: .is-spinning(회전, --spin-to · --spin-ms) → .is-open(결과 공개, --chest-glow = 결과 색) · .is-rare
    · #chest-pity         천장 게이지 .is-full · #chest-result 뽑기 결과 .is-new / .is-dup / .is-rare
@@ -1465,16 +1465,6 @@ button.card:disabled::after { /* 사용 불가 빗금 */
   scrollbar-width: none;
 }
 .title-inner::-webkit-scrollbar { display: none; }
-/* 결과 화면(.is-result)은 보상 패널·광고 버튼이 들어가므로, 낮은 화면에서는 엠블럼 줄이 먼저 줄어들고(0까지) 로고·간격·버튼을 조금씩 압축한다 */
-@media (max-height: 760px) {
-  .title-screen.is-result .title-inner { gap: clamp(7px, calc(var(--vh) * 1.5), 12px); padding-top: max(40px, env(safe-area-inset-top)); }
-  .title-screen.is-result .title-kicker { display: none; }
-  .title-screen.is-result .title-logo { gap: 6px; }
-  .title-screen.is-result .title-heading { font-size: clamp(36px, calc(var(--vh) * 7), 56px); }
-  .title-screen.is-result .title-sub::before { margin-bottom: 6px; }
-  .title-screen.is-result .title-btn { padding-block: clamp(7px, calc(var(--vh) * 1.2), 12px); }
-  .title-screen.is-result .title-hud { top: max(8px, env(safe-area-inset-top)); }
-}
 .title-art {
   position: relative;
   height: 100%;
@@ -1563,10 +1553,6 @@ button.card:disabled::after { /* 사용 불가 빗금 */
   background: linear-gradient(90deg, transparent, var(--blood-hi), transparent);
   box-shadow: 0 0 10px var(--blood);
 }
-.title-result { font: 700 var(--fs-l)/1.2 var(--font-tech); letter-spacing: .24em; text-indent: .24em; text-align: center; word-break: keep-all; color: var(--ink); }
-.title-result small { display: block; margin-top: 7px; font-size: .68em; letter-spacing: .2em; color: var(--ink-dim); }
-.title-result[hidden] { display: none; }
-
 .title-actions { display: grid; gap: 10px; width: min(100%, 340px); }
 .trial-note {
   justify-self: center;
@@ -1893,18 +1879,6 @@ button.card:disabled::after { /* 사용 불가 빗금 */
 .player-card:focus-visible { outline: 2px solid var(--brass-hi); outline-offset: 3px; }
 @media (hover: hover) { .player-card:hover { filter: brightness(1.15); } }
 
-/* 결과 화면: 세로 공간이 빠듯하다 — HUD 를 한 줄로 (카드는 순위 / 승률만) */
-.title-screen.is-result .wallet { gap: 6px; padding: 4px 10px 4px 7px; }
-.title-screen.is-result .player-card { flex: 0 1 auto; gap: 6px; padding: 4px 10px 4px 6px; }
-.title-screen.is-result .player-card .pc-avatar { width: 28px; }
-.title-screen.is-result .pc-line { display: none; }
-.title-screen.is-result .pc-text { gap: 0; }
-.title-screen.is-result .pc-stats { flex-direction: column; align-items: flex-start; gap: 3px; font-size: 11px; }
-.title-screen.is-result .pc-rank { padding: 0; border: 0; }
-.title-screen.is-result .wallet-icon { width: 20px; height: 20px; }
-.title-screen.is-result .wallet-text small { display: none; }
-.title-screen.is-result .wallet-text b { font-size: 15px; }
-
 /* ── 보유 탄피(BRASS) 배지 · 경기 결과 보상 · 광고 버튼 ───────────────── */
 .wallet {
   flex: none;
@@ -1919,7 +1893,7 @@ button.card:disabled::after { /* 사용 불가 빗금 */
 }
 .wallet-icon,
 .wallet-chip svg,
-.reward-total svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.result-brass svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .wallet-icon { flex: none; width: 24px; height: 24px; filter: drop-shadow(0 0 6px rgba(201, 163, 91, .55)); }
 .wallet-text { display: grid; gap: 3px; }
 .wallet-text small { font: 600 9px/1 var(--font-tech); letter-spacing: .34em; color: var(--brass); }
@@ -1940,50 +1914,29 @@ button.card:disabled::after { /* 사용 불가 빗금 */
   100% { transform: scale(1); }
 }
 
-.reward {
-  width: min(100%, 340px);
-  display: grid;
-  gap: 8px;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: linear-gradient(180deg, rgba(36, 31, 22, .94), rgba(14, 12, 9, .96));
-  box-shadow: inset 0 0 0 1px rgba(201, 163, 91, .45), 0 0 0 1px #000, 0 10px 26px rgba(0, 0, 0, .6);
-  animation: reward-in .5s cubic-bezier(.2, .9, .3, 1) both;
-}
-.reward[hidden] { display: none; }
-@keyframes reward-in { from { opacity: 0; transform: translateY(10px) scale(.97); } }
-.reward-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.reward-title { font: 700 var(--fs-xxs)/1 var(--font-tech); letter-spacing: .4em; color: var(--brass); }
-.reward-total { display: inline-flex; align-items: center; gap: 6px; color: var(--amber-hi); }
-.reward-total svg { width: 22px; height: 22px; filter: drop-shadow(0 0 6px rgba(255, 181, 71, .6)); }
-.reward-total b { font: 700 clamp(22px, calc(var(--vh) * 4), 30px)/1 var(--font-tech); font-variant-numeric: tabular-nums; text-shadow: 0 0 16px rgba(255, 181, 71, .55); }
-.reward-lines { display: grid; gap: 4px; }
-.reward-lines li { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font: 600 var(--fs-xs)/1.3 var(--font-ui); color: var(--ink-dim); }
-.reward-lines li b { font: 700 var(--fs-s)/1.2 var(--font-tech); font-variant-numeric: tabular-nums; color: var(--ink); }
-.reward-lines li.is-ad { color: var(--amber-hi); }
-.reward-lines li.is-ad b { color: var(--amber-hi); }
-.reward-streak { font: 600 var(--fs-xxs)/1.3 var(--font-tech); letter-spacing: .14em; text-align: center; color: var(--ink-faint); }
-/* 결과 화면 모드 배지: 랭킹전(MMR 증감)은 황동빛, 연습 모드 · 친선전(랭킹 MMR 미반영)은 차분하게 */
-.reward-mode {
-  width: fit-content;
-  max-width: 100%;
-  margin: 0 auto;
-  padding: 4px 12px;
-  border-radius: 999px;
-  font: 700 var(--fs-xxs)/1.35 var(--font-ui);
+/* ── 경기 결과: 승패 · 받은 탄피 · 나가는 버튼만 ─────────── */
+.title-screen.is-result :is(.title-hud, .title-art, .title-logo, .title-actions, .title-note) { display: none; }
+.result { width: min(100%, 340px); display: grid; justify-items: center; align-content: center; gap: clamp(16px, calc(var(--vh) * 3), 28px); text-align: center; animation: result-in .45s cubic-bezier(.2, .9, .3, 1.2) both; }
+.result[hidden] { display: none; }
+.result-title {
+  margin: 0;
+  font: 900 clamp(60px, 19vw, 104px)/1 var(--font-tech);
   letter-spacing: .04em;
-  text-align: center;
-  color: var(--ink-dim);
-  background: rgba(255, 255, 255, .05);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16);
+  text-indent: .04em;
+  white-space: nowrap;
+  color: transparent;
+  -webkit-background-clip: text;
+  background-clip: text;
 }
-.reward-mode:empty { display: none; }
-.reward-mode[data-mode="ranked"] { color: var(--amber-hi); background: rgba(255, 181, 71, .1); box-shadow: inset 0 0 0 1px rgba(255, 181, 71, .45); }
-.reward-rank { display: grid; gap: 3px; justify-items: center; text-align: center; font: 700 var(--fs-xs)/1.3 var(--font-ui); }
-.reward-rank[hidden] { display: none; }
-.reward-rank p { margin: 0; }
-.reward-rank .is-up { color: var(--amber-hi); text-shadow: 0 0 12px rgba(255, 181, 71, .5); }
-.reward-rank .is-down { color: #ff9b9b; }
+/* 승리: 금빛 → 에메랄드 · 패배: 핏빛 */
+.result-title.is-win { background-image: linear-gradient(180deg, #fff7cf 0%, #ffd45c 34%, #4fe0a0 72%, #0f8f62 100%); filter: drop-shadow(0 4px 0 #000) drop-shadow(0 0 30px rgba(79, 224, 160, .55)); }
+.result-title.is-lose { background-image: linear-gradient(180deg, #ffd2d2 0%, #ff4d4d 36%, #d92626 66%, #6e0c10 100%); filter: drop-shadow(0 4px 0 #000) drop-shadow(0 0 30px rgba(217, 38, 38, .65)); }
+.result-brass { display: inline-flex; align-items: center; gap: 10px; margin: 0; color: var(--amber-hi); }
+.result-brass svg { width: 34px; height: 34px; filter: drop-shadow(0 0 8px rgba(255, 181, 71, .6)); }
+.result-brass b { font: 800 clamp(34px, 10vw, 46px)/1 var(--font-tech); font-variant-numeric: tabular-nums; text-shadow: 0 0 18px rgba(255, 181, 71, .55); }
+.result-buttons { width: 100%; display: grid; gap: 10px; margin-top: 6px; }
+.result-buttons [hidden] { display: none; }
+@keyframes result-in { from { opacity: 0; transform: translateY(12px) scale(.94); } }
 
 .reward-actions { width: min(100%, 340px); display: grid; gap: 8px; }
 .reward-actions[hidden] { display: none; }
@@ -2819,7 +2772,7 @@ body.slowmo { --slow: 1.75; }
   .wallet.is-gain,
   .wallet-chip.is-gain,
   .skin-card.is-flash,
-  .reward,
+  .result,
   .store-toast,
   .sim-dialog[open],
   .sim-tag i,
@@ -2850,6 +2803,5 @@ body.slowmo { --slow: 1.75; }
 }
 @keyframes shake-soft { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
 
-/* 결제 · 광고 SDK 연결 전(공개 웹 등): '준비 중'으로 잠긴 버튼 (app.js skinCard · comingSoon) */
+/* 결제 · 광고 SDK 연결 전(공개 웹 등): '준비 중'으로 잠긴 상점 버튼 (app.js skinCard) */
 .sk-btn.is-soon:disabled { cursor: default; color: var(--ink-faint); background: rgba(255, 255, 255, .04); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); filter: none; }
-.ad-btn.is-soon { opacity: .55; filter: grayscale(.7); }

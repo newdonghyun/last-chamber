@@ -324,6 +324,29 @@ const fakePage = ({ hidden = false } = {}) => {
   await sound.close();
 }
 
+// 로비 BGM · 카운트다운도 화면을 떠나면 멈추고, 로비 BGM 은 돌아오면 이어진다
+{
+  const sound = new SoundEngine({ inGame: false });
+  sound.setLobbyMusic(true);
+  eq([sound.lobbyMusic, intervals.size], [null, 0], '10 첫 터치 전에는 기억만 해 둔다');
+  await sound.unlock();
+  eq([sound.lobbyMusic, intervals.size], ['synth', 1], '10 첫 터치(unlock)에서 로비 BGM 시작');
+  const ctx = FakeAudioContext.made.at(-1);
+  await sound.suspend();
+  eq([ctx.state, intervals.size], ['suspended', 0], '10 화면을 떠나면 컨텍스트 정지 · 예약 타이머 해제');
+  await sound.resume();
+  eq([sound.lobbyMusic, intervals.size], ['synth', 1], '10 돌아오면 이어서');
+  sound.setInGame(true);
+  eq([sound.lobbyMusic, intervals.size], [null, 0], '10 판이 열리면 끄고 타이머도 남기지 않는다');
+  eq([sound.setCountdown(7000), sound.countdownPlaying, intervals.size], [true, true, 1], '10 카운트다운');
+  await sound.suspend();
+  eq([sound.countdownPlaying, intervals.size, sound.setCountdown(6000)], [false, 0, false], '10 화면을 떠나면 카운트다운 정지 · 화면 밖에서는 켜지 않는다');
+  await sound.resume();
+  eq([sound.setCountdown(5000), intervals.size], [true, 1], '10 돌아온 뒤 타이머가 다시 알리면 켜진다');
+  await sound.close();
+  eq([sound.countdownPlaying, sound.lobbyMusic, intervals.size], [false, null, 0], '10 닫으면 아무것도 남지 않는다');
+}
+
 // 마스터 GainNode 하나 — document.hidden 이면 생명주기 훅 없이도 즉시 0
 {
   const doc = new EventTarget();

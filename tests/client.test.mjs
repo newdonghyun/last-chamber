@@ -706,7 +706,7 @@ function memoryStorage(initial = {}) {
   ok(html.includes(`property="og:image" content="${image}"`) && html.includes(`name="twitter:image" content="${image}"`) && html.includes('name="twitter:card" content="summary_large_image"'), '13 미리보기 그림 태그 (전체 주소 · 큰 카드)');
   eq([png.subarray(1, 4).toString(), png.readUInt32BE(16), png.readUInt32BE(20), png.length < 1_000_000], ['PNG', 1200, 630, true], '13 미리보기 그림: 1200x630 PNG · 1MB 미만');
   eq((html.match(/<h1 class="title-heading is-brand"[^>]*>오드 룰렛<span lang="en">ODD ROULETTE<\/span><\/h1>/g) ?? []).length, 2, '13 타이틀 · 로그인 화면의 로고');
-  ok(read('../src/ui/app.js').includes("setHtml(el.titleHeading, '오드 룰렛<span lang=\"en\">ODD ROULETTE</span>');"), '13 결과 화면에서 돌아와도 같은 로고');
+  ok(!/titleHeading/.test(read('../src/ui/app.js')), '13 결과 화면은 따로 그린다 — 타이틀 로고는 바꾸지 않는다');
   const shown = ['../index.html', '../manifest.webmanifest', '../capacitor.config.json', '../android/app/src/main/res/values/strings.xml', '../style.css', '../src/ui/app.js', '../src/ui/multiplayer.js', '../src/ui/loginGate.js', '../src/ui/guide.js', '../src/ui/monetization.js', '../src/ui/attendance.js'];
   eq(shown.filter((p) => /last chamber|LAST<|CHAMBER</i.test(read(p))), [], '13 옛 이름이 남은 파일 없음');
 }
@@ -796,6 +796,33 @@ function memoryStorage(initial = {}) {
   ok(/const res = await fetchStanding\(\);/.test(app) && !/leaderboard\.getStandings|buildVirtualLadder|가상 라이벌/.test(app), '15 순위표는 서버의 실제 랭킹 (가상 라이벌 아님)');
   const css = read('../style.css');
   eq(['1', '2', '3'].filter((n) => !css.includes(`.rank-no[data-top="${n}"]`)), [], '15 1~3위 강조 색');
+}
+
+// ───────── 16. 로비 BGM · 턴 막바지 사운드 연결 · 간소한 결과 화면 ─────────
+{
+  const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const html = read('../index.html');
+  const app = read('../src/ui/app.js');
+  const lobby = read('../src/ui/multiplayer.js');
+  const css = read('../style.css');
+  const fn = (name) => app.match(new RegExp(`(?:async )?function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}\\n`))?.[0] ?? '';
+
+  ok(/id="btn-lobby-sound"[^>]*data-sound-toggle/.test(html) && /class="mp-sound" type="button" data-sound-toggle/.test(lobby), '16 타이틀 · 대전 로비 머리줄에 소리 토글');
+  ok(app.includes("if (ev.target instanceof Element && ev.target.closest('[data-sound-toggle]')) setMuted(!soundPrefs.muted);"), '16 토글은 게임 안 소리 설정과 같은 음소거');
+  ok(/matchPending \|\| el\.login\?\.open/.test(fn('lobbyMusicWanted')) && /!el\.title\.classList\.contains\('is-result'\)/.test(fn('lobbyMusicWanted')) && /vs-screen/.test(fn('lobbyMusicWanted')), '16 로비 BGM: 로그인 화면 · 매칭 뒤 · VS · 결과 화면에서는 끈다');
+  ok(/window\.addEventListener\('pvp:start', \(\) => \{\s*matchPending = true;\s*syncLobbyMusic\(\);/.test(app) && app.indexOf("window.addEventListener('pvp:start'") < app.indexOf('initPvp({'), '16 매칭이 성사되면 곧바로 페이드아웃 (참가비 부족 취소보다 먼저)');
+  ok(/sound\.stopCountdown\(\);/.test(fn('handleShoot')) && fn('handleShoot').indexOf('sound.stopCountdown()') < fn('handleShoot').indexOf('fireSequence'), '16 격발을 고르면 총소리보다 먼저 긴장 사운드를 끊는다');
+  ok(/sound\.stopCountdown\(\);/.test(fn('handleItem')) && /sound\.stopCountdown\(\);/.test(fn('stopTimer')) && /if \(busy \|\| isPaused\(\)\) \{[^\n]*\n\s*sound\.stopCountdown\(\);/.test(fn('tickTimer')), '16 아이템 사용 · 턴 넘김 · 판 종료 · 연출 · 일시정지에도 정지');
+  ok(/syncCountdown\(timer\.remaining\);/.test(fn('tickTimer')) && /sound\.setCountdown\(inMatch && !isPaused\(\) && gameSoundOk\(\) \? remaining : null\)/.test(fn('syncCountdown')), '16 내 턴: 게임 화면에서 흐르는 시간만');
+  ok(/startFoeTimer\(token\);/.test(fn('advance')) && /pvpRemainingMs\(TURN_MS\)/.test(fn('startFoeTimer')) && /syncCountdown\(left\)/.test(fn('startFoeTimer')), '16 PvP 상대 턴도 서버의 남은 시간으로');
+
+  const result = html.slice(html.indexOf('id="result"'), html.indexOf('class="title-actions"'));
+  ok(['result-title', 'reward-total', 'btn-again', 'btn-to-lobby'].every((id) => result.includes(`id="${id}"`)) && /로비로 돌아가기/.test(result) && /다시 하기/.test(result), '16 결과 화면: VICTORY/DEFEAT · 탄피 · 로비로 · 다시 하기');
+  eq(['reward-lines', 'reward-streak', 'reward-mode', 'reward-rank', 'title-result', '획득 탄피'].filter((id) => html.includes(id)), [], '16 긴 설명 · 장식 문구는 없다');
+  ok(!/SURVIVED|GAME<span>OVER|PLAY AGAIN/.test(app) && /setText\(el\.resultTitle, won \? 'VICTORY' : 'DEFEAT'\)/.test(fn('showResult')), '16 승패는 영문 타이틀로만');
+  ok(/\.title-screen\.is-result :is\(\.title-hud, \.title-art, \.title-logo, \.title-actions, \.title-note\) \{ display: none; \}/.test(css) && /\.result-title\.is-win/.test(css) && /\.result-title\.is-lose/.test(css), '16 결과 화면에서는 타이틀 요소를 숨기고, 승 · 패 색');
+  ok(/el\.btnAgain\.hidden = mode === 'ranked';/.test(fn('showResult')) && /if \(mode === 'practice'\) rulesFirst\(\(\) => startGame\(\)\);\s*else window\.dispatchEvent\(new CustomEvent\('lastchamber:open-lobby'\)\);/.test(fn('playAgain')) && lobby.includes("window.addEventListener('lastchamber:open-lobby', () => openLobby());"), '16 [다시 하기]: 연습 · 친선만 (연습은 새 판, 친선은 대전 로비)');
+  ok(/el\.btnDouble\.hidden = [^\n]*!adsReady/.test(fn('showReward')), '16 광고를 쓸 수 없는 곳에서는 광고 버튼이 없다');
 }
 
 const ms = Math.round(performance.now() - T0);
