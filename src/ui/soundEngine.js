@@ -93,7 +93,7 @@ function roomImpulse(ctx) {
 
 // ───────── 로비 BGM ─────────
 const LOBBY_TRACK_URL = new URL('../../public/sounds/lobby-bgm.mp3', import.meta.url).href; // 있으면 이 파일, 없으면 합성
-export const LOBBY_MUSIC = Object.freeze({ fadeIn: 2.5, fadeOut: 0.8, trackLevel: 0.6, beat: 60 / 70, loopBeats: 16 });
+export const LOBBY_MUSIC = Object.freeze({ fadeIn: 2.5, fadeOut: 0.8, trackLevel: 1, trackStart: 4, beat: 60 / 70, loopBeats: 16 });
 const LOBBY_DRONE = [['sine', 55, 0.5], ['sine', 55.4, 0.34], ['triangle', 82.41, 0.14]]; // A1 + 살짝 어긋난 A1(느린 맥놀이) + 5도
 const LOBBY_DRONE_LEVEL = 0.17;
 // A 단조 16박 루프: [박, 음(Hz), 길이(박), 크기]. G#3 이 풀리지 않고 남아 긴장감을 준다. 모두 700Hz 아래
@@ -378,7 +378,7 @@ export class SoundEngine {
       level.gain.value = LOBBY_MUSIC.trackLevel;
       src.connect(level);
       level.connect(out);
-      src.start(t0);
+      src.start(t0, Math.min(LOBBY_MUSIC.trackStart, this.#lobbyTrack.duration / 2)); // 거의 들리지 않는 도입부는 건너뛴다 (반복은 곡 처음부터)
       nodes.add(src);
     } else {
       const lowpass = ctx.createBiquadFilter();

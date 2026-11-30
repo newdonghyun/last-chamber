@@ -39,7 +39,7 @@ class Node {
   }
   connect(to) { this.to = to; return to; }
   disconnect() {}
-  start() { this.started = true; }
+  start(_when, offset) { this.started = true; this.offset = offset; }
   stop(when) { (this.stops ??= []).push(when ?? 0); }
 }
 class FakeAudioContext {
@@ -350,6 +350,7 @@ const gunshot = render((s) => s.playGunshot());
   const loop = file.ctx.nodes.filter((n) => n.kind === 'source' && n.started && n.buffer === file.buffer);
   ok(file.has && file.asked[0].endsWith('/public/sounds/lobby-bgm.mp3') && file.sound.lobbyMusic === 'file', '6 lobby-bgm.mp3 가 있으면 우선 재생');
   ok(loop.length === 1 && loop[0].loop === true && file.ctx.nodes.filter((n) => n.kind === 'osc').length === 0, '6 파일은 한 개를 반복 재생 (합성음은 겹치지 않는다)');
+  ok(loop[0].offset === LOBBY_MUSIC.trackStart, '6 처음 켤 때는 조용한 도입부를 건너뛴다');
   file.sound.setInGame(true);
   ok((loop[0].stops ?? []).length === 1, '6 판이 열리면 파일도 멈춘다');
   const none = await withFile({ ok: false, status: 404 });
