@@ -30,7 +30,7 @@
    · .title-hud          타이틀·결과 화면 상단 HUD: 좌 #player-card(내 티어·닉네임·승률 → #profile-modal) + 우 #wallet
    · .tier-badge         --tier-hi/-main/-lo/-glow (티어 색, app.js 가 storeData.js TIERS 값으로 칠함) · .is-sm / .is-xl 크기
    · #profile-modal      프로필 & 랭킹 (탭 #tab-record / #tab-board · 내 기록 #pf-* · 순위표 #board-summary / #board-list)
-   · #reward-rank        결과 화면의 티어 승급·강등 · 새 칭호 줄 (있을 때만)
+   · #reward-rank        결과 화면의 티어 승급·강등 · 전적 줄 (있을 때만)
    · #wallet / #wallet-amount / #wallet-streak   보유 탄피 · 연승 배지 (.is-gain 획득 연출)
    · #start-modal        .is-result           결과 화면 (#reward 획득 탄피 · #reward-actions 광고 버튼 · #btn-double / #btn-protect)
    · #store-modal        상점 & 무기고 (탭 #tab-guns / #tab-tables / #tab-chest / #tab-taunts · 카드 .skin-card.is-equipped / .is-locked / .is-rare · 버튼 .sk-btn)
@@ -1476,7 +1476,7 @@ button.card:disabled::after { /* 사용 불가 빗금 */
   .title-screen.is-result .title-hud { top: max(8px, env(safe-area-inset-top)); }
   .title-screen.is-result .wallet { gap: 6px; padding: 4px 10px 4px 7px; }
   .title-screen.is-result .player-card { gap: 6px; padding: 3px 11px 3px 6px; }
-  .title-screen.is-result .player-card .tier-badge { --tb: 24px; }
+  .title-screen.is-result .player-card .pc-avatar { width: 26px; }
   .title-screen.is-result .pc-text small { display: none; }
   .title-screen.is-result .wallet-icon { width: 20px; height: 20px; }
   .title-screen.is-result .wallet-text small { display: none; }
@@ -1881,7 +1881,7 @@ button.card:disabled::after { /* 사용 불가 빗금 */
   box-shadow: inset 0 0 0 1px rgba(201, 163, 91, .55), 0 0 0 1px #000, 0 6px 16px rgba(0, 0, 0, .65);
   transition: transform .12s, filter .2s;
 }
-.player-card .tier-badge { --tb: 30px; }
+.player-card .pc-avatar { width: 32px; }
 .pc-text { display: grid; gap: 3px; min-width: 0; }
 .pc-text small { font: 700 9.5px/1 var(--font-ui); letter-spacing: .1em; white-space: nowrap; color: var(--tier-hi, var(--brass-hi)); }
 .pc-line { display: flex; align-items: baseline; gap: 5px; min-width: 0; font: 700 13px/1.1 var(--font-ui); }
@@ -1971,7 +1971,6 @@ button.card:disabled::after { /* 사용 불가 빗금 */
 .reward-rank p { margin: 0; }
 .reward-rank .is-up { color: var(--amber-hi); text-shadow: 0 0 12px rgba(255, 181, 71, .5); }
 .reward-rank .is-down { color: #ff9b9b; }
-.reward-rank .is-title { color: var(--volt-hi); }
 
 .reward-actions { width: min(100%, 340px); display: grid; gap: 8px; }
 .reward-actions[hidden] { display: none; }
@@ -2195,8 +2194,7 @@ button.card:disabled::after { /* 사용 불가 빗금 */
 .pf-bar { height: 6px; overflow: hidden; border-radius: 999px; background: rgba(255, 255, 255, .08); box-shadow: 0 0 0 1px #000; }
 .pf-bar i { display: block; height: 100%; width: calc(var(--p, 0) * 100%); background: linear-gradient(90deg, var(--tier-lo, #6c4f1f), var(--tier-main, var(--brass)), var(--tier-hi, var(--brass-hi))); box-shadow: 0 0 10px var(--tier-glow, transparent); }
 
-.nick-form,
-.pf-titles {
+.nick-form {
   display: grid;
   gap: 8px;
   padding: 12px 14px 14px;
@@ -2232,35 +2230,6 @@ button.card:disabled::after { /* 사용 불가 빗금 */
 .pf-stat dt { margin: 0; font: 600 10px/1 var(--font-tech); letter-spacing: .26em; color: var(--brass); }
 .pf-stat dd { margin: 0; overflow-wrap: anywhere; font: 800 20px/1.1 var(--font-ui); font-variant-numeric: tabular-nums; color: var(--ink); }
 
-.pf-title-now { display: grid; gap: 3px; padding: 10px 12px; border-radius: 10px; background: rgba(0, 0, 0, .35); box-shadow: inset 0 0 0 1px rgba(255, 181, 71, .35); }
-.pf-title-now small { font: 600 9px/1 var(--font-tech); letter-spacing: .3em; color: var(--ink-dim); }
-.pf-title-now b { font: 800 17px/1.2 var(--font-quote); color: var(--amber-hi); text-shadow: 0 0 14px rgba(255, 181, 71, .35); }
-.pf-title-now span { font: 600 12px/1.4 var(--font-ui); color: var(--ink-dim); }
-.pf-title-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-.title-chip {
-  display: grid;
-  align-content: start;
-  gap: 3px;
-  min-width: 0;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: 10px;
-  cursor: pointer;
-  text-align: left;
-  color: var(--ink);
-  background: linear-gradient(180deg, #2c2a25, #17150f);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08);
-  transition: filter .2s;
-}
-.title-chip b { overflow-wrap: anywhere; font: 800 12.5px/1.25 var(--font-ui); }
-.title-chip small { font: 600 10.5px/1.35 var(--font-ui); color: var(--ink-dim); }
-.title-chip[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--amber), 0 0 14px rgba(255, 181, 71, .25); }
-.title-chip[aria-pressed="true"] b { color: var(--amber-hi); }
-.title-chip.is-chest b::before { content: '◆ '; font-size: .8em; color: var(--amber); } /* 암시장 한정 칭호 표시 */
-.title-chip:disabled { cursor: default; opacity: .5; }
-.title-chip:focus-visible { outline: 2px solid var(--brass-hi); outline-offset: 2px; }
-@media (hover: hover) { .title-chip:hover:not(:disabled) { filter: brightness(1.15); } }
-
 .lb-summary {
   display: grid;
   gap: 6px;
@@ -2279,7 +2248,7 @@ button.card:disabled::after { /* 사용 불가 빗금 */
 .lb-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .lb-row {
   display: grid;
-  grid-template-columns: 2.7em auto minmax(0, 1fr) auto;
+  grid-template-columns: 2.7em auto auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   padding: 7px 10px;
@@ -2293,7 +2262,6 @@ button.card:disabled::after { /* 사용 불가 빗금 */
 .lb-row[data-rank="3"] .lb-rank { color: #d99a5f; }
 .lb-name { display: grid; gap: 2px; min-width: 0; font: 700 14px/1.2 var(--font-ui); }
 .lb-name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lb-name small { font: 600 10.5px/1.2 var(--font-ui); color: var(--brass); }
 .lb-mmr { font: 700 14px/1 var(--font-tech); font-variant-numeric: tabular-nums; color: var(--ink); }
 .lb-row.is-me { background: linear-gradient(90deg, rgba(255, 181, 71, .18), rgba(255, 181, 71, .05)); box-shadow: inset 0 0 0 1px rgba(255, 181, 71, .65), 0 0 16px rgba(255, 181, 71, .16); }
 .lb-row.is-me .lb-name > span { color: var(--amber-hi); }
@@ -2650,21 +2618,6 @@ body.slowmo { --slow: 1.75; }
 .skin-pill.is-common { color: var(--steel-hi); background: rgba(143, 192, 240, .1); box-shadow: inset 0 0 0 1px rgba(143, 192, 240, .4); }
 .sk-locked:disabled { cursor: default; color: var(--ink-faint); background: rgba(255, 255, 255, .04); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); }
 .sk-owned:disabled { cursor: default; color: var(--ink-dim); background: rgba(255, 255, 255, .05); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14); }
-.pv-title {
-  position: absolute;
-  inset: 14% 8%;
-  display: grid;
-  place-content: center;
-  gap: 5px;
-  padding: 6px;
-  text-align: center;
-  border-radius: 8px;
-  background: linear-gradient(180deg, #2a2418, #14110a);
-  box-shadow: inset 0 0 0 1px rgba(201, 163, 91, .6), inset 0 0 0 3px #000, inset 0 0 0 4px rgba(201, 163, 91, .25);
-}
-.pv-title small { font: 600 8px/1 var(--font-tech); letter-spacing: .34em; color: var(--brass); }
-.pv-title b { overflow-wrap: anywhere; font: 800 clamp(13px, 4vw, 17px)/1.2 var(--font-quote); color: var(--amber-hi); text-shadow: 0 0 12px rgba(255, 181, 71, .45); }
-
 /* 도발 카드 · 안내 */
 .taunt-intro { margin: 0 2px 10px; font: 600 12px/1.55 var(--font-ui); color: var(--ink-dim); }
 .pv-taunt { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 7px; }

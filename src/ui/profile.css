@@ -1,0 +1,110 @@
+/*
+ * ODD ROULETTE - 커스텀 프로필: 아바타 · [프로필 꾸미기] 창(#profile-editor) · 매칭 성사 연출(#vs-screen) · 이름표의 아바타 · 전적
+ *   색 · 글꼴은 style.css :root 토큰을 쓴다. backdrop-filter · 큰 블러 · 무한 애니메이션은 쓰지 않는다 (모바일 WebView 깜빡임 방지).
+ */
+
+/* ── 아바타 (src/ui/avatarArt.js) ─────────────── */
+.avatar {
+  display: inline-block;
+  flex: none;
+  width: 40px;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 28%;
+  box-shadow: 0 0 0 1px rgba(201, 163, 91, .55), 0 2px 8px rgba(0, 0, 0, .55);
+}
+.avatar svg { display: block; width: 100%; height: 100%; }
+.avatar[hidden] { display: none; }
+.avatar.is-sm { width: 24px; }
+.avatar.is-lg { width: 68px; }
+.avatar.is-xl { width: 92px; }
+.av-defs { position: absolute; width: 0; height: 0; overflow: hidden; } /* 그라데이션 모음 — display: none 이면 그려지지 않는다 */
+
+/* ── 이름표의 아바타 · 전적 ──────────────────── */
+.dealer-portrait.is-avatar > svg { display: none; }
+.dp-avatar { width: 100%; height: 100%; border-radius: 0; box-shadow: none; }
+.np-record { flex: none; font: 600 10.5px/1.2 var(--font-ui); font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--ink-dim); }
+.np-avatar { width: 30px; }
+.np-id { display: grid; gap: 3px; min-width: 0; justify-items: start; }
+.np-id .nameplate-name { max-width: 100%; }
+
+/* ── 프로필 모달 맨 위의 내 카드 ─────────────── */
+.pf-profile {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, .35);
+  box-shadow: inset 0 0 0 1px rgba(201, 163, 91, .35);
+}
+.pf-profile .sk-btn { grid-column: 1 / -1; }
+.pf-profile-text { display: grid; gap: 6px; min-width: 0; }
+.pf-profile-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 17px/1.2 var(--font-ui); color: var(--ink); }
+.pf-profile-text p { overflow-wrap: anywhere; font: 600 13px/1.4 var(--font-quote); color: var(--amber-hi); }
+
+/* ── [프로필 꾸미기] 창 (카드 모양은 loginGate.css 의 .acct-*) ── */
+.pe-close { width: 36px; height: 36px; flex: none; border: 0; border-radius: 10px; cursor: pointer; font-size: 15px; color: var(--ink-dim); background: rgba(255, 255, 255, .06); }
+.pe-close:focus-visible { outline: 2px solid var(--brass-hi); outline-offset: 2px; }
+.pe-preview { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; background: rgba(0, 0, 0, .4); }
+.pe-preview div { display: grid; gap: 6px; min-width: 0; }
+.pe-preview b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 17px/1.2 var(--font-ui); color: var(--ink); }
+.pe-preview p { overflow-wrap: anywhere; font: 600 13px/1.4 var(--font-quote); color: var(--amber-hi); }
+.pe-label { display: flex; align-items: baseline; justify-content: space-between; font: 700 11px/1 var(--font-tech); letter-spacing: .24em; color: var(--brass); }
+.pe-label small { letter-spacing: .04em; font-variant-numeric: tabular-nums; color: var(--ink-dim); }
+.pe-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.pe-choice { display: grid; justify-items: center; gap: 5px; padding: 6px 2px; border: 0; border-radius: 12px; cursor: pointer; background: transparent; color: var(--ink-dim); }
+.pe-choice .avatar { width: 100%; max-width: 52px; }
+.pe-choice small { font: 700 10px/1.2 var(--font-ui); word-break: keep-all; text-align: center; }
+.pe-choice[aria-checked="true"] { color: var(--brass-hi); background: rgba(201, 163, 91, .16); box-shadow: inset 0 0 0 1px var(--brass-hi); }
+.pe-choice:focus-visible { outline: 2px solid var(--brass-hi); outline-offset: 1px; }
+.pe-bio { height: 46px; font-size: 16px; }
+.pe-msg { min-height: 2.6em; font: 600 12px/1.35 var(--font-ui); color: var(--ink-dim); }
+.pe-msg.is-bad { color: #ff6b61; }
+.pe-msg.is-ok { color: #6fdc8c; }
+.pe-save { width: 100%; }
+.pe-save:disabled { cursor: wait; filter: grayscale(.8) brightness(.6); }
+
+/* ── 매칭 성사(VS) 연출: 상대(위) vs 나(아래) ── */
+.vs-screen {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: max(20px, env(safe-area-inset-top)) 18px max(20px, env(safe-area-inset-bottom));
+  border: 0;
+  overflow: hidden;
+  color: var(--ink);
+  background: radial-gradient(ellipse 80% 34% at 50% 50%, rgba(217, 38, 38, .35), transparent 72%), radial-gradient(ellipse 120% 90% at 50% 40%, #17171d, var(--bg) 72%);
+}
+.vs-screen[open] { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(10px, 3vh, 22px); }
+.vs-screen::backdrop { background: var(--bg); }
+.vs-kicker { font: 700 12px/1 var(--font-tech); letter-spacing: .6em; text-indent: .6em; color: var(--brass); }
+.vs-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  width: min(100%, 360px);
+  padding: 14px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #1f1d19, #0e0d0c);
+  box-shadow: inset 0 0 0 1px rgba(201, 163, 91, .55), 0 0 0 4px #000, 0 18px 36px rgba(0, 0, 0, .7);
+  animation: vs-from-top .35s cubic-bezier(.2, .9, .3, 1.2) both;
+}
+.vs-card.is-me { animation-name: vs-from-bottom; box-shadow: inset 0 0 0 1px rgba(244, 221, 162, .8), 0 0 0 4px #000, 0 18px 36px rgba(0, 0, 0, .7); }
+.vs-text { display: grid; gap: 5px; min-width: 0; text-align: left; }
+.vs-side { font: 700 10px/1 var(--font-tech); letter-spacing: .4em; color: var(--brass); }
+.vs-card.is-foe .vs-side { color: var(--blood-hi); }
+.vs-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 21px/1.2 var(--font-ui); }
+.vs-bio { min-height: 1.4em; overflow-wrap: anywhere; font: 600 13px/1.4 var(--font-quote); color: var(--amber-hi); }
+.vs-record { font: 700 12px/1.3 var(--font-ui); font-variant-numeric: tabular-nums; color: var(--ink-dim); }
+.vs-mark { font: 800 clamp(34px, 9vh, 58px)/1 var(--font-display); letter-spacing: .08em; color: var(--blood-hi); text-shadow: 0 0 18px rgba(217, 38, 38, .85), 0 3px 0 #000; animation: vs-mark .4s .12s cubic-bezier(.2, .9, .3, 1.4) both; }
+@keyframes vs-from-top { from { opacity: 0; transform: translateY(-40px); } }
+@keyframes vs-from-bottom { from { opacity: 0; transform: translateY(40px); } }
+@keyframes vs-mark { from { opacity: 0; transform: scale(2.2); } }
+@media (prefers-reduced-motion: reduce) { .vs-card, .vs-mark { animation: none; } }

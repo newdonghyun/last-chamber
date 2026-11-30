@@ -4,6 +4,8 @@
  *   계정 하나 = players 행 하나 (user_id 는 서버가 가입 때 만든 UUID):
  *     { id, username, nickname, passwordHash, wins, losses, streak, maxStreak, mmr, createdAt, updatedAt, lastSeenAt }   (시각은 ms)
  *   · 회원가입 signup({ username, password, nickname }) — 아이디 · 닉네임(대소문자 구분 없음)이 다른 계정과 겹치면 USERNAME_TAKEN / NICKNAME_TAKEN. 비밀번호는 해시만(server/auth.js)
+ *   · 프로필 setProfile(id, { avatarId, bio }) — 아바타 · 한 줄 소개 (규칙 src/engine/profileRules.js). players 의 avatar_id · bio 컬럼(PROFILE_SQL)이 없으면
+ *     저장만 PROFILE_SETUP_REQUIRED 이고, 모두 기본 아바타 · 빈 소개로 보인다 (값이 null 이어도 같다)
  *   · 중복 확인 checkNickname(nickname) — 가입 화면이 입력하는 동안 묻는다 → { ok, available }
  *   · 로그인 login({ username, password }) — 맞으면 그 계정(전적 그대로) · 틀리면 BAD_CREDENTIALS (아이디가 없는지 비밀번호가 틀렸는지는 알려 주지 않는다)
  *   · 자동 로그인 authenticate(token) — server/auth.js 의 로그인 토큰을 그 계정의 비밀번호 해시로 확인 → 계정 | null
@@ -15,7 +17,7 @@
  *   · Supabase: db(Supabase 클라이언트 또는 그 Promise)를 주면 players 테이블이 원본이다 (파일 저장은 끈다). 메모리는 캐시 — 서버 인스턴스 1개 전제.
  *       create table players (user_id text primary key, nickname text not null, wins int not null default 0, losses int not null default 0,
  *                             streak int not null default 0, max_streak int not null default 0, mmr int not null default 1000);
- *       + 계정 컬럼 · 중복 방지 인덱스: 아래 ACCOUNT_SQL (한 번 실행). 없으면 회원가입 · 로그인만 ACCOUNT_SETUP_REQUIRED (서버는 그대로 돈다)
+ *       + 프로필 컬럼: 아래 PROFILE_SQL.   + 계정 컬럼 · 중복 방지 인덱스: 아래 ACCOUNT_SQL (한 번 실행). 없으면 회원가입 · 로그인만 ACCOUNT_SETUP_REQUIRED (서버는 그대로 돈다)
  *     키는 서버 전용 service_role(secret) 키 — 공개(publishable) 키로 테이블을 열어 두면 누구나 비밀번호 해시를 읽고 행을 고칠 수 있다.
  *   · 판정(MMR_RULE): 승 = wins+1 · streak+1 · max_streak 갱신 · mmr+25 / 패 = losses+1 · streak 0 · mmr−20 (0 아래로는 안 내려감)
  *   ⚠ 무료 클라우드 호스팅(Render 무료 플랜 등)의 디스크는 재배포 · 재시작 때 비워진다 — 오래 남기려면 영구 디스크 경로를 USER_DATA_FILE 로 주거나 DB 로 바꿀 것.
@@ -28,6 +30,7 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { hashPassword, verifyPassword, isPasswordHash, readToken, verifyToken, cleanUsername } from './auth.js';
 import { nicknameKey } from '../src/engine/nicknameRules.js';
+import { cleanAvatarId, cleanBio, DEFAULT_AVATAR_ID } from '../src/engine/profileRules.js';
 import { WALLET_COLUMNS, walletToRow, walletFromRow, normalizeWallet, defaultWallet } from './wallet.js';
 
 // ── Supabase 접속 정보: 환경 변수가 없으면 기본값 ──
@@ -93,6 +96,14 @@ export const WALLET_SQL = [
   'alter table public.players add column if not exists emergency_count integer not null default 0;',
   `alter table public.players add column if not exists wallet_extra jsonb not null default '{}'::jsonb;`,
 ].join('\n');
+export const PROFILE_COLUMNS = 'avatar_id, bio';
+/** 프로필(아바타 · 한 줄 소개) 컬럼 — Supabase SQL Editor 에서 한 번 실행한다. 기존 행은 기본 아바타 · 빈 소개 */
+export const PROFILE_SQL = [
+  `alter table public.players add column if not exists avatar_id text default '${DEFAULT_AVATAR_ID}';`,
+  "alter table public.players add column if not exists bio text default '';",
+  'alter table public.players drop constraint if exists players_bio_length;',
+  'alter table public.players add constraint players_bio_length check (bio is null or char_length(bio) <= 24);',
+].join('\n');
 const BOARD_CACHE_MS = 3000; // get_leaderboard 연타가 그대로 DB 로 가지 않게
 const ACCOUNT_RECHECK_MS = 30_000; // 계정 컬럼이 없을 때 가입 · 로그인 시도에서 다시 확인하는 최소 간격
 
@@ -125,6 +136,8 @@ function readRecord(raw, now) {
     streak: count(raw.streak),
     maxStreak: count(raw.maxStreak),
     mmr: Number.isFinite(raw.mmr) ? count(raw.mmr) : MMR_RULE.start,
+    avatarId: cleanAvatarId(raw.avatarId),
+    bio: cleanBio(raw.bio),
     createdAt,
     updatedAt: time(raw.updatedAt, createdAt),
     lastSeenAt: time(raw.lastSeenAt, createdAt),
@@ -132,13 +145,16 @@ function readRecord(raw, now) {
   };
 }
 
-/** 지갑(칭호 조건 · 닉네임)이 보는 랭킹 전적 */
+/** 지갑(닉네임)이 보는 랭킹 전적 */
 const statsOf = (rec) => ({ wins: count(rec.wins), losses: count(rec.losses), streak: count(rec.streak), maxStreak: count(rec.maxStreak), mmr: Number.isFinite(rec.mmr) ? count(rec.mmr) : MMR_RULE.start, nickname: rec.nickname });
 
-/** 화면에 보여 줄 공개 부분 (ID · 아이디 · 비밀번호 해시 · 시각은 빼고) → { nickname, wins, losses, games, streak, maxStreak, mmr } | null */
+/** 화면에 보여 줄 공개 부분 (ID · 아이디 · 비밀번호 해시 · 시각은 빼고) → { nickname, avatarId, bio, wins, losses, games, streak, maxStreak, mmr } | null */
 export const publicRecord = (rec) => (rec
-  ? { nickname: rec.nickname, wins: rec.wins, losses: rec.losses, games: rec.wins + rec.losses, streak: rec.streak, maxStreak: rec.maxStreak, mmr: rec.mmr }
+  ? { nickname: rec.nickname, avatarId: cleanAvatarId(rec.avatarId), bio: cleanBio(rec.bio), wins: rec.wins, losses: rec.losses, games: rec.wins + rec.losses, streak: rec.streak, maxStreak: rec.maxStreak, mmr: rec.mmr }
   : null);
+
+/** players 행의 프로필 컬럼 → { avatarId, bio } (null · 모르는 값은 기본값으로) */
+const profileFromRow = (row) => ({ avatarId: cleanAvatarId(row.avatar_id), bio: cleanBio(row.bio) });
 
 /** 판 결과 한 번을 기록에 반영 (MMR_RULE) */
 function applyResult(rec, won) {
@@ -161,7 +177,7 @@ const fromRow = (row) => ({
 // 전적 upsert 는 username · password_hash 를 싣지 않는다 (PostgREST upsert 는 보낸 컬럼만 고친다 → 계정 정보가 지워지지 않는다)
 const toRow = (rec) => ({ user_id: rec.id, nickname: rec.nickname, wins: rec.wins, losses: rec.losses, streak: rec.streak, max_streak: rec.maxStreak, mmr: rec.mmr });
 const fromDbRow = (row) => {
-  const rec = { id: row.user_id, nickname: row.nickname, username: cleanUsername(row.username), passwordHash: isPasswordHash(row.password_hash) ? row.password_hash : null, ...fromRow(row) };
+  const rec = { id: row.user_id, nickname: row.nickname, username: cleanUsername(row.username), passwordHash: isPasswordHash(row.password_hash) ? row.password_hash : null, ...fromRow(row), ...profileFromRow(row) };
   const wallet = walletFromRow(row, statsOf(rec));
   return wallet ? { ...rec, wallet } : rec;
 };
@@ -181,7 +197,7 @@ const duplicateOf = (err) => {
  *   saveDelayMs 바뀐 뒤 파일에 쓰기까지 모으는 시간
  *   authSecret  로그인 토큰 서명에 섞는 서버 비밀 (환경 변수 AUTH_SECRET)
  *   now         시계 (테스트용)        onError(err)  읽기 · 쓰기 실패를 알린다 (서버는 계속 돈다)        log(...)  상태 로그
- * → { signup, checkNickname, login, authenticate, rename, ready, get, recordResult, recordMatch, getWallet, commitWallet, walletNow, leaderboard, health, publicView, size, flush, close }
+ * → { signup, checkNickname, login, authenticate, rename, setProfile, ready, get, recordResult, recordMatch, getWallet, commitWallet, walletNow, leaderboard, health, publicView, size, flush, close }
  */
 export function createUserStore({
   file = null, db = null, maxUsers = USER_DEFAULTS.maxUsers, saveDelayMs = USER_DEFAULTS.saveDelayMs, authSecret = '',
@@ -234,7 +250,7 @@ export function createUserStore({
   const HINTS = [
     [/row-level security|permission denied/i, 'SUPABASE_KEY 에 service_role(secret) 키를 넣으세요 (anon 키는 RLS 에 막힌다)'],
     [/ON CONFLICT|exclusion constraint/i, 'players.user_id 에 primary key(또는 unique)가 필요합니다'],
-    [/column|relation|does not exist|schema cache/i, 'players 테이블 · 컬럼을 확인하세요 (계정 컬럼은 ACCOUNT_SQL)'],
+    [/column|relation|does not exist|schema cache/i, 'players 테이블 · 컬럼을 확인하세요 (계정 컬럼은 ACCOUNT_SQL · 프로필 컬럼은 PROFILE_SQL)'],
     [/fetch failed|ENOTFOUND|Invalid API key|JWT/i, 'SUPABASE_URL · SUPABASE_KEY 값을 확인하세요'],
   ];
   /** Supabase 응답 { data, error } → 오류면 code · details · hint 까지 담아 던진다 (원본은 err.cause) */
@@ -250,6 +266,8 @@ export function createUserStore({
   let walletReady = !db; // 서버 지갑: DB 는 지갑 컬럼(WALLET_SQL)이 있어야 한다 — 없으면 지갑 기능만 꺼지고(클라이언트는 예전처럼 이 기기에 저장) 게임 · 계정은 그대로
   let walletProbedAt = -Infinity;
   let accountsProbedAt = -Infinity;
+  let profileReady = !db; // 아바타 · 한 줄 소개: DB 는 프로필 컬럼(PROFILE_SQL)이 있어야 저장된다 — 없어도 게임 · 계정은 그대로 (모두 기본 아바타)
+  let profileProbedAt = -Infinity;
   const schemaReady = db
     ? dbReady.then(async () => {
       log('[DB] Supabase initialized:', Boolean(client));
@@ -265,6 +283,7 @@ export function createUserStore({
       }
       await probeAccounts();
       await probeWallet();
+      await probeProfile();
     })
     : Promise.resolve();
   if (!db) log('[DB] Supabase initialized:', false, `— SUPABASE_URL · SUPABASE_KEY 가 없어 ${file ? '파일' : '메모리'}에 저장합니다`);
@@ -298,6 +317,23 @@ export function createUserStore({
       walletReady = false;
       onError(new Error(`players 에 지갑 컬럼(shells · unlocked_skins …)이 없어 서버 지갑을 쓸 수 없습니다 (탄피 · 스킨은 이 기기에 저장됩니다). Supabase SQL Editor 에서 실행하세요:\n${WALLET_SQL}`, { cause: err }));
     }
+  }
+  /** 프로필 컬럼 확인 → profileReady. 서버가 뜬 뒤 PROFILE_SQL 을 실행해도 다음 로그인 · 저장 때 다시 확인한다 */
+  async function probeProfile() {
+    profileProbedAt = now();
+    try {
+      check(await client.from(TABLE).select(PROFILE_COLUMNS).limit(1), 'players 프로필 컬럼 확인');
+      profileReady = true;
+      log('[DB] 프로필 컬럼 확인 — 아바타 · 한 줄 소개 저장 가능');
+    } catch (err) {
+      profileReady = false;
+      onError(new Error(`players 에 프로필 컬럼(avatar_id · bio)이 없어 아바타 · 한 줄 소개를 저장할 수 없습니다 (모두 기본 아바타로 보입니다). Supabase SQL Editor 에서 실행하세요:\n${PROFILE_SQL}`, { cause: err }));
+    }
+  }
+  async function ensureProfile() {
+    await schemaReady;
+    if (!profileReady && client && now() - profileProbedAt >= accountRecheckMs) await probeProfile();
+    return profileReady;
   }
   async function ensureWallet() {
     await schemaReady;
@@ -380,13 +416,17 @@ export function createUserStore({
     } else {
       rec.username ??= row.username;
       rec.passwordHash ??= row.passwordHash;
+      if (profileReady) { // 프로필은 저장할 때 DB 를 먼저 고치므로 DB 값이 최신
+        rec.avatarId = row.avatarId;
+        rec.bio = row.bio;
+      }
       if (row.wallet && !rec.wallet) rec.wallet = row.wallet;
     }
     index(rec);
     return rec;
   }
 
-  const accountSelect = () => (walletReady ? `${ACCOUNT_COLUMNS}, ${WALLET_COLUMNS}` : ACCOUNT_COLUMNS);
+  const accountSelect = () => [ACCOUNT_COLUMNS, walletReady && WALLET_COLUMNS, profileReady && PROFILE_COLUMNS].filter(Boolean).join(', ');
 
   async function usernameTaken(username) {
     if (!client) return byUsername.has(username);
@@ -480,7 +520,7 @@ export function createUserStore({
       const t = now();
       const rec = {
         id: randomUUID(), username, nickname, passwordHash: await hashPassword(password),
-        wins: 0, losses: 0, streak: 0, maxStreak: 0, mmr: MMR_RULE.start, createdAt: t, updatedAt: t, lastSeenAt: t,
+        wins: 0, losses: 0, streak: 0, maxStreak: 0, mmr: MMR_RULE.start, avatarId: DEFAULT_AVATAR_ID, bio: '', createdAt: t, updatedAt: t, lastSeenAt: t,
       };
       if (walletReady) rec.wallet = defaultWallet(statsOf(rec)); // 첫 지급 탄피 · 기본 스킨
       if (client) {
@@ -506,6 +546,7 @@ export function createUserStore({
   /** 로그인 (아이디는 검사한 값) → { ok: true, user } | { ok: false, error: 'BAD_CREDENTIALS' | 'ACCOUNT_SETUP_REQUIRED' | 'SERVER_BUSY' } */
   async function login({ username, password }) {
     if (!(await ensureAccounts())) return { ok: false, error: 'ACCOUNT_SETUP_REQUIRED' };
+    await ensureProfile();
     let row = null;
     if (client) {
       const res = check(await client.from(TABLE).select(accountSelect()).eq('username', username).maybeSingle(), `로그인(${username})`);
@@ -532,7 +573,7 @@ export function createUserStore({
   async function authenticate(token) {
     const parsed = readToken(token);
     if (!parsed) return null;
-    await schemaReady;
+    await ensureProfile();
     let rec = users.get(parsed.id);
     if (!rec?.passwordHash && client) {
       if ((unknownIds.get(parsed.id) ?? 0) > now()) return null;
@@ -580,6 +621,27 @@ export function createUserStore({
       rec.updatedAt = now();
       nickOwner.set(nicknameKey(nickname), id);
       board.at = -Infinity;
+      markDirty();
+      return { ok: true, user: rec };
+    });
+  }
+
+  /** 아바타 · 한 줄 소개 저장 (검사한 값) → { ok: true, user } | { ok: false, error: 'AUTH_REQUIRED' | 'PROFILE_SETUP_REQUIRED' } */
+  async function setProfile(id, { avatarId, bio }) {
+    const rec = users.get(id);
+    if (!rec?.username) return { ok: false, error: 'AUTH_REQUIRED' };
+    if (!(await ensureProfile())) return { ok: false, error: 'PROFILE_SETUP_REQUIRED' };
+    return serial(async () => {
+      if (client) {
+        const m = meta.get(id);
+        if (m) await m.chain; // 이 계정의 앞선 쓰기 뒤에
+        check(await client.from(TABLE).update({ avatar_id: avatarId, bio }).eq('user_id', id), `프로필 저장(${rec.nickname})`);
+        markDb(null);
+      }
+      rec.avatarId = avatarId;
+      rec.bio = bio;
+      rec.updatedAt = now();
+      board.at = -Infinity; // 랭킹의 아바타가 바로 바뀌게
       markDirty();
       return { ok: true, user: rec };
     });
@@ -639,11 +701,11 @@ export function createUserStore({
     if (client) {
       if (board.rows && now() - board.at < BOARD_CACHE_MS) return board.rows;
       try {
-        let query = client.from(TABLE).select(COLUMNS).or('wins.gt.0,losses.gt.0'); // wins + losses > 0 (둘 다 0 이상이라 같은 뜻)
+        let query = client.from(TABLE).select(profileReady ? `${COLUMNS}, ${PROFILE_COLUMNS}` : COLUMNS).or('wins.gt.0,losses.gt.0'); // wins + losses > 0 (둘 다 0 이상이라 같은 뜻)
         if (accountReady) query = query.not('username', 'is', null); // 계정만
         const res = check(await query.order('mmr', { ascending: false }).order('wins', { ascending: false }).limit(limit), 'players leaderboard');
         markDb(null);
-        const rows = (res.data ?? []).map((row) => (meta.get(row.user_id) && users.get(row.user_id)) || { id: row.user_id, nickname: row.nickname, ...fromRow(row) }); // 캐시가 더 최신
+        const rows = (res.data ?? []).map((row) => (meta.get(row.user_id) && users.get(row.user_id)) || { id: row.user_id, nickname: row.nickname, ...fromRow(row), ...profileFromRow(row) }); // 캐시가 더 최신
         board = { at: now(), rows: rows.filter(hasPlayed).sort(byRank) };
         return board.rows;
       } catch (err) {
@@ -674,6 +736,7 @@ export function createUserStore({
     login,
     authenticate,
     rename: renameAccount,
+    setProfile,
     ready: (id) => meta.get(id)?.chain ?? Promise.resolve(), // 그 유저의 DB 쓰기가 지금까지 줄 선 것까지 다 끝날 때 (메모리 모드면 바로)
     get: (id) => users.get(id) ?? null,
     recordResult,
@@ -690,6 +753,7 @@ export function createUserStore({
       dbHost: db ? (() => { try { return new URL(SUPABASE_URL).host; } catch { return `잘못된 URL: ${String(SUPABASE_URL).slice(0, 60)}`; } })() : null,
       accountReady, // 회원가입 · 로그인 가능 (DB 면 계정 컬럼 · 인덱스가 있어야 true)
       walletReady, // 서버 지갑 가능 (DB 면 지갑 컬럼(WALLET_SQL)이 있어야 true — false 면 탄피 · 스킨은 이 기기에 저장)
+      profileReady, // 아바타 · 한 줄 소개 저장 가능 (DB 면 프로필 컬럼(PROFILE_SQL)이 있어야 true)
       authSecret: Boolean(authSecret), // AUTH_SECRET 설정 여부 (값은 내보내지 않는다)
     }),
     publicView: publicRecord,

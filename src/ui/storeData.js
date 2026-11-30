@@ -3,13 +3,13 @@
  *
  *   DOM을 건드리지 않는 순수 모듈이다 (저장소만 주입받는다). 화면은 src/ui/app.js가 그린다.
  *   1) 카탈로그: 총기 스킨 4종 · 테이블 테마 4종 — 각 항목의 vars 가 곧 CSS 커스텀 프로퍼티 묶음이다.
- *   2) PlayerProfile: 탄피 · 해금/장착 · 1판 체험 · 광고 누적 · 랭킹 기록(전적 · 연승 · MMR) · AI 연습 기록 · 닉네임 · 칭호 · 암시장(상자 천장 게이지 · 총구 화염 · 도발)을 localStorage에 영구 저장한다.
+ *   2) PlayerProfile: 탄피 · 해금/장착 · 1판 체험 · 광고 누적 · 랭킹 기록(전적 · 연승 · MMR) · AI 연습 기록 · 닉네임 · 암시장(상자 천장 게이지 · 총구 화염 · 도발)을 localStorage에 영구 저장한다.
  *      모드별 정산 — 랭킹 기록은 온라인 랭킹전(무작위 매칭)만: 서버(Supabase players)가 원본이고 여기는 그 거울 (recordRanked · syncRanked).
  *                    AI 딜러 대전은 연습 기록(practice)에만 (recordPractice) · 친구 방 코드 대전은 친선전이라 탄피만 (recordFriendly).
  *   3) rewardFor(): 경기 종료 보상 계산 (승리 150 + 연승×30 · 패배 40).
- *   4) 티어(TIERS · tierOf) · 칭호(TITLES) · 닉네임 규칙(cleanNickname) · 승률(formatWinRate)
+ *   4) 티어(TIERS · tierOf) · 닉네임 규칙(cleanNickname) · 승률(formatWinRate)
  *   5) 리더보드: Leaderboard(UI가 쓰는 창구) + VirtualLadder(가상 라이벌 150명). Step B에서 서버 소스로 갈아끼운다 → 아래 '리더보드' 구역 참고.
- *   6) 암시장: 낡은 탄약 상자(rollChest · 천장/중복 환급) · 총구 화염 3종 · 한정 칭호 4종 · 도발 액션 3종 + 도발 이벤트 형식(makeTauntEvent / validateTauntEvent)
+ *   6) 암시장: 낡은 탄약 상자(rollChest · 천장/중복 환급) · 총구 화염 3종 · 도발 액션 3종 + 도발 이벤트 형식(makeTauntEvent / validateTauntEvent)
  *   7) 유료 상품 2종: VIP 광고 스킵 패스(NO_ADS_PASS) · 초보자 스타터 팩(STARTER_PACK) — 구매 여부(hasNoAdsPass · starterPurchased) · 연승 보호권(streakShields)을 저장하고
  *      결제 성공 뒤의 지급만 맡는다 (grantNoAdsPass · grantStarterPack · useStreakShield). 결제 화면과 광고 INSTANT 훅은 src/ui/monetization.js.
  *
@@ -26,6 +26,8 @@
  *         --lamp-anim --table-flicker           전등 빛기둥 깜빡임 / 테이블 위 형광등 깜빡임(애니메이션 shorthand)
  *   새 스킨을 추가하려면 이 파일의 목록에 항목만 넣으면 된다 (기본값과 같은 변수는 생략 가능).
  */
+
+import { AVATAR_IDS } from '../engine/profileRules.js';
 
 export const KIND = Object.freeze({ GUN: 'gun', TABLE: 'table' });
 export const BRASS_START = 300; // 첫 지급 탄피
@@ -377,7 +379,7 @@ export function tierOf(mmr) {
   };
 }
 
-// ───────── 전적 · 승률 · 닉네임 · 칭호 ─────────
+// ───────── 전적 · 승률 · 닉네임 ─────────
 
 /** 승률(%) — 소수 첫째 자리까지 (경기가 없으면 0) */
 export function winRateOf(wins, losses) {
@@ -399,52 +401,6 @@ export function cleanNickname(raw) {
   return { ok: true, nickname: name };
 }
 
-const TIER_MIN = Object.fromEntries(TIERS.map((t) => [t.id, t.min]));
-
-/**
- * 칭호(수집품). req = 해금 조건 한 가지 { wins | losses | games | maxStreak | mmr: 최소값 } — null이면 처음부터 가진다.
- * 한 번 해금한 칭호는 티어가 내려가도 남는다 (프로필의 titles). 새 칭호는 이 목록에 항목만 넣으면 된다.
- * chest: true = 전적으로는 얻을 수 없고 암시장 상자(CHEST_ITEMS)에서만 나온다. hint = 잠겨 있을 때 보여 줄 획득 방법.
- */
-export const DEFAULT_TITLE_ID = 'newcomer';
-export const TITLES = Object.freeze([
-  { id: 'newcomer', name: '새로 온 손님', desc: '테이블에 처음 앉은 손님', req: null },
-  { id: 'first_blood', name: '첫 피', desc: '첫 승리를 거뒀다', req: { wins: 1 } },
-  { id: 'survivor', name: '살아남은 자', desc: '10승을 거뒀다', req: { wins: 10 } },
-  { id: 'regular', name: '단골 도박꾼', desc: '25판을 치렀다', req: { games: 25 } },
-  { id: 'unlucky', name: '불운의 단골', desc: '10번 쓰러졌다', req: { losses: 10 } },
-  { id: 'hot_hand', name: '불붙은 손', desc: '3연승을 달성했다', req: { maxStreak: 3 } },
-  { id: 'iron_heart', name: '무쇠 심장', desc: '7연승을 달성했다', req: { maxStreak: 7 } },
-  { id: 'silver_gun', name: '은빛 총잡이', desc: '실버 리볼버 티어에 올랐다', req: { mmr: TIER_MIN.silver } },
-  { id: 'gold_hand', name: '황금의 손', desc: '골드 체임버 티어에 올랐다', req: { mmr: TIER_MIN.gold } },
-  { id: 'chrome_shadow', name: '붉은 크롬의 그림자', desc: '블러드 크롬 티어에 올랐다', req: { mmr: TIER_MIN.platinum } },
-  { id: 'underworld_lord', name: '지하 세계의 군주', desc: '언더월드 로드 티어에 올랐다', req: { mmr: TIER_MIN.master } },
-  { id: 'godfather', name: '대부', desc: '마피아 티어에 올랐다', req: { mmr: TIER_MIN.mafia } },
-  // 암시장 한정 칭호 (낡은 탄약 상자)
-  { id: 'brave_heart', name: '강심장', desc: '총구 앞에서도 맥박이 흔들리지 않는다', hint: '암시장 상자에서 얻을 수 있다', chest: true, req: null },
-  { id: 'guillotine_outlaw', name: '단두대의 무법자', desc: '단두대 위에서도 웃던 무법자', hint: '암시장 상자에서 얻을 수 있다', chest: true, req: null },
-  { id: 'death_cheater', name: '죽음을 속인 자', desc: '마지막 한 발 앞에서 죽음을 속였다', hint: '암시장 상자에서 얻을 수 있다', chest: true, req: null },
-  { id: 'magazine_master', name: '탄창의 지배자', desc: '모든 약실을 손바닥 위에 올려놓았다', hint: '암시장 상자에서 얻을 수 있다', chest: true, req: null },
-]);
-
-const STAT_OF = {
-  wins: (s) => s.wins,
-  losses: (s) => s.losses,
-  games: (s) => s.wins + s.losses,
-  maxStreak: (s) => s.maxStreak,
-  mmr: (s) => s.mmr,
-};
-
-export const getTitle = (id) => TITLES.find((t) => t.id === id) ?? null;
-
-/** 이 전적({ wins, losses, maxStreak, mmr })으로 얻을 수 있는 칭호 id 전부 (카탈로그 순서). 암시장 한정 칭호(chest)는 전적으로는 얻을 수 없다.
- *  프로필에서는 titleStats(): 승 · 패 · 최대 연승 = 랭킹전 + AI 연습 합산(수집품이라 연습으로도 얻는다), MMR 칭호 = 랭킹 MMR 만 */
-export function titlesUnlockedBy(stats) {
-  return TITLES
-    .filter((t) => !t.chest && (!t.req || Object.entries(t.req).every(([stat, min]) => (STAT_OF[stat]?.(stats) ?? 0) >= min)))
-    .map((t) => t.id);
-}
-
 // ───────── 암시장: 낡은 탄약 상자 · 총구 화염 · 도발 액션 ─────────
 
 /**
@@ -461,26 +417,17 @@ export const NATIVE_FLAME = Object.freeze({ id: DEFAULT_FLAME_ID, type: 'flame',
 
 // 총구 화염 4단(--muzzle-core/-color/-hot/-edge) + 화약 연기. 장착하면 총기 스킨의 화염 색 위에 덮어쓴다 (키 목록은 FLAME_KEYS 하나만 쓴다).
 const flameVars = ([core, color, hot, edge], smoke) => Object.fromEntries(FLAME_KEYS.map((key, i) => [key, [core, color, hot, edge, smoke][i]]));
-const titleItem = (id, rarity, weight) => {
-  const t = getTitle(id);
-  return { id, type: 'title', name: t.name, blurb: t.desc, rarity, weight };
-};
-
 /**
- * 상자에서 나오는 한정 아이템 7종. weight = 상자 한 번에 이 아이템이 나올 확률(%) — 합계 100 (일반 76 · 희귀 24).
- * type 'flame' = 총구 화염(vars 를 장착 시 CSS 변수로 덮어씀) · 'title' = 프로필 칭호(TITLES 의 같은 id).
+ * 상자에서 나오는 한정 총구 화염 3종. weight = 상자 한 번에 이 화염이 나올 확률(%) — 합계 100 (일반 79 · 희귀 21).
+ * vars = 장착 시 덮어쓰는 CSS 변수.
  */
 export const CHEST_ITEMS = Object.freeze([
-  { id: 'goblin_fire', type: 'flame', name: '도깨비불', en: 'Goblin Fire', tone: '에메랄드 그린', blurb: '푸르게 일렁이는 도깨비불처럼 타오르는 총구 화염', rarity: 'common', weight: 20,
+  { id: 'goblin_fire', type: 'flame', name: '도깨비불', en: 'Goblin Fire', tone: '에메랄드 그린', blurb: '푸르게 일렁이는 도깨비불처럼 타오르는 총구 화염', rarity: 'common', weight: 42,
     chips: ['#f0fff6', '#5dffa0', '#12c26a'], vars: flameVars(['#f0fff6', '#5dffa0', '#12c26a', '#06703a'], '#b8f0d0') },
-  { id: 'plasma', type: 'flame', name: '고압 플라즈마', en: 'High-Voltage Plasma', tone: '퍼플 바이올렛', blurb: '보랏빛 전하가 튀는 고압 플라즈마 화염', rarity: 'common', weight: 18,
+  { id: 'plasma', type: 'flame', name: '고압 플라즈마', en: 'High-Voltage Plasma', tone: '퍼플 바이올렛', blurb: '보랏빛 전하가 튀는 고압 플라즈마 화염', rarity: 'common', weight: 37,
     chips: ['#f6eeff', '#c08bff', '#8a3dff'], vars: flameVars(['#f6eeff', '#c08bff', '#8a3dff', '#4b1bb8'], '#d6c2ff') },
-  { id: 'solar_wind', type: 'flame', name: '태양풍', en: 'Solar Wind', tone: '블라인드 화이트', blurb: '눈이 멀 만큼 하얗게 터지는 총구 화염', rarity: 'rare', weight: 10,
+  { id: 'solar_wind', type: 'flame', name: '태양풍', en: 'Solar Wind', tone: '블라인드 화이트', blurb: '눈이 멀 만큼 하얗게 터지는 총구 화염', rarity: 'rare', weight: 21,
     chips: ['#ffffff', '#fffdf0', '#ffeeb0'], vars: flameVars(['#ffffff', '#fffdf0', '#ffeeb0', '#ffd36a'], '#ffffff') },
-  titleItem('brave_heart', 'common', 20),
-  titleItem('guillotine_outlaw', 'common', 18),
-  titleItem('death_cheater', 'rare', 8),
-  titleItem('magazine_master', 'rare', 6),
 ]);
 
 export const getChestItem = (id) => CHEST_ITEMS.find((it) => it.id === id) ?? null;
@@ -490,11 +437,11 @@ export const LIMITED_FLAMES = Object.freeze([
   { id: 'blue_flame', type: 'flame', name: '블루 플레임', en: 'Blue Flame', tone: '아이스 블루', blurb: '차갑게 타오르는 푸른 총구 화염 — 출석 체크 4일차 보상', rarity: 'rare', limited: 'attendance', day: 4,
     chips: ['#f2fbff', '#74d4ff', '#1f7bff'], vars: flameVars(['#f2fbff', '#74d4ff', '#1f7bff', '#0b3aa8'], '#cfe8ff') },
 ]);
-const ALL_FLAME_ITEMS = Object.freeze([...CHEST_ITEMS.filter((it) => it.type === 'flame'), ...LIMITED_FLAMES]); // 지닐 수 있는 화염 전체 (상자 + 출석)
+const ALL_FLAME_ITEMS = Object.freeze([...CHEST_ITEMS, ...LIMITED_FLAMES]); // 지닐 수 있는 화염 전체 (상자 + 출석)
 export const FLAMES = Object.freeze([NATIVE_FLAME, ...ALL_FLAME_ITEMS]);
 export const getFlame = (id) => FLAMES.find((f) => f.id === id) ?? null;
-/** 상자 아이템(화염 · 칭호)을 이 저장 데이터(d)가 이미 가졌는가 */
-const hasChestItem = (d, item) => (item.type === 'flame' ? d.flames : d.titles).includes(item.id);
+/** 상자 아이템(화염)을 이 저장 데이터(d)가 이미 가졌는가 */
+const hasChestItem = (d, item) => d.flames.includes(item.id);
 
 /** 화면에 보여 줄 확률표: 등급별 합계와 아이템별 확률(%) */
 export function chestOdds() {
@@ -596,8 +543,6 @@ function freshData() {
     // v5 AI 딜러 대전 = 연습 기록 (랭킹 MMR · 랭킹 전적과 섞이지 않는다). 연습 연승은 탄피 연승 보너스 · 연승 보호에만 쓴다
     practice: { wins: 0, losses: 0, streak: 0, maxStreak: 0 },
     nickname: NICKNAME.default,
-    titles: [DEFAULT_TITLE_ID], // 얻은 칭호 (한 번 얻으면 유지) — 상자에서 나온 한정 칭호도 여기에 들어온다
-    equippedTitle: DEFAULT_TITLE_ID,
     // v3 암시장: 상자에서 얻은 총구 화염 · 구매한 도발 · 상자 천장 게이지 (v2 이하 저장값에는 없으므로 빈 값으로 이어받는다)
     flames: [],
     equippedFlame: DEFAULT_FLAME_ID,
@@ -644,10 +589,6 @@ function sanitize(raw) {
   d.practice = { wins: toInt(p.wins, 0, MAX_GAMES), losses: toInt(p.losses, 0, MAX_GAMES), streak: practiceStreak, maxStreak: Math.max(toInt(p.maxStreak, 0, MAX_STREAK), practiceStreak) };
   const nick = cleanNickname(raw.nickname);
   d.nickname = nick.ok ? nick.nickname : NICKNAME.default;
-  // 칭호: 저장된 것 + 지금 전적이 이미 조건을 채운 것 (구버전 프로필도 최대 연승 같은 기록으로 칭호를 이어받는다)
-  const got = new Set([DEFAULT_TITLE_ID, ...(Array.isArray(raw.titles) ? raw.titles.filter((id) => getTitle(id)) : []), ...titlesUnlockedBy(titleStats(d))]);
-  d.titles = TITLES.map((t) => t.id).filter((id) => got.has(id));
-  d.equippedTitle = got.has(raw.equippedTitle) ? raw.equippedTitle : DEFAULT_TITLE_ID;
   // 암시장: 알 수 없는 id 는 버리고, 장착값은 가진 것만 인정한다
   const flames = new Set(Array.isArray(raw.flames) ? raw.flames : []);
   d.flames = ALL_FLAME_ITEMS.filter((it) => flames.has(it.id)).map((it) => it.id);
@@ -659,22 +600,6 @@ function sanitize(raw) {
   d.hasNoAdsPass = raw.hasNoAdsPass === true;
   d.streakShields = toInt(raw.streakShields, 0, MAX_SHIELDS);
   return d;
-}
-
-// 칭호 조건에 쓰는 전적: 승 · 패 · 최대 연승은 랭킹전 + AI 연습 합산 (수집품), MMR 은 랭킹 MMR 만
-const titleStats = (d) => ({
-  wins: d.wins + d.practice.wins,
-  losses: d.losses + d.practice.losses,
-  maxStreak: Math.max(d.maxStreak, d.practice.maxStreak),
-  mmr: d.mmr,
-});
-
-// 새로 조건을 채운 칭호를 더하고, 이번에 새로 얻은 칭호 id 를 돌려준다
-function grantTitles(d) {
-  const had = new Set(d.titles);
-  const got = new Set([...d.titles, ...titlesUnlockedBy(titleStats(d))]);
-  d.titles = TITLES.map((t) => t.id).filter((id) => got.has(id));
-  return d.titles.filter((id) => !had.has(id));
 }
 
 const fixedReward = (brass) => {
@@ -778,10 +703,9 @@ export class PlayerProfile {
   }
 
   /**
-   * 서버 지갑(계정의 원본)으로 이 기기의 거울을 맞춘다 — 로그인한 계정은 탄피 · 스킨 · 화염 · 도발 · 칭호 · 상자 기록을 서버가 정하므로,
+   * 서버 지갑(계정의 원본)으로 이 기기의 거울을 맞춘다 — 로그인한 계정은 탄피 · 스킨 · 화염 · 도발 · 상자 기록을 서버가 정하므로,
    * 이 기기에서 값을 고쳐도 다음 동기화 때 서버 값으로 되돌아간다 (랭킹 전적 · 연습 기록 · 체험 · 광고 누적은 이 기기 것 그대로).
-   * wallet = 서버가 보낸 { brass, owned, equipped, flames, equippedFlame, taunts, equippedTaunt, titles, equippedTitle, chest } → 바뀌었으면 true
-   * 칭호는 꾸밈 요소라 이 기기 것을 지우지 않는다 (AI 연습 전적으로 얻은 칭호는 서버가 모른다) — 서버가 아는 칭호(상자)를 더하고, 장착도 이 기기 값 그대로.
+   * wallet = 서버가 보낸 { brass, owned, equipped, flames, equippedFlame, taunts, equippedTaunt, chest } → 바뀌었으면 true
    */
   adoptWallet(wallet) {
     if (!wallet || typeof wallet !== 'object') return false;
@@ -792,7 +716,7 @@ export class PlayerProfile {
         brass: wallet.brass, owned: wallet.owned, equipped: wallet.equipped,
         flames: wallet.flames, equippedFlame: wallet.equippedFlame,
         taunts: wallet.taunts, equippedTaunt: wallet.equippedTaunt,
-        titles: [...d.titles, ...(Array.isArray(wallet.titles) ? wallet.titles : [])], equippedTitle: d.equippedTitle, chest: wallet.chest,
+        chest: wallet.chest,
         hasNoAdsPass: wallet.hasNoAdsPass === true, starterPurchased: wallet.starterPurchased === true, streakShields: wallet.streakShields ?? 0, // 결제 권한도 서버 값이 원본 (지금은 서버에 결제가 없어 항상 없음)
       });
       Object.assign(d, next);
@@ -817,9 +741,6 @@ export class PlayerProfile {
     return { ...p, games: p.wins + p.losses, winRateText: formatWinRate(p.wins, p.losses) };
   }
   get nickname() { return this.#data.nickname; }
-  get equippedTitle() { return this.#data.equippedTitle; }
-  get titles() { return [...this.#data.titles]; }
-  hasTitle(id) { return this.#data.titles.includes(id); }
   // 암시장
   get chestPity() { return this.#data.chest.pity; }
   get chestOpened() { return this.#data.chest.opened; }
@@ -829,15 +750,15 @@ export class PlayerProfile {
   get equippedTaunt() { return this.#data.equippedTaunt; }
   ownsFlame(id) { return this.#data.flames.includes(id); }
   ownsTaunt(id) { return this.#data.taunts.includes(id); }
-  /** 상자 아이템(화염 · 칭호)을 가졌는가 */
+  /** 상자 아이템(화염)을 가졌는가 */
   ownsChestItem(item) { return hasChestItem(this.#data, item); }
   // 유료 상품
   get hasNoAdsPass() { return this.#data.hasNoAdsPass; }
   get starterPurchased() { return this.#data.starterPurchased; }
   get streakShields() { return this.#data.streakShields; }
-  /** 리더보드에 내 줄을 그리기 위한 입력 (Leaderboard.getStandings 의 me) */
+  /** 리더보드에 내 줄을 그리기 위한 입력 (Leaderboard.getStandings 의 me) — 아바타(avatarId)는 화면이 덧붙인다 */
   forLeaderboard() {
-    return { id: 'me', nickname: this.#data.nickname, mmr: this.#data.mmr, title: getTitle(this.#data.equippedTitle)?.name };
+    return { id: 'me', nickname: this.#data.nickname, mmr: this.#data.mmr };
   }
   owns(kind, id) { return this.#data.owned[kind]?.includes(id) === true; }
   equippedId(kind) { return this.#data.equipped[kind]; }
@@ -942,7 +863,7 @@ export class PlayerProfile {
     });
   }
 
-  // ── 닉네임 · 칭호 ──
+  // ── 닉네임 ──
   /** 닉네임 변경 (검사·정리는 cleanNickname) → { ok, nickname } | { ok: false, reason } */
   setNickname(raw) {
     const res = cleanNickname(raw);
@@ -953,21 +874,11 @@ export class PlayerProfile {
     });
   }
 
-  /** 칭호 장착 — 얻은 칭호만 */
-  equipTitle(id) {
-    return this.#mutate((d) => {
-      if (!getTitle(id)) return { ok: false, reason: 'unknown' };
-      if (!d.titles.includes(id)) return { ok: false, reason: 'locked' };
-      d.equippedTitle = id;
-      return { ok: true };
-    });
-  }
-
   // ── 암시장: 상자 · 화염 · 도발 ──
   /**
    * 낡은 탄약 상자를 연다 (CHEST.price 탄피). 어떤 아이템이 나올지는 rollChest 가 정한다.
-   *   새 아이템이면 바로 수집(화염은 보관함, 칭호는 titles), 이미 가진 것이면 CHEST.payback 탄피를 돌려받고 천장 게이지 +1.
-   *   7종을 모두 모았거나 탄피가 모자라면 아무것도 바뀌지 않는다.
+   *   새 화염이면 보관함에 수집, 이미 가진 것이면 CHEST.payback 탄피를 돌려받고 천장 게이지 +1.
+   *   모든 화염을 모았거나 탄피가 모자라면 아무것도 바뀌지 않는다.
    * rng: [0, 1) 난수 함수 (테스트에서 시드 난수를 넣는다)
    * → { ok: true, item, duplicate, payback, pityTriggered, guarantee, pity(열고 난 뒤 게이지), brass, opened } | { ok: false, reason: 'all_owned' | 'insufficient', short? }
    */
@@ -983,12 +894,9 @@ export class PlayerProfile {
       if (roll.duplicate) {
         payback = CHEST.payback;
         d.brass = toInt(d.brass + payback, d.brass, MAX_BRASS);
-      } else if (item.type === 'flame') {
+      } else {
         const got = new Set([...d.flames, item.id]);
         d.flames = ALL_FLAME_ITEMS.filter((it) => got.has(it.id)).map((it) => it.id);
-      } else {
-        const got = new Set([...d.titles, item.id]);
-        d.titles = TITLES.map((t) => t.id).filter((id) => got.has(id));
       }
       d.chest.pity = roll.pityAfter;
       d.chest.opened = Math.min(MAX_GAMES, d.chest.opened + 1);
@@ -1072,9 +980,9 @@ export class PlayerProfile {
   // ── 경기 결과 (판당 한 번만 — 모드별로 하나) ──
 
   /**
-   * AI 딜러 대전 = 연습: 연습 전적(승·패) · 연습 연승 · 탄피(승리/패배 보상 + 연습 연승 보너스) · 칭호만 갱신한다.
+   * AI 딜러 대전 = 연습: 연습 전적(승·패) · 연습 연승 · 탄피(승리/패배 보상 + 연습 연승 보너스)만 갱신한다.
    * 랭킹 MMR · 랭킹 전적 · 랭킹 연승 · 티어는 건드리지 않는다.
-   * → { mode: 'practice', ranked: false, won, base, bonus, total(탄피), brass, streak, prevStreak, maxStreak(연습), canProtect, practice: { wins, losses }, newTitles }
+   * → { mode: 'practice', ranked: false, won, base, bonus, total(탄피), brass, streak, prevStreak, maxStreak(연습), canProtect, practice: { wins, losses } }
    */
   recordPractice(won) {
     return this.#mutate((d) => {
@@ -1089,7 +997,7 @@ export class PlayerProfile {
       return {
         mode: 'practice', ranked: false, won, ...reward, brass: d.brass,
         streak: p.streak, prevStreak, maxStreak: p.maxStreak, canProtect: !won && prevStreak >= 2,
-        practice: { wins: p.wins, losses: p.losses }, newTitles: grantTitles(d),
+        practice: { wins: p.wins, losses: p.losses },
       };
     });
   }
@@ -1100,7 +1008,7 @@ export class PlayerProfile {
    *   mmrDelta 서버가 알려 준 이번 판 MMR 변동 (없으면 기록 차이)
    *   brass    판돈 테이블의 서버 상금 (없으면 승리/패배 보상 + 랭킹 연승 보너스)
    * → { mode: 'ranked', ranked: true, won, base, bonus, total, brass, streak, prevStreak, maxStreak, canProtect: false,
-   *     mmr, prevMmr, mmrDelta, tier, prevTier, tierChange('up' | 'down' | null), wins, losses, newTitles }
+   *     mmr, prevMmr, mmrDelta, tier, prevTier, tierChange('up' | 'down' | null), wins, losses }
    */
   recordRanked(won, { record = null, mmrDelta = null, brass = null, reward: granted = null } = {}) {
     return this.#mutate((d) => {
@@ -1119,20 +1027,20 @@ export class PlayerProfile {
         streak: d.streak, prevStreak, maxStreak: d.maxStreak, canProtect: false, // 랭킹 연승은 서버 기록이라 광고로 되돌리지 않는다
         mmr: d.mmr, prevMmr, mmrDelta: delta ?? d.mmr - prevMmr,
         tier, prevTier, tierChange: tier.index > prevTier.index ? 'up' : tier.index < prevTier.index ? 'down' : null,
-        wins: d.wins, losses: d.losses, newTitles: grantTitles(d),
+        wins: d.wins, losses: d.losses,
       };
     });
   }
 
   /**
    * 친구 초대(방 코드) 대전 = 친선전: 랭킹 MMR · 랭킹 전적 · 연승은 그대로, 탄피만 (승리/패배 기본 보상 — 연승 보너스 없음, 판돈이 있으면 상금).
-   * → { mode: 'friendly', ranked: false, won, base, bonus, total, brass, canProtect: false, newTitles: [] }
+   * → { mode: 'friendly', ranked: false, won, base, bonus, total, brass, canProtect: false }
    */
   recordFriendly(won, { brass = null, reward: granted = null } = {}) {
     return this.#mutate((d) => {
       const reward = brass !== null ? fixedReward(brass) : granted !== null ? serverReward(granted, false) : rewardFor(won, 0);
       d.brass = toInt(d.brass + reward.total, d.brass, MAX_BRASS);
-      return { mode: 'friendly', ranked: false, won, ...reward, brass: d.brass, canProtect: false, newTitles: [] };
+      return { mode: 'friendly', ranked: false, won, ...reward, brass: d.brass, canProtect: false };
     });
   }
 
@@ -1144,7 +1052,7 @@ export class PlayerProfile {
     const d = this.#data;
     const tier = tierOf(d.mmr);
     return {
-      mode: ranked ? 'ranked' : 'friendly', ranked, won, base: 0, bonus: 0, total: 0, brass: d.brass, voided: reason, canProtect: false, newTitles: [],
+      mode: ranked ? 'ranked' : 'friendly', ranked, won, base: 0, bonus: 0, total: 0, brass: d.brass, voided: reason, canProtect: false,
       streak: d.streak, prevStreak: d.streak, maxStreak: d.maxStreak, mmr: d.mmr, prevMmr: d.mmr, mmrDelta: 0,
       tier, prevTier: tier, tierChange: null, wins: d.wins, losses: d.losses,
     };
@@ -1157,7 +1065,6 @@ export class PlayerProfile {
     return this.#mutate((d) => {
       const changed = ['wins', 'losses', 'mmr', 'streak', 'maxStreak'].some((k) => d[k] !== server[k]);
       applyServerRecord(d, server);
-      grantTitles(d);
       return changed;
     });
   }
@@ -1181,7 +1088,7 @@ export class PlayerProfile {
 //   leaderboard.useSource(serverSource);
 //
 // 소스 규약: getStandings(me, { top }) 를 가진 객체 (동기·비동기 모두 가능)
-//   me        = { id, nickname, mmr, title? }                     내 정보 (profile.forLeaderboard())
+//   me        = { id, nickname, mmr, avatarId? }                  내 정보 (profile.forLeaderboard() + 내 아바타)
 //   Standings = {
 //     source:  'virtual' | 'server' | …                            화면 안내문 구분용
 //     total:   전체 인원 (나 포함)
@@ -1228,7 +1135,7 @@ export function buildVirtualLadder(population = LEADERBOARD.population) {
     n++;
   }
   rivals.sort((a, b) => b.mmr - a.mmr || (a.nickname < b.nickname ? -1 : a.nickname > b.nickname ? 1 : 0));
-  return rivals.slice(0, population).map((r, i) => ({ id: `ai-${String(i + 1).padStart(3, '0')}`, nickname: r.nickname, mmr: r.mmr }));
+  return rivals.slice(0, population).map((r, i) => ({ id: `ai-${String(i + 1).padStart(3, '0')}`, nickname: r.nickname, mmr: r.mmr, avatarId: AVATAR_IDS[(i * 7 + 3) % AVATAR_IDS.length] })); // 라이벌 아바타도 순위마다 고정
 }
 
 /** 서버 연동 전 소스: 가상 라이벌 래더 안에서 내 MMR 로 실시간 순위를 계산한다 (동점이면 내가 앞) */
@@ -1248,9 +1155,9 @@ export class VirtualLadder {
     const total = this.#rivals.length + 1;
     const ahead = this.#rivals.filter((r) => r.mmr > mmr).length;
     const rank = ahead + 1;
-    const mine = { rank, id: me?.id ?? 'me', nickname: me?.nickname ?? NICKNAME.default, mmr, isMe: true, ...(me?.title ? { title: me.title } : {}) };
+    const mine = { rank, id: me?.id ?? 'me', nickname: me?.nickname ?? NICKNAME.default, mmr, isMe: true, ...(me?.avatarId ? { avatarId: me.avatarId } : {}) };
     const limit = Math.max(1, Math.floor(top));
-    const rows = this.#rivals.slice(0, limit).map((r) => ({ id: r.id, nickname: r.nickname, mmr: r.mmr, isMe: false }));
+    const rows = this.#rivals.slice(0, limit).map((r) => ({ id: r.id, nickname: r.nickname, mmr: r.mmr, avatarId: r.avatarId, isMe: false }));
     if (ahead < limit) rows.splice(ahead, 0, mine); // 내 점수가 상위 목록 안이면 그 자리에 끼어든다
     rows.forEach((row, i) => { row.rank = i + 1; });
     const above = ahead > 0 ? this.#rivals[ahead - 1] : null;
@@ -1279,7 +1186,7 @@ function normalizeStandings(raw, me) {
     return { ...e, mmr: toMmr(e.mmr), isMe: isMe || e.isMe === true || (me?.id != null && e.id === me.id), tier: tierOf(e.mmr) };
   };
   const entries = raw.entries.map((e) => row(e));
-  const meRow = row({ id: me?.id ?? 'me', nickname: me?.nickname, mmr: me?.mmr, title: me?.title, ...mine }, true);
+  const meRow = row({ id: me?.id ?? 'me', nickname: me?.nickname, mmr: me?.mmr, avatarId: me?.avatarId, ...mine }, true);
   meRow.percentile = Number.isInteger(mine.percentile) && mine.percentile >= 1 ? mine.percentile : percentileOf(mine.rank, total);
   if (raw.above && (!Number.isFinite(raw.above.gap) || typeof raw.above.nickname !== 'string')) bad('above');
   return {

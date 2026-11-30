@@ -41,7 +41,9 @@
  *   서버가 토큰을 거절하면(AUTH_REQUIRED · 만료 등) 로그아웃하고 로그인 화면을 다시 연다.
  */
 
-import { PlayerProfile, getTitle, MMR as RANKED_MMR } from './storeData.js';
+import { PlayerProfile, MMR as RANKED_MMR, formatWinRate } from './storeData.js';
+import { myLook, rememberLook, LOOK_CHANGED } from './myCard.js';
+import { avatarNode, paintAvatar } from './avatarArt.js';
 import { userSession } from './session.js';
 import { requireLogin } from './accountApi.js';
 import { retryUntil } from './wake.js';
@@ -157,7 +159,16 @@ dialog.innerHTML = `
       <button class="mp-close" type="button" data-act="close" aria-label="닫기">&#10005;</button>
     </header>
     <p class="mp-online" data-ui="online" aria-live="off">접속자 수를 불러오는 중…</p>
-    <p class="mp-me"><span class="mp-tier" data-ui="me-tier">—</span><b data-ui="me-name"></b><button class="mp-edit" type="button" data-act="edit-nick" data-ui="me-btn" aria-label="닉네임 변경">변경</button><small data-ui="me-record"></small></p>
+    <!-- 내 프로필 카드: 아바타 · 닉네임 · 한 줄 소개 · 랭킹 전적 · [프로필 꾸미기] (src/ui/profileEditor.js) -->
+    <section class="mp-me" aria-label="내 프로필">
+      <span class="avatar mp-me-avatar" data-ui="me-avatar" aria-hidden="true"></span>
+      <div class="mp-me-who">
+        <p class="mp-me-line"><span class="mp-tier" data-ui="me-tier">—</span><b data-ui="me-name"></b><button class="mp-edit" type="button" data-act="edit-nick" data-ui="me-btn" aria-label="닉네임 변경">닉네임</button></p>
+        <p class="mp-me-bio" data-ui="me-bio"></p>
+      </div>
+      <small data-ui="me-record"></small>
+      <button class="mp-me-edit" type="button" data-act="edit-profile">프로필 꾸미기</button>
+    </section>
     <p class="mp-wallet"><span>보유 탄피</span><b data-ui="brass">0</b></p>
 
     <div class="mp-view" data-ui="menu">
@@ -302,6 +313,8 @@ const ui = {
   meTier: q('me-tier'),
   meName: q('me-name'),
   meBtn: q('me-btn'),
+  meAvatar: q('me-avatar'),
+  meBio: q('me-bio'),
   meRecord: q('me-record'),
   board: q('board'),
   boardNote: q('board-note'),
@@ -356,20 +369,23 @@ function say(text, tone = 'info') {
 
 const loggedIn = () => userSession.isLoggedIn;
 
-/** 로비 맨 위 내 전적: 티어 · 닉네임 · MMR · 승/패 · 연승 (손님이면 로그인 안내) */
+/** 로비 맨 위 내 프로필 카드: 아바타 · 티어 · 닉네임 · 한 줄 소개 · MMR · 승/패 · 승률 · 연승 (손님이면 로그인 안내) */
 function paintMe() {
   const user = userSession.user;
   const r = user ? serverRecord : null;
   const tier = r ? rankTier(r.mmr) : null;
+  const look = myLook();
+  paintAvatar(ui.meAvatar, look.avatarId);
   ui.meTier.textContent = tier ?? '—';
   ui.meTier.dataset.tier = tier?.toLowerCase() ?? '';
   ui.meName.textContent = user?.nickname ?? '손님';
-  ui.meBtn.textContent = user ? '변경' : '로그인';
+  ui.meBio.textContent = !user ? '' : look.bio ? `“${look.bio}”` : '한 줄 소개를 적어 보세요';
+  ui.meBtn.textContent = user ? '닉네임' : '로그인';
   ui.meBtn.dataset.act = user ? 'edit-nick' : 'login';
   ui.meBtn.setAttribute('aria-label', user ? '닉네임 변경' : '로그인 · 회원가입');
   ui.meRecord.textContent = !user ? '로그인하면 랭킹전 · 공개 방 · 친선 비밀방에 참여할 수 있어요 (AI 딜러 연습은 그대로)'
     : !r ? '대전 서버에 연결되면 랭킹전 전적이 표시돼요'
-      : r.wins + r.losses > 0 ? `랭킹 MMR ${fmt(r.mmr)} · ${fmt(r.wins)}승 ${fmt(r.losses)}패 · ${fmt(r.streak)}연승`
+      : r.wins + r.losses > 0 ? `랭킹 MMR ${fmt(r.mmr)} · ${fmt(r.wins)}승 ${fmt(r.losses)}패 · 승률 ${formatWinRate(r.wins, r.losses)} · ${fmt(r.streak)}연승`
         : `랭킹 MMR ${fmt(r.mmr)} · 아직 랭킹전 기록이 없어요`;
 }
 
@@ -389,7 +405,7 @@ const cell = (tag, cls, text) => {
   return node;
 };
 
-/** TOP 10 리스트 (닉네임은 사용자 입력이라 textContent 로만) */
+/** TOP 10 리스트: 아바타 · 닉네임 (닉네임은 사용자 입력이라 textContent 로만) */
 function paintBoard(top) {
   ui.board.replaceChildren(...top.slice(0, 10).map((r) => {
     const li = document.createElement('li');
@@ -397,7 +413,9 @@ function paintBoard(top) {
     const tier = rankTier(r.mmr);
     const pill = cell('span', 'mp-tier', tier);
     pill.dataset.tier = tier.toLowerCase();
-    li.append(cell('span', 'mp-row-rank', String(r.rank)), pill, cell('span', 'mp-row-name', String(r.nickname ?? '')), cell('span', 'mp-row-mmr', fmt(r.mmr)),
+    const who = cell('span', 'mp-row-who', '');
+    who.append(avatarNode(r.avatarId, 'is-sm'), cell('span', 'mp-row-name', String(r.nickname ?? '')));
+    li.append(cell('span', 'mp-row-rank', String(r.rank)), pill, who, cell('span', 'mp-row-mmr', fmt(r.mmr)),
       cell('span', 'mp-row-wl', `${fmt(r.wins)}승 ${fmt(r.losses)}패 · ${fmt(r.streak ?? 0)}연승`));
     return li;
   }));
@@ -457,6 +475,7 @@ async function refreshLobby() {
     if (mine !== session) return;
     if (!res.ok || !Array.isArray(res.top)) throw new Error(res.error ?? 'BAD_RESPONSE');
     const me = asRecord(res.me);
+    if (loggedIn()) rememberLook(res.me);
     if (me && loggedIn()) takeServerRecord(me);
     paintBoard(res.top);
   } catch (err) {
@@ -604,6 +623,7 @@ function registerPlayer(s) {
         resolve(null);
         return;
       }
+      rememberLook(res.me);
       const record = asRecord(res.me ?? res.user);
       if (record) takeServerRecord(record);
       if (typeof res.hostedRoom === 'string' && s === sock) restoreHostedRoom(res.hostedRoom);
@@ -726,7 +746,6 @@ function buildProfile() {
     nickname: userSession.user?.nickname ?? profile.nickname,
     mmr: profile.mmr,
     tier: profile.tier.id,
-    title: getTitle(profile.equippedTitle)?.name,
     cosmetics: { gun: loadout.gun, table: loadout.table, flame: loadout.flame, taunt: profile.equippedTaunt },
   };
 }
@@ -1206,6 +1225,9 @@ dialog.addEventListener('click', (e) => {
     case 'create': createFriendlyRoom(); break;
     case 'copy': onCopy(); break;
     case 'copy-invite': onCopyInvite(); break;
+    case 'edit-profile': // 손님이면 편집 창이 로그인 화면을 부른다
+      window.dispatchEvent(new CustomEvent('lastchamber:edit-profile'));
+      break;
     case 'open-daily': window.dispatchEvent(new CustomEvent('lastchamber:open-daily')); break; // 출석 팝업 (attendance.js)
     case 'wallet-retry': refreshWallet(); break;
     case 'emergency': onEmergency(); break;
@@ -1271,6 +1293,12 @@ document.addEventListener('click', (e) => {
   }
   openLobby();
 }, true);
+
+// 아바타 · 한 줄 소개를 바꿨다 (profileEditor.js 저장 · 서버가 알려 준 값) → 로비 카드를 다시, 랭킹의 내 아바타도
+document.addEventListener(LOOK_CHANGED, () => {
+  paintMe();
+  if (dialog.open && sock?.connected) request('get_leaderboard').then((res) => { if (res.ok && dialog.open) paintBoard(res.top); });
+});
 
 // 로그인 · 닉네임 변경 · 로그아웃: 로비의 내 이름 · 잠금을 바로 고치고, 연결 중이면 새 토큰으로 다시 확인한다. 로그아웃이면 로비를 닫는다(소켓도 정리)
 userSession.subscribe((user) => {

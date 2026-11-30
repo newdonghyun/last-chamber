@@ -17,10 +17,11 @@
  *   POST /api/nickname { nickname }                     가입 화면의 중복 확인 → { ok, nickname, available }   INVALID_NICKNAME · RATE_LIMITED
  *   POST /api/login  { username, password }             로그인   → 같은 모양   BAD_CREDENTIALS(아이디가 없거나 비밀번호가 틀림) · LOGIN_LOCKED(5번 틀리면 15분)
  *   POST /api/rename { token, nickname }                닉네임 변경 (players 바로 UPDATE) → { ok, nickname, me }   NICKNAME_TAKEN · AUTH_REQUIRED
+ *   POST /api/profile { token, avatarId, bio }          아바타 · 한 줄 소개 저장 → { ok, me }   INVALID_AVATAR · INVALID_BIO(reason) · PROFILE_SETUP_REQUIRED(DB 프로필 컬럼 없음 — server/userStore.js PROFILE_SQL)
  *     token = 로그인 토큰(server/auth.js) — 클라이언트가 localStorage 에 두고 자동 로그인에 쓴다. 비밀번호는 해시로만 저장한다.
  *
  *   POST /api/wallet { token, action, ...args }          서버 지갑 (탄피 · 스킨 · 출석 · 긴급 보급) — 로그인한 계정의 원본은 이 서버다 → { ok, result, wallet, state }
- *     action: get · buy{kind,id} · equip{kind,id} · chest · flame{id} · taunt_buy{id} · taunt_equip{id|null} · title{id} · checkin · emergency · practice{won}
+ *     action: get · buy{kind,id} · equip{kind,id} · chest · flame{id} · taunt_buy{id} · taunt_equip{id|null} · checkin · emergency · practice{won}
  *     result = 그 동작의 결과 (PlayerProfile 메서드와 같은 { ok, reason, short, ... } · 출석 { ok, day, reward } · 긴급 보급 { ok, amount, left } · 연습 보상 { ok, granted, limited })
  *     wallet = 클라이언트가 거울로 받는 지갑 · state = 출석 · 긴급 보급 · 연습 보상의 지금 상태.  오류: AUTH_REQUIRED · RATE_LIMITED · WALLET_SETUP_REQUIRED(DB 지갑 컬럼 없음 — server/userStore.js WALLET_SQL)
  *     시간 규칙은 모두 한국 시간(Asia/Seoul) 날짜 기준 (server/wallet.js).
@@ -34,7 +35,7 @@
  *   ── 클라이언트 → 서버 (마지막 인자로 ack 콜백을 줄 수 있다: { ok: true, ... } | { ok: false, error: 'CODE' }) ──
  *   register_player({ token })                    로비 접속 즉시: 토큰 확인 → { ok, user, me, top }  (me · top = get_leaderboard 와 같다) · 틀린 토큰은 AUTH_REQUIRED
  *                                                 끊긴 채 남아 있는 내 친선 방이 있으면 hostedRoom: 코드 (→ resume_room)
- *   get_leaderboard()                             → { ok, top: [{ rank, nickname, wins, losses, games, streak, maxStreak, mmr, isMe }] (랭킹전 1판 이상 둔 계정만 · mmr 내림차순 10명), me: 내 전적 | null }
+ *   get_leaderboard()                             → { ok, top: [{ rank, nickname, avatarId, bio, wins, losses, games, streak, maxStreak, mmr, isMe }] (랭킹전 1판 이상 둔 계정만 · mmr 내림차순 10명), me: 내 전적 | null }
  *   watch_rooms() / unwatch_rooms()               로비 방 목록 보기 시작 · 그만 → { ok, rooms, online, queued }  (+ 바뀔 때마다 room_list, 주기적으로 lobby_stats)
  *   create_public_room({ profile })               공개 방 (로비 목록에 보임 · 랭킹전) → { ok, code, mode }  (+ room_created { code, mode })   ⟵ 로그인 필요
  *   join_public_room({ code, profile })           목록에서 누른 공개 방에 입장 → 곧바로 판이 시작된다                                    ⟵ 로그인 필요
@@ -57,7 +58,8 @@
  *   ※ room_list 만 로비 채널(watch_rooms 한 소켓)에 보낸다 — 방 목록이지 인게임 이벤트가 아니다.
  *   lobby_stats   { online, queued, rooms }   접속자 수 · 빠른 매칭 대기 인원 · 기다리는 공개 방 수 — 로비를 보는 소켓에게 몇 초마다
  *   room_list     { rooms: [{ code, host, mmr, players, capacity, createdAt }] }   상대를 기다리는 공개 방 (방장 닉네임 · 방장 서버 MMR · 1/2)
- *   match_found   { code, mode: 'public'|'queue'|'private', ranked, tier, fee, prize, feePaid(서버 지갑이 이미 참가비를 받았다 — 클라이언트는 따로 내지 않는다), you: 'P1'|'P2', token, opponent: { id, profile }, turnMs, graceMs, resume }
+ *   match_found   { code, mode: 'public'|'queue'|'private', ranked, tier, fee, prize, feePaid(서버 지갑이 이미 참가비를 받았다 — 클라이언트는 따로 내지 않는다), you: 'P1'|'P2', token, myProfile, opponent: { id, profile }, turnMs, graceMs, resume }
+ *                 profile = { nickname, mmr, tier, cosmetics, avatarId, bio, wins, losses } — 이름 · 아바타 · 소개 · 전적은 서버 계정 값
  *   state_update  { code, reason: 'start'|'shoot'|'item'|'timeout'|'rejoin', by?, auto?, state, logFrom, events, deadline, now, opponentConnected }
  *                 state = getPublicState(내 좌석) · events = getLog(내 좌석, logFrom) (rejoin 은 logFrom 0 부터 전체) · deadline = 이 턴이 자동 격발되는 서버 시각(ms) · now = 서버 현재 시각(시계 보정용)
  *   game_over     { code, mode, ranked, tier, fee, prize, winner, youWon, reason: 'normal'|'forfeit'|'surrender', payout, score: { you, opponent }, players: { P1: { mmr }, P2: { mmr } }, record?, mmrDelta? (랭킹전에서 기록된 내 MMR 변동) }
@@ -101,6 +103,7 @@ import { createMatchmaker, QUEUE_TIERS } from './matchmaker.js';
 import { createUserStore, supabaseOrigin, USER_DEFAULTS } from './userStore.js';
 import { cleanUsername, cleanPassword, issueToken, createLoginLimiter, createWindowLimiter, LOGIN_LIMITS } from './auth.js';
 import { checkNewNickname } from '../src/engine/nicknameRules.js';
+import { checkBio, isAvatarId } from '../src/engine/profileRules.js';
 import { runStoreAction, checkIn, claimEmergency, claimPractice, walletView, walletStatus, grantBrass, spendBrass } from './wallet.js';
 
 // 테스트 · 이후 단계가 server/index.js 하나만 import 해도 되도록 규칙 상수와 프로필 검사기를 그대로 다시 내보낸다
@@ -128,6 +131,7 @@ const SERVER_DEFAULTS = {
   signupPer10Min: 10, // IP 당 가입 시도 (10분)
   signupPerDay: 40, // IP 당 가입 시도 (하루)
   nickChecksPerMinute: 60, // IP 당 닉네임 중복 확인 (1분) — 가입 화면에서 입력을 멈출 때마다 한 번
+  profileEditsPerMinute: 20, // 계정당 아바타 · 한 줄 소개 저장 (1분)
   roomsPerMinute: 12, // 계정당 방 만들기 · 매칭 요청 (1분)
   joinFailsPerMinute: 15, // 계정 · IP 당 '없는 방' 응답 (1분) — 4자리 방 코드 대입 방지
   maxSocketsPerIp: 60, // IP 당 동시 소켓 (봇 도배 방지 · 같은 공유기를 쓰는 사람들은 넉넉히)
@@ -213,8 +217,8 @@ const TOSS_ORIGIN = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.tossmini\.com$/i;
 /** CORS_ORIGIN 값 → Socket.io cors 옵션. '*' = 모든 출처 · 비어 있음 = 앱 + 토스 웹뷰 출처 (같은 출처는 CORS 가 필요 없다) · 그 밖 = 적어 준 출처만 */
 /** 계정 API 오류 코드 → HTTP 상태 */
 export const API_STATUS = Object.freeze({
-  BAD_REQUEST: 400, INVALID_USERNAME: 400, INVALID_PASSWORD: 400, INVALID_NICKNAME: 400,
-  WALLET_SETUP_REQUIRED: 503,
+  BAD_REQUEST: 400, INVALID_USERNAME: 400, INVALID_PASSWORD: 400, INVALID_NICKNAME: 400, INVALID_AVATAR: 400, INVALID_BIO: 400,
+  WALLET_SETUP_REQUIRED: 503, PROFILE_SETUP_REQUIRED: 503,
   BAD_CREDENTIALS: 401, AUTH_REQUIRED: 401, USERNAME_TAKEN: 409, NICKNAME_TAKEN: 409,
   LOGIN_LOCKED: 429, RATE_LIMITED: 429, ACCOUNT_SETUP_REQUIRED: 503, SERVER_BUSY: 503, SERVER_ERROR: 500,
 });
@@ -315,6 +319,7 @@ export function createGameServer(options = {}) {
   const signupBurst = createWindowLimiter({ max: cfg.signupPer10Min, windowMs: 10 * 60_000 });
   const signupDaily = createWindowLimiter({ max: cfg.signupPerDay, windowMs: 24 * 3600_000 });
   const nickChecks = createWindowLimiter({ max: cfg.nickChecksPerMinute, windowMs: 60_000 });
+  const profileEdits = createWindowLimiter({ max: cfg.profileEditsPerMinute, windowMs: 60_000 });
   const roomStarts = createWindowLimiter({ max: cfg.roomsPerMinute, windowMs: 60_000 });
   const joinMisses = createWindowLimiter({ max: cfg.joinFailsPerMinute, windowMs: 60_000 });
   const addressOf = (headers, remote) => clientAddress(headers, remote, cfg);
@@ -384,6 +389,20 @@ export function createGameServer(options = {}) {
     return { ok: true, nickname, me: users.publicView(res.user) };
   }
 
+  /** POST /api/profile { token, avatarId, bio } — 아바타 · 한 줄 소개. 다음 매칭 · 랭킹부터 상대에게 이 모습으로 보인다 */
+  async function apiProfile(req) {
+    if (!limiter.allowIp(ipOfRequest(req))) return fail('RATE_LIMITED');
+    const rec = await users.authenticate(req.body?.token);
+    if (!rec) return fail('AUTH_REQUIRED');
+    const avatarId = req.body?.avatarId;
+    if (!isAvatarId(avatarId)) return fail('INVALID_AVATAR');
+    const checked = checkBio(req.body?.bio);
+    if (!checked.ok) return { ...fail('INVALID_BIO'), reason: checked.reason };
+    if (!profileEdits.hit(rec.id)) return fail('RATE_LIMITED');
+    const res = await users.setProfile(rec.id, { avatarId, bio: checked.bio });
+    return res.ok ? { ok: true, me: users.publicView(res.user) } : fail(res.error);
+  }
+
   /** POST /api/wallet { token, action, ...args } */
   const walletHits = new Map(); // 계정 → { start, n } 10초 창
   async function apiWallet(req) {
@@ -405,7 +424,7 @@ export function createGameServer(options = {}) {
       case 'checkin': result = checkIn(wallet, nowMs()); break;
       case 'emergency': result = claimEmergency(wallet, nowMs(), MIN_ENTRY_FEE); break;
       case 'practice': result = claimPractice(wallet, args.won === true, nowMs()); break;
-      case 'buy': case 'equip': case 'chest': case 'flame': case 'taunt_buy': case 'taunt_equip': case 'title':
+      case 'buy': case 'equip': case 'chest': case 'flame': case 'taunt_buy': case 'taunt_equip':
         result = runStoreAction(wallet, stats, args.action, args, () => randomInt(2 ** 32) / 2 ** 32); // 상자 추첨은 서버 난수
         break;
       default: return fail('BAD_REQUEST');
@@ -482,14 +501,15 @@ export function createGameServer(options = {}) {
   io.engine.on('headers', (headers) => Object.assign(headers, SECURITY_HEADERS)); // Socket.io 의 polling 응답에도
   app.get('/health', (req, res) => res.json({ ok: true, uptime: process.uptime() })); // 클라우드 호스팅(Render · Railway) 헬스체크
   app.get('/healthz', (req, res) => { // 공개 주소다 — 상태만 (DB 주소 · 오류 원문 · 키 종류 · 런타임 버전은 내보내지 않는다: 원인은 서버 로그의 [DB ERROR])
-    const { rooms: roomCount, waiting, playing, queued, storage, dbOk, dbError: lastError, accountReady, walletReady, authSecret: hasSecret } = stats();
-    res.json({ ok: true, rooms: roomCount, waiting, playing, queued, storage, dbOk, dbError: Boolean(lastError), accountReady, walletReady, authSecret: hasSecret, ipSource: addressOf(req.headers, req.socket?.remoteAddress).source });
+    const { rooms: roomCount, waiting, playing, queued, storage, dbOk, dbError: lastError, accountReady, walletReady, profileReady, authSecret: hasSecret } = stats();
+    res.json({ ok: true, rooms: roomCount, waiting, playing, queued, storage, dbOk, dbError: Boolean(lastError), accountReady, walletReady, profileReady, authSecret: hasSecret, ipSource: addressOf(req.headers, req.socket?.remoteAddress).source });
   });
   app.use('/api', apiCors(cfg.corsOrigin), (req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); }, express.json({ limit: '2kb' }));
   app.post('/api/signup', (req, res) => respond(res, apiSignup(req)));
   app.post('/api/nickname', (req, res) => respond(res, apiNickname(req)));
   app.post('/api/login', (req, res) => respond(res, apiLogin(req)));
   app.post('/api/rename', (req, res) => respond(res, apiRename(req)));
+  app.post('/api/profile', (req, res) => respond(res, apiProfile(req)));
   app.post('/api/wallet', (req, res) => respond(res, apiWallet(req)));
   app.use('/api', (err, req, res, next) => { // 깨진 JSON 등
     if (res.headersSent) { next(err); return; }

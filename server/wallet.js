@@ -1,18 +1,18 @@
 /**
  * ODD ROULETTE - 서버 지갑 (탄피 · 스킨 · 출석 · 긴급 보급) — DOM 비의존
  *
- *   로그인한 계정의 탄피(shells) · 해금/장착 스킨 · 화염 · 도발 · 칭호 · 상자 기록 · 출석 · 긴급 보급 횟수는 이 서버가 원본이다.
+ *   로그인한 계정의 탄피(shells) · 해금/장착 스킨 · 화염 · 도발 · 상자 기록 · 출석 · 긴급 보급 횟수는 이 서버가 원본이다.
  *   클라이언트(src/ui/walletClient.js)는 거울일 뿐 — 이 기기에서 값을 고쳐도 다음 동기화 때 서버 값으로 되돌아가고, 서버는 요청마다 다시 검증한다.
  *
  *   지갑(wallet) 한 벌:
  *     { brass, owned: { gun: [...], table: [...] }, equipped: { gun, table },
  *       attendanceDays(이번 7일 사이클에서 마지막으로 받은 날 1~7, 0 = 아직), lastCheckin('YYYY-MM-DD' 한국 시간 | null),
  *       emergency: { date, count },                      // 긴급 보급을 받은 날 · 그날 받은 횟수
- *       extra: { flames, equippedFlame, taunts, equippedTaunt, titles, equippedTitle, chest: { pity, opened }, practice: { date, count } } }
+ *       extra: { flames, equippedFlame, taunts, equippedTaunt, chest: { pity, opened }, practice: { date, count } } }   (예전에 저장된 다른 키는 읽지 않는다)
  *   Supabase players 컬럼: shells · unlocked_skins · equipped_skin · attendance_days · last_checkin_date · emergency_date · emergency_count · wallet_extra
  *   (SQL 은 server/userStore.js 의 WALLET_SQL).
  *
- *   상점 동작(구매 · 장착 · 상자 · 화염 · 도발 · 칭호)은 클라이언트와 같은 PlayerProfile(src/ui/storeData.js)을 메모리 저장소 위에서 서버가 대신 실행한다
+ *   상점 동작(구매 · 장착 · 상자 · 화염 · 도발)은 클라이언트와 같은 PlayerProfile(src/ui/storeData.js)을 메모리 저장소 위에서 서버가 대신 실행한다
  *   → 가격 · 확률 · 천장 규칙이 한 벌이고, 클라이언트가 값을 정하지 못한다 (상자 추첨도 서버 난수).
  *   시간 규칙은 모두 한국 시간(Asia/Seoul, UTC+9) 날짜 기준: 출석 하루 1회 · 긴급 보급 하루 3회 · AI 연습 보상 하루 5판.
  */
@@ -52,7 +52,7 @@ const memoryStorage = (text) => {
   return { getItem: () => value, setItem: (_key, next) => { value = next; } };
 };
 
-/** PlayerProfile 이 읽는 저장 모양으로 (랭킹 전적은 서버 기록 — 칭호 조건에 쓰인다) */
+/** PlayerProfile 이 읽는 저장 모양으로 (랭킹 전적은 서버 기록) */
 const asProfileJson = (w, stats = {}) => ({
   v: 5,
   brass: w.brass,
@@ -62,8 +62,6 @@ const asProfileJson = (w, stats = {}) => ({
   equippedFlame: w.extra?.equippedFlame,
   taunts: w.extra?.taunts,
   equippedTaunt: w.extra?.equippedTaunt,
-  titles: w.extra?.titles,
-  equippedTitle: w.extra?.equippedTitle,
   chest: w.extra?.chest,
   wins: stats.wins ?? 0,
   losses: stats.losses ?? 0,
@@ -92,8 +90,6 @@ function fromSnapshot(snap, prev = {}) {
       equippedFlame: snap.equippedFlame,
       taunts: [...snap.taunts],
       equippedTaunt: snap.equippedTaunt,
-      titles: [...snap.titles],
-      equippedTitle: snap.equippedTitle,
       chest: { pity: snap.chest.pity, opened: snap.chest.opened },
       practice: { date: cleanDate(practice.date), count: int(practice.count, 0, 999) },
     },
@@ -120,8 +116,6 @@ export function walletView(w) {
     equippedFlame: w.extra.equippedFlame,
     taunts: w.extra.taunts,
     equippedTaunt: w.extra.equippedTaunt,
-    titles: w.extra.titles,
-    equippedTitle: w.extra.equippedTitle,
     chest: w.extra.chest,
     hasNoAdsPass: false,
     starterPurchased: false,
@@ -173,7 +167,7 @@ const KINDS = new Set(['gun', 'table']);
 const idOf = (v) => (typeof v === 'string' && v.length <= 40 ? v : null);
 
 /**
- * 구매 · 장착 · 상자 · 화염 · 도발 · 칭호. 결과는 PlayerProfile 메서드의 반환값 그대로 ({ ok, reason, short, brass, ... }) — 지갑(w)은 그 결과대로 바뀐다.
+ * 구매 · 장착 · 상자 · 화염 · 도발. 결과는 PlayerProfile 메서드의 반환값 그대로 ({ ok, reason, short, brass, ... }) — 지갑(w)은 그 결과대로 바뀐다.
  * 알 수 없는 동작 · 모양이 틀린 인자는 { ok: false, reason: 'bad_request' }.
  */
 export function runStoreAction(w, stats, action, args, rng) {
@@ -188,7 +182,6 @@ export function runStoreAction(w, stats, action, args, rng) {
     case 'flame': result = id ? profile.equipFlame(id) : null; break;
     case 'taunt_buy': result = id ? profile.buyTaunt(id) : null; break;
     case 'taunt_equip': result = args?.id === null ? profile.equipTaunt(null) : id ? profile.equipTaunt(id) : null; break;
-    case 'title': result = id ? profile.equipTitle(id) : null; break;
     default: result = null;
   }
   if (!result) return { ok: false, reason: 'bad_request' };

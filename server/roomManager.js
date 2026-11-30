@@ -28,7 +28,8 @@
 
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { GameEngine } from '../src/engine/gameEngine.js';
-import { rewardFor, getTitle, TITLES } from '../src/ui/storeData.js';
+import { rewardFor } from '../src/ui/storeData.js';
+import { cleanAvatarId, cleanBio, DEFAULT_AVATAR_ID } from '../src/engine/profileRules.js';
 import { kstDate } from './wallet.js';
 
 // ───────── 규칙 · 설정 ─────────
@@ -78,7 +79,6 @@ export const fail = (error) => ({ ok: false, error });
 
 const isRecord = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const NICK_PATTERN = /^[\p{L}\p{N}_.\-·]+(?: [\p{L}\p{N}_.\-·]+)*$/u; // 클라이언트의 닉네임 규칙(storeData.js)과 같다
-const TITLE_PATTERN = /^[\p{L}\p{N}_.\-·'!?]+(?: [\p{L}\p{N}_.\-·'!?]+)*$/u;
 const ID_PATTERN = /^[A-Za-z0-9_]{1,24}$/;
 const DEFAULT_NICKNAME = '방랑자';
 
@@ -92,7 +92,8 @@ const clampInt = (raw, min, max, fallback) => (Number.isFinite(raw) ? Math.min(m
 
 /**
  * 상대 화면에 그려질 프로필: 알려진 필드만, 모양이 맞는 것만 통과 (나머지는 기본값/null).
- * { nickname, mmr, tier, title, cosmetics: { gun, table, flame, taunt } } — cosmetics 는 loadout 이라는 이름으로 보내도 받는다.
+ * { nickname, mmr, tier, cosmetics: { gun, table, flame, taunt }, avatarId, bio, wins, losses } — cosmetics 는 loadout 이라는 이름으로 보내도 받는다.
+ * 아바타 · 한 줄 소개 · 전적은 클라이언트가 보낸 값을 받지 않는다 (기본값) — 로그인한 계정의 서버 기록으로만 채운다 (identityOf).
  */
 export function cleanProfile(raw) {
   const p = isRecord(raw) ? raw : {};
@@ -101,10 +102,18 @@ export function cleanProfile(raw) {
     nickname: cleanLabel(p.nickname, NICK_PATTERN, 12) ?? DEFAULT_NICKNAME,
     mmr: clampInt(p.mmr, 0, 99_999, 1000),
     tier: cleanId(isRecord(p.tier) ? p.tier.id : p.tier),
-    title: cleanLabel(p.title, TITLE_PATTERN, 20),
     cosmetics: { gun: cleanId(c.gun), table: cleanId(c.table), flame: cleanId(c.flame), taunt: cleanId(c.taunt) },
+    avatarId: DEFAULT_AVATAR_ID,
+    bio: '',
+    wins: 0,
+    losses: 0,
   };
 }
+
+/** 계정의 지금 모습: 아바타 · 한 줄 소개 · 랭킹 전적 (서버 기록이 원본) */
+export const identityOf = (rec) => (rec
+  ? { avatarId: cleanAvatarId(rec.avatarId), bio: cleanBio(rec.bio), wins: rec.wins ?? 0, losses: rec.losses ?? 0 }
+  : {});
 
 /**
  * 좌석에 앉힐 프로필: cleanProfile 로 거른 뒤, 로그인한 소켓(socket.data.user)이면 서버가 확인한 닉네임으로 덮어쓴다
@@ -115,12 +124,9 @@ export function profileOf(socket, raw) {
   const user = socket?.data?.user;
   if (!user) return profile;
   const rec = user.rec; // 로그인한 계정의 서버 기록 (닉네임 변경 · 판 결과가 바로 반영된 같은 객체)
-  const w = rec?.wallet; // 서버 지갑이 있으면 상대에게 보이는 스킨 · 화염 · 도발 · 칭호도 클라이언트가 보낸 값이 아니라 서버가 아는 장착값
-  const owned = w ? {
-    title: TITLES.find((t) => t.name === profile.title)?.name ?? getTitle(w.extra.equippedTitle)?.name, // 칭호는 꾸밈 — 카탈로그에 있는 이름만 인정 (없으면 서버가 아는 장착 칭호)
-    cosmetics: { gun: w.equipped.gun, table: w.equipped.table, flame: w.extra.equippedFlame, taunt: w.extra.equippedTaunt },
-  } : {};
-  return { ...profile, ...owned, nickname: rec?.nickname ?? user.nickname, ...(Number.isFinite(rec?.mmr) ? { mmr: rec.mmr } : {}) }; // 이름 · MMR 은 서버 값
+  const w = rec?.wallet; // 서버 지갑이 있으면 상대에게 보이는 스킨 · 화염 · 도발도 클라이언트가 보낸 값이 아니라 서버가 아는 장착값
+  const owned = w ? { cosmetics: { gun: w.equipped.gun, table: w.equipped.table, flame: w.extra.equippedFlame, taunt: w.extra.equippedTaunt } } : {};
+  return { ...profile, ...owned, ...identityOf(rec), nickname: rec?.nickname ?? user.nickname, ...(Number.isFinite(rec?.mmr) ? { mmr: rec.mmr } : {}) }; // 이름 · MMR · 프로필 · 전적은 서버 값
 }
 
 const EMOTE_KEY = /^[A-Za-z][A-Za-z0-9_]{0,15}$/;
@@ -212,7 +218,7 @@ export function createRoomManager({ io, cfg, log, guard, tiers, users = null, wa
   const matchPayload = (room, seat, resume) => {
     const opp = otherSeat(room, seat);
     const { fee, prize } = tiers[room.tier];
-    return { code: room.code, mode: room.mode, ranked: isRanked(room), tier: room.tier, fee, prize, feePaid: Boolean(wallets?.managed(seat.userId)), you: seat.id, token: seat.token, opponent: { id: opp.id, profile: opp.profile }, turnMs: cfg.turnMs, graceMs: cfg.graceMs, resume };
+    return { code: room.code, mode: room.mode, ranked: isRanked(room), tier: room.tier, fee, prize, feePaid: Boolean(wallets?.managed(seat.userId)), you: seat.id, token: seat.token, myProfile: seat.profile, opponent: { id: opp.id, profile: opp.profile }, turnMs: cfg.turnMs, graceMs: cfg.graceMs, resume };
   };
 
   const snapshot = (room, seat, reason, since, events, extra = {}) => ({
@@ -387,6 +393,10 @@ export function createRoomManager({ io, cfg, log, guard, tiers, users = null, wa
     room.engine = new GameEngine({ players: [first.id, second.id], rng: rand });
     room.status = 'playing';
     clearTimeout(room.ttlTimer);
+    for (const seat of room.seats) { // 방을 만들고 기다리는 사이 바꾼 이름 · 아바타 · 소개 · 전적까지 지금 값으로
+      const rec = seat.userId ? users?.get(seat.userId) : null;
+      if (rec) seat.profile = { ...seat.profile, nickname: rec.nickname, ...identityOf(rec) };
+    }
     for (const seat of room.seats) emitTo(room, seat, 'match_found', matchPayload(room, seat, false));
     armTurn(room);
     broadcast(room, 'start');

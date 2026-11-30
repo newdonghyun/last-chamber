@@ -19,6 +19,12 @@ import { UserSession, validateNickname, validateUsername, validatePassword, isUs
 import { signUp, logIn, changeNickname, checkNickname, serverBase } from '../src/ui/accountApi.js';
 import { cleanUsername as serverUsername, cleanPassword as serverPassword } from '../server/auth.js';
 import { checkNewNickname, nicknameKey } from '../src/engine/nicknameRules.js';
+import { AVATARS, AVATAR_IDS, DEFAULT_AVATAR_ID, BIO_MAX, checkBio, cleanBio, cleanAvatarId } from '../src/engine/profileRules.js';
+import { AVATAR_DEFS, avatarMarkup } from '../src/ui/avatarArt.js';
+import { myLook, rememberLook } from '../src/ui/myCard.js';
+import { updateProfile } from '../src/ui/accountApi.js';
+import { VERSUS_MS, versusRecord } from '../src/ui/versus.js';
+import { CHEST_ITEMS, chestOdds, buildVirtualLadder } from '../src/ui/storeData.js';
 import { PlayerProfile, STORAGE_KEY, MMR as CLIENT_MMR, REWARD } from '../src/ui/storeData.js';
 import { parseInviteCode, buildInviteLink, rememberInvite, peekInvite, clearInvite, cleanInviteUrl, captureInvite, INVITE_KEY } from '../src/ui/invite.js';
 import { retryUntil } from '../src/ui/wake.js';
@@ -217,11 +223,11 @@ function memoryStorage(initial = {}) {
   const ranked = (p) => [p.wins, p.losses, p.streak, p.maxStreak, p.mmr];
   eq([CLIENT_MMR.start, CLIENT_MMR.win, CLIENT_MMR.loss], [SERVER_MMR.start, SERVER_MMR.win, SERVER_MMR.loss], '5 랭킹 MMR 규칙(+25 / −20 · 시작 1000)이 서버와 같다');
 
-  // 예전(v4) 저장값: AI 대전과 섞여 쌓인 전적 · MMR → 연습 기록으로, 랭킹 기록은 처음부터 · 얻은 칭호는 유지
+  // 예전(v4) 저장값: AI 대전과 섞여 쌓인 전적 · MMR → 연습 기록으로, 랭킹 기록은 처음부터
   const old = new PlayerProfile({ storage: store({ v: 4, brass: 500, wins: 12, losses: 5, streak: 3, maxStreak: 4, mmr: 1240, titles: ['newcomer', 'silver_gun'] }) });
   eq(ranked(old), [0, 0, 0, 0, 1000], '5 예전 저장값 → 랭킹 기록은 0승 0패 · MMR 1000 (서버 값으로 다시 맞춘다)');
   eq([old.practice.wins, old.practice.losses, old.practice.streak, old.practice.maxStreak], [12, 5, 3, 4], '5 예전 전적 · 연승은 AI 연습 기록으로 옮긴다');
-  ok(old.hasTitle('silver_gun') && old.hasTitle('first_blood'), '5 얻어 둔 칭호는 유지 · 연습 승리로도 전적 칭호를 얻는다');
+  eq(['titles' in old.snapshot(), 'equippedTitle' in old.snapshot()], [false, false], '5 예전 저장값의 칭호 항목은 버린다 (오류 없이)');
 
   // AI 딜러 대전 = 연습: 랭킹 MMR · 전적 · 연승은 그대로
   const p = new PlayerProfile({ storage: store() });
@@ -517,7 +523,7 @@ function memoryStorage(initial = {}) {
   const newProfile = (data) => { const st = mem(); if (data) st.setItem(STORAGE_KEY, JSON.stringify(data)); return { st, p: new PlayerProfile({ storage: st }) }; };
   const walletOf = (over = {}) => ({
     brass: 1234, owned: { gun: ['steel', 'gold', 'blood_gold'], table: ['obsidian', 'silver_roulette'] }, equipped: { gun: 'blood_gold', table: 'silver_roulette' },
-    flames: ['blue_flame'], equippedFlame: 'blue_flame', taunts: ['knock'], equippedTaunt: 'knock', titles: ['newcomer', 'brave_heart'], equippedTitle: 'newcomer', chest: { pity: 2, opened: 4 },
+    flames: ['blue_flame'], equippedFlame: 'blue_flame', taunts: ['knock'], equippedTaunt: 'knock', chest: { pity: 2, opened: 4 },
     hasNoAdsPass: false, starterPurchased: false, streakShields: 0, ...over,
   });
 
@@ -534,10 +540,6 @@ function memoryStorage(initial = {}) {
     eq(p.adoptWallet(null), false, '10 잘못된 값은 무시');
     p.adoptWallet(walletOf({ owned: { gun: ['steel', 'nope_skin'], table: ['obsidian'] }, equipped: { gun: 'nope_skin', table: 'obsidian' }, brass: -50 }));
     eq([p.owns('gun', 'nope_skin'), p.equippedId('gun'), p.brass >= 0], [false, 'steel', true], '10 카탈로그에 없는 스킨 · 음수 탄피는 걸러진다');
-    const { p: q } = newProfile(null);
-    q.equipTitle('newcomer');
-    q.adoptWallet(walletOf());
-    eq([q.titles.includes('brave_heart'), q.equippedTitle], [true, 'newcomer'], '10 칭호는 꾸밈 — 서버가 아는 칭호를 더하고 장착은 이 기기 값');
   }
 
   // 무효 판 · 서버가 정한 보상
@@ -561,7 +563,7 @@ function memoryStorage(initial = {}) {
     const fakeCall = async (action, args) => {
       calls.push([action, args]);
       if (action === 'buy') return { ok: true, result: { ok: true, brass: 1000 }, wallet: walletOf({ brass: 1000 }), state: { today: '2026-11-10', attendance: { days: 0, claimedToday: false, todayDay: 1, rewards: [] }, emergency: { eligible: false }, practice: { left: 5 } } };
-      if (action === 'chest') return { ok: true, result: { ok: true, item: { id: 'brave_heart' }, duplicate: false, payback: 0, pity: 1, brass: 700, opened: 1 }, wallet: walletOf({ brass: 700 }) };
+      if (action === 'chest') return { ok: true, result: { ok: true, item: { id: 'plasma' }, duplicate: false, payback: 0, pity: 1, brass: 700, opened: 1 }, wallet: walletOf({ brass: 700 }) };
       if (action === 'checkin') return { ok: true, result: { ok: true, day: 1, reward: { brass: 100, item: null, duplicate: false } }, wallet: walletOf({ brass: 1334 }) };
       if (action === 'practice') return { ok: true, result: { ok: true, granted: 150, limited: false, left: 4 }, wallet: walletOf({ brass: 1384 }) };
       if (action === 'get') return { ok: true, result: { ok: true }, wallet: walletOf(), state: { today: '2026-11-10', attendance: { days: 3, claimedToday: true, todayDay: 3, rewards: [] }, emergency: { eligible: false }, practice: { left: 5 } } };
@@ -580,7 +582,7 @@ function memoryStorage(initial = {}) {
     const bought = await w.buyWithBrass('gun', 'gold');
     eq([bought, calls.at(-1), p.brass], [{ ok: true, brass: 1000 }, ['buy', { kind: 'gun', id: 'gold' }], 1000], '10 구매는 서버에 요청 — 결과는 PlayerProfile 과 같은 모양, 거울은 서버 값');
     const chest = await w.openChest();
-    eq([chest.ok, chest.item.id, chest.item.name, chest.item.type, p.brass], [true, 'brave_heart', '강심장', 'title', 700], '10 상자: 서버가 id 만 보내면 이 기기의 카탈로그 항목으로 복원');
+    eq([chest.ok, chest.item.id, chest.item.name, chest.item.type, p.brass], [true, 'plasma', '고압 플라즈마', 'flame', 700], '10 상자: 서버가 id 만 보내면 이 기기의 카탈로그 항목으로 복원');
     eq((await w.checkIn()).day, 1, '10 출석 체크는 서버 호출');
     eq(await w.practice(true), { ok: true, granted: 150, limited: false, left: 4 }, '10 AI 연습 보상은 서버가 정한 값');
     eq(events.includes('lastchamber:wallet-changed'), true, '10 지갑이 바뀌면 wallet-changed 를 낸다 (화면이 다시 그려진다)');
@@ -705,6 +707,53 @@ function memoryStorage(initial = {}) {
   ok(read('../src/ui/app.js').includes("setHtml(el.titleHeading, '오드 룰렛<span lang=\"en\">ODD ROULETTE</span>');"), '13 결과 화면에서 돌아와도 같은 로고');
   const shown = ['../index.html', '../manifest.webmanifest', '../capacitor.config.json', '../android/app/src/main/res/values/strings.xml', '../style.css', '../src/ui/app.js', '../src/ui/multiplayer.js', '../src/ui/loginGate.js', '../src/ui/guide.js', '../src/ui/monetization.js', '../src/ui/attendance.js'];
   eq(shown.filter((p) => /last chamber|LAST<|CHAMBER</i.test(read(p))), [], '13 옛 이름이 남은 파일 없음');
+}
+
+// ───────── 14. 커스텀 프로필: 아바타 · 한 줄 소개 · VS 연출 (칭호는 없앴다) ─────────
+{
+  eq([AVATARS.length, new Set(AVATAR_IDS).size, DEFAULT_AVATAR_ID, AVATAR_IDS.includes(DEFAULT_AVATAR_ID)], [10, 10, 'revolver', true], '14 아바타 10종 · 기본은 리볼버');
+  eq([cleanAvatarId(null), cleanAvatarId('dragon'), cleanAvatarId('cat'), cleanAvatarId(undefined)], ['revolver', 'revolver', 'cat', 'revolver'], '14 null · 모르는 값은 기본 아바타');
+  const drawings = AVATAR_IDS.map(avatarMarkup);
+  eq([new Set(drawings).size, drawings.every((s) => s.startsWith('<svg viewBox="0 0 64 64"'))], [10, true], '14 아바타마다 다른 SVG 그림');
+  const used = [...new Set(drawings.join('').match(/url\(#av-[a-z-]+\)/g))].map((u) => u.slice(5, -1));
+  eq(used.filter((id) => !AVATAR_DEFS.includes(`id="${id}"`)), [], '14 그림이 쓰는 그라데이션이 모두 정의돼 있다');
+
+  eq([BIO_MAX, checkBio('  마지막  한 발\n은 내 것 ').bio, checkBio('가'.repeat(24)).ok, checkBio('가'.repeat(25)).reason, checkBio('').ok, checkBio(null).reason], [24, '마지막 한 발 은 내 것', true, 'too_long', true, 'invalid'], '14 한 줄 소개: 24자 · 줄바꿈 정리 · 빈 소개 허용');
+  eq(['시발', '시 발', 'you shit', '보지'].map((s) => checkBio(s).reason), ['banned', 'banned', 'banned', 'banned'], '14 욕설 · 비속어는 거절');
+  eq(['날 보지 마', '아직 자지 마', '운이 좋은 grape', '시작합시다'].map((s) => checkBio(s).ok), [true, true, true, true], '14 평범한 문장은 통과');
+  eq([cleanBio(null), cleanBio('시발'), cleanBio('a\u202Eb')], ['', '', 'ab'], '14 받은 값: null · 규칙 위반은 빈 소개 · 방향 제어 문자 제거');
+
+  const mem = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)) }; };
+  const storage = mem();
+  const alice = { userId: 'a', isLoggedIn: true };
+  eq(myLook({ session: alice, storage }), { avatarId: 'revolver', bio: '' }, '14 아직 모르면 기본 모습');
+  eq([rememberLook({ avatarId: 'skull', bio: '안녕' }, { session: alice, storage }), rememberLook({ avatarId: 'skull', bio: '안녕' }, { session: alice, storage }), rememberLook({ nickname: 'x' }, { session: alice, storage })], [true, false, false], '14 서버 값이 바뀔 때만 · 프로필 없는 응답은 무시');
+  eq([myLook({ session: alice, storage }), myLook({ session: { userId: 'b' }, storage }), myLook({ session: { userId: null }, storage })], [{ avatarId: 'skull', bio: '안녕' }, { avatarId: 'revolver', bio: '' }, { avatarId: 'revolver', bio: '' }], '14 다른 계정 · 손님에게는 보이지 않는다');
+
+  const calls = [];
+  const fetchOk = async (url, init) => { calls.push([url, JSON.parse(init.body)]); return { status: 200, json: async () => ({ ok: true, me: { avatarId: 'ace', bio: '승부' } }) }; };
+  const session = { userId: 'c', isLoggedIn: true, token: 't1.x' };
+  const sent = await updateProfile({ avatarId: 'ace', bio: ' 승부 ' }, { session, base: 'http://srv', fetchImpl: fetchOk });
+  eq([sent.ok, calls[0]], [true, ['http://srv/api/profile', { token: 't1.x', avatarId: 'ace', bio: '승부' }]], '14 저장: POST /api/profile');
+  eq([(await updateProfile({ avatarId: 'x', bio: '' }, { session, fetchImpl: fetchOk })).error, (await updateProfile({ avatarId: 'ace', bio: '가'.repeat(30) }, { session, fetchImpl: fetchOk })).error, calls.length], ['INVALID_AVATAR', 'INVALID_BIO', 1], '14 규칙에 어긋나면 보내지 않는다');
+
+  eq([VERSUS_MS, versusRecord(0, 0), versusRecord(3, 1)], [1500, '랭킹전 기록 없음', '3승 1패 · 승률 75.0%'], '14 VS 연출 1.5초 · 전적 문구');
+  eq([CHEST_ITEMS.length, CHEST_ITEMS.every((it) => it.type === 'flame'), CHEST_ITEMS.reduce((n, it) => n + it.weight, 0), chestOdds().map((o) => o.percent)], [3, true, 100, [79, 21]], '14 상자는 총구 화염 3종 (확률 합 100)');
+  ok(buildVirtualLadder().every((r) => AVATAR_IDS.includes(r.avatarId)), '14 순위표의 라이벌도 아바타를 가진다');
+
+  const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
+  const files = ['../index.html', '../style.css', '../src/ui/app.js', '../src/ui/multiplayer.js', '../src/ui/multiplayer.css', '../src/ui/pvpSession.js', '../src/ui/storeData.js', '../src/ui/walletClient.js', '../server/wallet.js', '../server/roomManager.js', '../server/index.js', '../server/userStore.js'];
+  eq(files.filter((f) => /칭호|equippedTitle|equipTitle|getTitle|newTitles|titlesUnlockedBy|title-chip|pf-title/.test(read(f))), [], '14 칭호 시스템의 흔적이 남아 있지 않다');
+  const html = read('../index.html');
+  const app = read('../src/ui/app.js');
+  const lobby = read('../src/ui/multiplayer.js');
+  ok(/class="mp-me"[\s\S]*?data-ui="me-avatar"[\s\S]*?data-ui="me-bio"[\s\S]*?data-act="edit-profile">프로필 꾸미기/.test(lobby) && /승률 \$\{formatWinRate\(r\.wins, r\.losses\)\}/.test(lobby), '14 로비: 내 프로필 카드(아바타 · 닉네임 · 소개 · 전적 · 승률) + [프로필 꾸미기]');
+  ok(/avatarNode\(r\.avatarId, 'is-sm'\)/.test(lobby) && /avatarNode\(entry\.avatarId, 'is-sm'\)/.test(app), '14 랭킹 · 순위표 닉네임 옆에 아바타');
+  ok(['foe-avatar', 'foe-record', 'me-avatar', 'me-record', 'pc-avatar', 'pf-profile'].every((id) => html.includes(`id="${id}"`)) && html.includes('src="./src/ui/profileEditor.js"') && html.includes('href="./src/ui/profile.css"'), '14 인게임 양쪽 아바타 · 전적 자리 · 편집 창 · 스타일 연결');
+  ok(/showVersus\([\s\S]{0,200}?\.then\(\(\) => \{ if \(pvpOpponent\(\) === foe\) startGame\(true\); \}\)/.test(app) && /pvpResumed\(\) \|\| !me \|\| !foe/.test(app), '14 매칭이 성사되면 VS 연출 뒤에 판 (다시 들어온 판은 바로)');
+  ok(/setText\(el\.foeRecord, 'AI 연습 상대'\)/.test(app), '14 AI 연습전에도 딜러 프로필');
+  const style = read('../style.css').replace(/\r\n/g, '\n');
+  eq(['.nick-form {\n  display: grid;', '.pf-heading', '.nick-form label', '.nick-row {', '.nick-msg {', '.pf-stats {', '.pf-stat dd', '.lb-summary {'].filter((rule) => !style.includes(rule)), [], '14 프로필 창의 닉네임 칸 · 전적표 모양은 그대로');
 }
 
 const ms = Math.round(performance.now() - T0);

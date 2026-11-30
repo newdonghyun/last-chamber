@@ -11,7 +11,7 @@
  *
  * 모드별 정산: AI 딜러 대전 = 연습(연습 전적 · 탄피만, 랭킹 MMR 미반영) · 온라인 랭킹전(무작위 매칭) = 서버 랭킹 기록(MMR +25 / −20 · 전적 · 연승) · 친선 방 코드 = 탄피만.
  * 프로필·티어: 랭킹전이 끝나면 랭킹 전적(승·패·최대 연승)과 MMR 이 서버 기록으로 갱신되고, 티어(브론즈 칩 ~ 마피아)는 MMR에서 바로 계산된다.
- *   타이틀 좌상단 미니 카드(티어 · 닉네임 · 승률)를 누르면 프로필 & 랭킹 모달: [내 기록] 닉네임 · 전적 · 칭호 / [순위표] 가상 라이벌 15명 + 내 실시간 순위.
+ *   타이틀 좌상단 미니 카드(티어 · 닉네임 · 승률)를 누르면 프로필 & 랭킹 모달: [내 기록] 프로필(아바타 · 한 줄 소개) · 닉네임 · 전적 / [순위표] 가상 라이벌 15명 + 내 실시간 순위.
  *   순위 데이터는 storeData.js 의 leaderboard 소스가 준다 (Step B 서버 연동 시 leaderboard.useSource() 로 교체).
  *
  * 수익화·커스터마이징: 경기가 끝나면 탄피(BRASS)를 지급하고(승리 150 + 연승×30 · 패배 40), 결과 화면에서 보상형 광고로
@@ -26,7 +26,7 @@
  * 렌더링(모바일 WebView 깜빡임 방지): 같은 값이면 DOM 을 쓰지 않고(setText · setAttr · setHidden), 아이템 줄은 아이템이 바뀔 때만 새로 만든다
  *   (사용 가능 여부 · 설명은 버튼을 그대로 두고 속성만 고친다). 애니메이션 재시작은 강제 리플로우를 한 번으로 묶는다(restartClasses).
  *
- * 암시장(상점 탭 3 · 4): [낡은 탄약 상자] 300 탄피 → 실린더가 돈 뒤 한정 총구 화염 3종 · 칭호 4종 중 하나. 이미 가진 것이면 120 탄피 환급 + 천장 게이지 +1, 5가 되면 다음 상자는
+ * 암시장(상점 탭 3 · 4): [낡은 탄약 상자] 300 탄피 → 실린더가 돈 뒤 한정 총구 화염 3종 중 하나. 이미 가진 것이면 120 탄피 환급 + 천장 게이지 +1, 5가 되면 다음 상자는
  *   미보유 희귀 확정 (규칙·확률표는 storeData.js CHEST / chestOdds · 화면에도 그대로 공개). 장착한 화염은 인게임 총구 화염의 CSS 변수(--muzzle-*)를 바꾼다.
  *   [도발 액션] 450 탄피씩 → 장착하면 테이블 우상단에 작은 도발 버튼이 생기고, 누르면 테이블 중앙에 네온 글자 + 이펙트 + 효과음, 딜러가 한마디 받아친다.
  *   온라인 대전(Step B) 연결 지점: 도발을 쓰면 document 에 CustomEvent('lastchamber:taunt-out', { detail: { type: 'TAUNT', id } }) 를 내보내고,
@@ -39,12 +39,15 @@ import { watchLifecycle } from './lifecycle.js';
 import { GuideState, RULE_LINES, COACH_STEPS, GUIDED_TURN_MS } from './guide.js'; // 처음 하는 사람의 룰 팝업 · 4단계 코치마크 · 넉넉한 턴 제한
 import { platformBridge as platform } from '../platform/platformBridge.js';
 import {
-  KIND, CATALOG, SKIN_VAR_KEYS, REWARD, MMR, LEADERBOARD, TITLES, PlayerProfile, getItem, getTitle, loadoutVars, adGoalOf, leaderboard,
+  KIND, CATALOG, SKIN_VAR_KEYS, REWARD, MMR, LEADERBOARD, PlayerProfile, getItem, loadoutVars, adGoalOf, leaderboard, formatWinRate,
   CHEST, CHEST_ITEMS, LIMITED_FLAMES, RARITY, DEFAULT_FLAME_ID, TAUNTS, chestOdds, getFlame, getTaunt, makeTauntEvent, validateTauntEvent,
 } from './storeData.js';
-import { initPvp, pvpEngine, pvpOpponent, pvpLoadoutFor, pvpRemainingMs, pvpSettle, pvpEnd, pvpSurrender, pvpMode, pvpOver } from './pvpSession.js'; // 실시간 PvP: 소켓 · 상태 동기화는 전부 여기 (4-3단계)
+import { initPvp, pvpEngine, pvpOpponent, pvpLoadoutFor, pvpRemainingMs, pvpSettle, pvpEnd, pvpSurrender, pvpMode, pvpOver, pvpSelf, pvpResumed } from './pvpSession.js'; // 실시간 PvP: 소켓 · 상태 동기화는 전부 여기 (4-3단계)
 import { userSession, attachNicknameFilter, NICK_HINT } from './session.js';
 import { sharedWallet, WALLET_CHANGED } from './walletClient.js'; // 탄피 · 스킨 · 출석 · 긴급 보급의 원본은 서버 지갑 (이 기기는 거울)
+import { avatarNode, paintAvatar } from './avatarArt.js'; // 프로필 아바타
+import { myLook, LOOK_CHANGED } from './myCard.js'; // 내 아바타 · 한 줄 소개
+import { showVersus } from './versus.js'; // 매칭 성사(VS) 연출
 import { changeNickname } from './accountApi.js'; // 닉네임 변경은 서버가 players 를 바로 UPDATE (다른 계정이 쓰는 닉네임이면 거절)
 
 const PLAYER = 'player';
@@ -232,7 +235,7 @@ const el = {
   tauntFx: $('taunt-fx'),
   tauntText: $('taunt-text'),
   playerCard: $('player-card'),
-  pcBadge: $('pc-badge'),
+  pcAvatar: $('pc-avatar'),
   pcTier: $('pc-tier'),
   pcName: $('pc-name'),
   pcRate: $('pc-rate'),
@@ -245,14 +248,17 @@ const el = {
   nickInput: $('nick-input'),
   nickMsg: $('nick-msg'),
   pfStats: $('pf-stats'),
-  pfTitleNow: $('pf-title-now'),
-  pfTitleList: $('pf-title-list'),
+  pfProfile: $('pf-profile'),
   boardSummary: $('board-summary'),
   boardList: $('board-list'),
   boardNote: $('board-note'),
   login: $('login-modal'),
   account: $('account-modal'),
   myName: document.querySelector('#zone-player .nameplate-name'),
+  myAvatar: $('me-avatar'),
+  myRecord: $('me-record'),
+  foeAvatar: $('foe-avatar'),
+  foeRecord: $('foe-record'),
 };
 
 // ── 같은 값이면 DOM 을 건드리지 않는 쓰기 ──
@@ -585,11 +591,9 @@ function showReward(outcome) {
   el.rewardStreak.textContent = streakText(outcome);
   el.rewardMode.dataset.mode = outcome.mode;
   el.rewardMode.textContent = modeText(outcome); // 랭킹전: MMR 증감 / 연습 · 친선전: 'MMR 미반영' 배지
-  // 티어가 바뀌었거나(랭킹전만) 새 칭호를 얻었을 때 · 모드별 기록 한 줄
+  // 티어가 바뀌었을 때(랭킹전만) · 모드별 기록 한 줄
   const notes = [];
   if (outcome.tierChange) notes.push(h('p', outcome.tierChange === 'up' ? 'is-up' : 'is-down', `${outcome.tierChange === 'up' ? '▲ 승급' : '▼ 강등'} — ${outcome.tier.label}`));
-  const gained = outcome.newTitles.map((id) => getTitle(id)?.name).filter(Boolean);
-  if (gained.length) notes.push(h('p', 'is-title', `새 칭호 — ${gained.join(', ')}`));
   if (outcome.mode === 'ranked') notes.push(h('p', '', `랭킹전 전적 ${fmt(outcome.wins)}승 ${fmt(outcome.losses)}패`));
   else if (outcome.mode === 'practice') notes.push(h('p', '', `AI 연습 전적 ${fmt(outcome.practice.wins)}승 ${fmt(outcome.practice.losses)}패`));
   if (outcome.limited) notes.push(h('p', '', '오늘 AI 연습 보상 한도(5판)를 채웠어요 — 내일 다시 받을 수 있어요'));
@@ -606,7 +610,7 @@ function showReward(outcome) {
   el.reward.hidden = false;
   el.rewardActions.hidden = false;
   tweenNumber(el.rewardTotal, 0, outcome.total, { prefix: '+', ms: 750 });
-  el.srLog.textContent = `탄피 ${outcome.total}개를 얻었다. ${modeText(outcome)}.${outcome.tierChange ? ` ${outcome.tierChange === 'up' ? '승급' : '강등'}: ${outcome.tier.label}.` : ''} ${gained.length ? `새 칭호: ${gained.join(', ')}.` : ''} ${outcome.won ? `${outcome.streak}연승 중.` : outcome.canProtect ? '광고를 보면 연승 기록을 지킬 수 있다.' : ''}`.replace(/\s+/g, ' ').trim();
+  el.srLog.textContent = `탄피 ${outcome.total}개를 얻었다. ${modeText(outcome)}.${outcome.tierChange ? ` ${outcome.tierChange === 'up' ? '승급' : '강등'}: ${outcome.tier.label}.` : ''} ${outcome.won ? `${outcome.streak}연승 중.` : outcome.canProtect ? '광고를 보면 연승 기록을 지킬 수 있다.' : ''}`.replace(/\s+/g, ' ').trim();
 }
 
 function comingSoon(btn, sub, on) { // 결과 화면 광고 버튼을 '준비 중'으로 잠근다 (resetRewardUi 가 판마다 되돌린다)
@@ -721,23 +725,30 @@ function tierBadge(tier, size = '') {
   return badge;
 }
 
-// 타이틀 좌상단 미니 카드: 티어 뱃지 + 티어 이름 + `닉네임 · 승률` (누르면 프로필 & 랭킹)
+// 타이틀 좌상단 미니 카드: 내 아바타 + 티어 이름 + `닉네임 · 승률` (누르면 프로필 & 랭킹)
 function syncPlayerCard() {
   const tier = profile.tier;
   paintTier(el.playerCard, tier);
   setAttr(el.playerCard, 'data-tier', tier.id);
-  setText(el.pcBadge.firstElementChild, tier.roman);
+  paintAvatar(el.pcAvatar, myLook().avatarId);
   setText(el.pcTier, tier.ko);
   setText(el.pcName, profile.nickname);
   setText(el.pcRate, profile.games ? `랭킹 ${profile.winRateText}` : '랭킹전 기록 없음'); // 짧게 — 닉네임이 말줄임되지 않게 (전체 뜻은 aria-label)
   setAttr(el.playerCard, 'aria-label', `프로필 & 랭킹 열기 — ${profile.nickname}, ${tier.label}, 랭킹 MMR ${fmt(profile.mmr)}, 랭킹 승률 ${profile.winRateText}`);
 }
 
-// 인게임 내 이름표(하단): 로그인한 닉네임 + 작은 'YOU' — 사람 상대(PvP)든 딜러든 같은 이름표 (상대 이름표는 paintFoe)
+/** 이름표의 전적 한 줄 */
+const recordLine = (wins, losses) => (wins + losses > 0 ? `${wins}승 ${losses}패 · ${formatWinRate(wins, losses)}` : '전적 없음');
+
+// 인게임 내 이름표(하단): 내 아바타 · 닉네임 + 작은 'YOU' · 전적 (PvP 는 서버가 아는 랭킹 전적, AI 판은 연습 전적. 상대 이름표는 paintFoe)
 function paintMe() {
   const node = el.myName;
   if (!node) return;
-  const name = userSession.user?.nickname ?? profile.nickname;
+  const self = online ? pvpSelf() : null;
+  const name = self?.name ?? userSession.user?.nickname ?? profile.nickname;
+  paintAvatar(el.myAvatar, (self ?? myLook()).avatarId);
+  const practice = profile.practice;
+  setText(el.myRecord, self ? recordLine(self.wins, self.losses) : `연습 ${recordLine(practice.wins, practice.losses)}`);
   if (node.dataset.name === name) return;
   node.dataset.name = name;
   node.classList.add('is-human'); // 긴 닉네임은 말줄임 (style.css .nameplate-name.is-human)
@@ -777,8 +788,20 @@ function nickMessage(text, tone = '') {
   el.nickMsg.classList.toggle('is-ok', tone === 'ok');
 }
 
-// [내 기록]: 티어 카드 · 전적 · 칭호 (닉네임 입력창은 건드리지 않는다 — 입력 중인 글자를 지우지 않게)
+// 내 프로필 카드 (프로필 모달 맨 위): 아바타 · 닉네임 · 한 줄 소개 · [프로필 꾸미기]
+function renderMyProfile() {
+  const look = myLook();
+  const text = h('div', 'pf-profile-text');
+  text.append(h('b', '', profile.nickname), h('p', '', look.bio ? `“${look.bio}”` : '한 줄 소개가 없어요'));
+  const edit = h('button', 'sk-btn sk-equip', '프로필 꾸미기');
+  edit.type = 'button';
+  edit.dataset.act = 'edit-profile';
+  el.pfProfile.replaceChildren(avatarNode(look.avatarId, 'is-lg'), text, edit);
+}
+
+// [내 기록]: 프로필 카드 · 티어 카드 · 전적 (닉네임 입력창은 건드리지 않는다 — 입력 중인 글자를 지우지 않게)
 function renderRecord() {
+  renderMyProfile();
   const tier = profile.tier;
   paintTier(el.pfHero, tier);
   const text = h('div', 'pf-hero-text');
@@ -807,19 +830,6 @@ function renderRecord() {
     box.append(h('dt', '', name), h('dd', '', value));
     return box;
   }));
-
-  const now = getTitle(profile.equippedTitle) ?? TITLES[0];
-  el.pfTitleNow.replaceChildren(h('small', '', 'EQUIPPED TITLE'), h('b', '', now.name), h('span', '', now.desc));
-  el.pfTitleList.replaceChildren(...TITLES.map((title) => {
-    const owned = profile.hasTitle(title.id);
-    const chip = h('button', title.chest ? 'title-chip is-chest' : 'title-chip');
-    chip.type = 'button';
-    chip.dataset.id = title.id;
-    chip.disabled = !owned;
-    chip.setAttribute('aria-pressed', String(title.id === now.id));
-    chip.append(h('b', '', title.name), h('small', '', owned ? title.desc : `잠김 · ${title.hint ?? title.desc}`)); // 상자 한정 칭호는 잠겨 있으면 얻는 방법을 보여 준다
-    return chip;
-  }));
 }
 
 function lbRow(entry) {
@@ -827,8 +837,7 @@ function lbRow(entry) {
   li.dataset.rank = String(entry.rank);
   const name = h('span', 'lb-name');
   name.append(h('span', '', entry.isMe ? `${entry.nickname} (나)` : entry.nickname));
-  if (entry.isMe && entry.title) name.append(h('small', '', entry.title));
-  li.append(h('span', 'lb-rank', `#${entry.rank}`), tierBadge(entry.tier, 'is-sm'), name, h('b', 'lb-mmr', fmt(entry.mmr)));
+  li.append(h('span', 'lb-rank', `#${entry.rank}`), tierBadge(entry.tier, 'is-sm'), avatarNode(entry.avatarId, 'is-sm'), name, h('b', 'lb-mmr', fmt(entry.mmr)));
   return li;
 }
 
@@ -837,7 +846,7 @@ async function renderBoard() {
   const gen = ++boardGen;
   let standings;
   try {
-    standings = await leaderboard.getStandings(profile.forLeaderboard(), { top: LEADERBOARD.top });
+    standings = await leaderboard.getStandings({ ...profile.forLeaderboard(), avatarId: myLook().avatarId }, { top: LEADERBOARD.top });
   } catch (err) {
     console.error('[ODD ROULETTE] 순위표', err);
     if (gen !== boardGen) return;
@@ -885,17 +894,6 @@ async function onNickSubmit(ev) {
   nickMessage(res.unchanged ? '지금 쓰고 있는 닉네임이에요' : '닉네임을 저장했어요', 'ok');
   sound.playClick();
   // HUD · 이름표 · 순위표 내 줄은 세션 구독(syncFromSession)이 바로 바꾼다
-}
-
-function onTitleClick(ev) {
-  const chip = ev.target.closest('button.title-chip');
-  if (!chip || chip.disabled) return;
-  const id = chip.dataset.id;
-  if (!profile.equipTitle(id).ok) return;
-  sound.playClick();
-  renderRecord();
-  renderBoard();
-  el.pfTitleList.querySelector(`.title-chip[data-id="${id}"]`)?.focus({ preventScroll: true });
 }
 
 // ───────── 상점 & 무기고 ─────────
@@ -1130,8 +1128,8 @@ async function onStoreAction(act, kind, id) {
 
 const rarityPill = (rarity) => h('span', `skin-pill ${rarity === 'rare' ? 'is-rare' : 'is-common'}`, RARITY[rarity].ko);
 const cardClass = ({ equipped = false, rare = false, locked = false } = {}) => ['skin-card', equipped && 'is-equipped', rare && 'is-rare', locked && 'is-locked'].filter(Boolean).join(' ');
-// 상자 결과를 비추는 빛: 화염은 그 화염의 불꽃 색, 칭호는 황동 금빛 (희귀는 더 밝게)
-const glowOf = (item) => (item.type === 'flame' ? item.vars['--muzzle-hot'] : item.rarity === 'rare' ? '#ffd36a' : '#f4dda2');
+// 상자 결과를 비추는 빛 = 그 화염의 불꽃 색
+const glowOf = (item) => item.vars['--muzzle-hot'];
 
 // 확률표 · 규칙 — 정적이라 시작할 때 한 번만 그린다. 숫자는 전부 storeData.js 의 CHEST · CHEST_ITEMS 에서 가져온다.
 function renderOdds() {
@@ -1172,7 +1170,7 @@ function renderChest() {
     : full ? '천장 도달 — 다음 상자는 안 가진 희귀 아이템이 확정으로 나와요'
       : `이미 가진 아이템이 나오면 +1 · ${CHEST.pity}가 되면 다음 상자는 안 가진 희귀 아이템 확정`;
   el.chestProgress.textContent = `${owned} / ${CHEST_ITEMS.length}`;
-  el.chestList.replaceChildren(flameCard(getFlame(DEFAULT_FLAME_ID)), ...LIMITED_FLAMES.filter((f) => profile.flames.includes(f.id)).map(flameCard), ...CHEST_ITEMS.map((it) => (it.type === 'flame' ? flameCard(it) : titleCard(it))));
+  el.chestList.replaceChildren(flameCard(getFlame(DEFAULT_FLAME_ID)), ...LIMITED_FLAMES.filter((f) => profile.flames.includes(f.id)).map(flameCard), ...CHEST_ITEMS.map(flameCard));
 }
 
 function chipRow(colors) {
@@ -1211,36 +1209,6 @@ function flameCard(flame) {
   body.append(head, h('p', 'skin-blurb', native ? flame.blurb : `${flame.tone} — ${flame.blurb}`));
   if (flame.chips.length) body.append(chipRow(flame.chips));
   body.append(actions);
-  li.append(body);
-  return li;
-}
-
-// 한정 칭호 카드: 장착은 프로필 › 내 기록에서 (여기서는 보유 여부만 보여 준다)
-function titleCard(item) {
-  const owned = profile.ownsChestItem(item);
-  const equipped = owned && profile.equippedTitle === item.id;
-  const li = h('li', cardClass({ equipped, rare: item.rarity === 'rare', locked: !owned }));
-  li.dataset.kind = 'title';
-  li.dataset.id = item.id;
-  const box = h('div', 'skin-preview');
-  box.setAttribute('aria-hidden', 'true');
-  const plate = h('div', 'pv-title');
-  plate.append(h('small', '', 'TITLE'), h('b', '', item.name));
-  box.append(plate);
-  li.append(box);
-
-  const head = h('div', 'skin-head');
-  const name = h('h3', 'skin-name', item.name);
-  name.append(h('small', '', '프로필 칭호'));
-  head.append(name, rarityPill(item.rarity));
-
-  const actions = h('div', 'skin-actions');
-  if (!owned) actions.append(skinButton('sk-btn sk-locked', 'noop', '상자에서 얻을 수 있어요', { disabled: true }));
-  else if (equipped) actions.append(skinButton('sk-btn sk-equipped', 'noop', '장착 중', { icon: 'i-check', disabled: true }));
-  else actions.append(skinButton('sk-btn sk-owned', 'noop', '보유 · 프로필 › 내 기록에서 장착', { disabled: true }));
-
-  const body = h('div', 'skin-body');
-  body.append(head, h('p', 'skin-blurb', item.blurb), actions);
   li.append(body);
   return li;
 }
@@ -1424,16 +1392,15 @@ function showChestResult(r) {
   name.append(h('b', '', item.name), rarityPill(item.rarity));
   const lines = [];
   if (r.duplicate) lines.push(`이미 가진 아이템이에요 — 탄피 ${fmt(r.payback)}을 돌려받았어요 · 천장 게이지 +1 (${r.pity}/${CHEST.pity})`);
-  else if (item.type === 'flame') lines.push('장착하면 다음 격발부터 총구 화염 색이 바뀝니다');
-  else lines.push('프로필 › 내 기록에서 장착할 수 있어요');
+  else lines.push('장착하면 다음 격발부터 총구 화염 색이 바뀝니다');
   if (r.pityTriggered) lines.push('천장 확정으로 나왔어요 — 게이지는 0으로 돌아갔어요');
   box.replaceChildren(
     h('p', 'cr-kicker', r.duplicate ? 'DUPLICATE · 중복' : r.pityTriggered ? 'PITY · 천장 확정' : 'NEW · 새 아이템'),
     name,
-    h('p', 'cr-kind', item.type === 'flame' ? `총구 화염 · ${item.tone}` : '프로필 칭호'),
+    h('p', 'cr-kind', `총구 화염 · ${item.tone}`),
     ...lines.map((text) => h('p', 'cr-text', text)),
   );
-  if (!r.duplicate && item.type === 'flame') {
+  if (!r.duplicate) {
     const equip = h('button', 'sk-btn sk-equip', '지금 장착');
     equip.type = 'button';
     equip.dataset.flame = item.id;
@@ -1526,7 +1493,7 @@ const DEALER_NAME = foeNameNode?.textContent ?? 'THE DEALER';
 const scoreFoeLabel = document.querySelector('#zone-dealer .scoreboard span'); // 점수판 왼쪽 'DEALER'
 const fireFoeSub = document.querySelector('#btn-shoot-opponent .trigger-sub'); // 격발 버튼 아래 'FIRE · DEALER'
 
-// 상대(딜러) 이름 칸: PvP 면 상대 닉네임 + 티어 · MMR (딜러 대사 칸에는 칭호), 아니면 원래 딜러 이름
+// 상대 이름 칸: PvP 면 상대의 아바타 · 닉네임 · 랭킹 전적 (대사 칸에는 한 줄 소개), 아니면 AI 딜러의 모습
 function paintFoe() {
   const word = online ? 'OPPONENT' : 'DEALER'; // PvP 의 상대는 딜러가 아니라 사람 — 점수판 · 격발 버튼의 고정 문구도 맞춘다 (차례 표시 · 결과 화면은 이미 OPPONENT)
   setText(scoreFoeLabel, word);
@@ -1537,15 +1504,19 @@ function paintFoe() {
   if (!foeNameNode) return;
   const foe = online ? pvpOpponent() : null;
   foeNameNode.classList.toggle('is-human', Boolean(foe)); // 사람 상대의 긴 닉네임은 말줄임 (style.css .nameplate-name.is-human)
+  el.foeAvatar.parentElement.classList.toggle('is-avatar', Boolean(foe)); // 초상 칸: 딜러 그림 대신 상대의 아바타
+  setHidden(el.foeAvatar, !foe);
   if (!foe) {
     foeNameNode.textContent = DEALER_NAME;
+    el.foeRecord.style.color = '';
+    setText(el.foeRecord, 'AI 연습 상대');
     return;
   }
-  const meta = h('small', '', `${foe.tier.roman} ${foe.tier.ko} · MMR ${fmt(foe.mmr)}`);
-  meta.style.cssText = 'margin-left:.55em;font-size:.72em;font-weight:500;letter-spacing:.04em;opacity:.85;white-space:nowrap';
-  meta.style.color = foe.tier.hi;
-  foeNameNode.replaceChildren(foe.name, meta);
-  el.line.textContent = foe.title ? `“${foe.title}”` : '';
+  paintAvatar(el.foeAvatar, foe.avatarId);
+  foeNameNode.textContent = foe.name;
+  el.foeRecord.style.color = foe.tier.hi;
+  setText(el.foeRecord, recordLine(foe.wins, foe.losses));
+  el.line.textContent = foe.bio ? `“${foe.bio}”` : '';
 }
 
 // PvP: 지금 차례인 사람의 총기 스킨 · 총구 화염을 테이블 중앙 리볼버에 적용한다 (테이블 테마는 각자 본인 것). 이미 같은 조합이면 건드리지 않는다
@@ -2711,12 +2682,29 @@ function wireTabs(tabs, onSelect) { // 클릭 · ←/→ 로 탭 전환 (도감 
 el.btnStart.addEventListener('click', () => rulesFirst(() => startGame())); // AI 딜러 대전 (PvP 는 로비(multiplayer.js)가 이 클릭을 가로채고, 매칭이 성사되면 pvpSession.js 가 startGame(true) 를 부른다)
 initPvp({
   profile,
-  onStart: () => startGame(true),
+  onStart: () => { // 첫 상태가 왔다: 서로의 프로필을 잠깐 마주 보여 준 뒤 판을 연다 (하던 판에 다시 들어온 때는 바로)
+    const me = pvpSelf();
+    const foe = pvpOpponent();
+    if (pvpResumed() || !me || !foe) {
+      startGame(true);
+      return;
+    }
+    showVersus({ me: { ...me, nickname: me.name }, foe: { ...foe, nickname: foe.name } })
+      .then(() => { if (pvpOpponent() === foe) startGame(true); }); // 그새 다른 판이 되었으면 열지 않는다
+  },
   onUpdate: onPvpUpdate,
   onNotice: (text, tone) => subtitle(text, tone),
   onAbort: (text) => { el.titleSub.textContent = text; }, // 참가비를 내지 못해 시작하지 못함 → 타이틀 화면에 이유를 보여 준다
 });
 syncSoundUi(); // 저장된 소리 설정을 화면에 반영
+// 아바타 · 한 줄 소개를 바꿨다 → 미니 카드 · 이름표 · 열린 프로필 · 순위표
+document.addEventListener(LOOK_CHANGED, () => {
+  syncPlayerCard();
+  paintMe();
+  if (!el.profile.open) return;
+  renderMyProfile();
+  renderBoard();
+});
 // 다른 모듈이 프로필을 바꿨다 (로비가 서버 랭킹 기록으로 맞춤 · 결제 지급 — monetization.js PROFILE_CHANGED 와 같은 이름) → 미니 카드 · 지갑 · 열린 프로필을 다시 그린다
 document.addEventListener('lastchamber:profile-changed', () => {
   profile.reload();
@@ -2776,7 +2764,9 @@ el.btnProfileClose.addEventListener('click', closeProfile);
 el.profile.addEventListener('click', (ev) => { if (ev.target === el.profile) closeProfile(); }); // 바깥 어두운 곳
 el.nickForm.addEventListener('submit', onNickSubmit);
 attachNicknameFilter(el.nickInput, () => nickMessage('')); // 공백은 입력하는 즉시 지우고, 다시 입력하면 이전 안내는 지운다
-el.pfTitleList.addEventListener('click', onTitleClick);
+el.pfProfile.addEventListener('click', (ev) => {
+  if (ev.target.closest('[data-act="edit-profile"]')) window.dispatchEvent(new CustomEvent('lastchamber:edit-profile'));
+});
 
 // 상점 · 보상 · 탄피 (장착 중인 스킨과 보유 탄피를 화면에 반영하고 시작)
 applyLoadout(profile.activeLoadout());

@@ -19,7 +19,7 @@ import { join } from 'node:path';
 import { io as connect } from 'socket.io-client';
 import { createGameServer, QUEUE_TIERS, clientAddress } from '../server/index.js';
 import { roomChannel, ROOM_DEFAULTS } from '../server/roomManager.js';
-import { ACCOUNT_SQL } from '../server/userStore.js';
+import { ACCOUNT_SQL, PROFILE_SQL } from '../server/userStore.js';
 import { hashPassword, issueToken, TOKEN_TTL_SEC } from '../server/auth.js';
 
 const T0 = performance.now();
@@ -149,7 +149,7 @@ async function phase3() {
 
   // 14. 회원가입: 아이디(소문자로 맞춤) · 닉네임 중복 차단 · 규칙
   const a = await signupVia(port, '총잡이', { username: 'Gunner01' });
-  eq([a.username, a.nickname, a.me], ['gunner01', '총잡이', { nickname: '총잡이', wins: 0, losses: 0, games: 0, streak: 0, maxStreak: 0, mmr: 1000 }], '14 회원가입 → 계정 · 기본 전적 (아이디는 소문자로)');
+  eq([a.username, a.nickname, a.me], ['gunner01', '총잡이', { nickname: '총잡이', avatarId: 'revolver', bio: '', wins: 0, losses: 0, games: 0, streak: 0, maxStreak: 0, mmr: 1000 }], '14 회원가입 → 계정 · 기본 전적 (아이디는 소문자로)');
   ok(/^t1\.[0-9a-f-]{36}\.\d+\.[A-Za-z0-9_-]{43}$/.test(a.token) && /^[0-9a-f-]{36}$/.test(a.user_id), '14 로그인 토큰 · 서버가 만든 user_id');
   eq([(await api('signup', { username: 'GUNNER01', password: PASSWORD, nickname: '다른이름' })).error, (await api('signup', { username: 'other01', password: PASSWORD, nickname: '총잡이' })).error],
     ['USERNAME_TAKEN', 'NICKNAME_TAKEN'], '14 같은 아이디(대소문자 무관) · 같은 닉네임은 가입할 수 없다');
@@ -240,7 +240,8 @@ async function phase3() {
 
 // ───────── Phase 4: 계정 · Supabase 흉내 ─────────
 // accountColumns: false 면 username · password_hash 컬럼이 아직 없는 테이블 (ACCOUNT_SQL 실행 전)
-function fakeSupabase(rows = [], { accountColumns = true, walletColumns = true } = {}) {
+function fakeSupabase(rows = [], { accountColumns = true, walletColumns = true, profileColumns = true } = {}) {
+  const PROFILE = /avatar_id|\bbio\b/; // 프로필 컬럼 (PROFILE_SQL)
   const table = new Map(rows.map((r) => [r.user_id, { ...r }]));
   const calls = [];
   const ACCOUNT = /username|password_hash/;
@@ -289,8 +290,9 @@ function fakeSupabase(rows = [], { accountColumns = true, walletColumns = true }
     table,
     calls,
     addAccountColumns: () => { accountColumns = true; }, // ACCOUNT_SQL 을 실행한 것처럼
+    addProfileColumns: () => { profileColumns = true; }, // PROFILE_SQL 을 실행한 것처럼
     from: () => ({
-      select: (cols = '*') => { calls.push('select'); return query([], [], Infinity, (!accountColumns && ACCOUNT.test(cols)) || (!walletColumns && WALLET.test(cols))); },
+      select: (cols = '*') => { calls.push('select'); return query([], [], Infinity, (!accountColumns && ACCOUNT.test(cols)) || (!walletColumns && WALLET.test(cols)) || (!profileColumns && PROFILE.test(cols))); },
       insert: async (row) => {
         calls.push('insert');
         if (!accountColumns && Object.keys(row).some((k) => ACCOUNT.test(k))) return noColumn;
@@ -315,6 +317,7 @@ function fakeSupabase(rows = [], { accountColumns = true, walletColumns = true }
         eq: async (col, val) => {
           calls.push('update');
           if (!walletColumns && Object.keys(patch).some((k) => WALLET.test(k))) return noColumn;
+          if (!profileColumns && Object.keys(patch).some((k) => PROFILE.test(k))) return noColumn;
           for (const r of table.values()) {
             if (r[col] !== val) continue;
             const c = clash({ ...r, ...patch });
@@ -383,7 +386,7 @@ async function phase4() {
   const again = testServer({ quiet: true, onError, supabaseClient: db, authSecret: 'test-secret' });
   const port2 = await again.start(0, '127.0.0.1');
   const R2 = await client(port2, { token: r.token });
-  eq((await R2.call('register_player', {})).me, { nickname: '중수', wins: 1, losses: 0, games: 1, streak: 1, maxStreak: 1, mmr: 1025 }, '24 재시작 뒤 토큰 → DB 계정 · 전적');
+  eq((await R2.call('register_player', {})).me, { nickname: '중수', avatarId: 'revolver', bio: '', wins: 1, losses: 0, games: 1, streak: 1, maxStreak: 1, mmr: 1025 }, '24 재시작 뒤 토큰 → DB 계정 · 전적');
   await again.stop();
 
   // 25. 계정 컬럼이 없는 테이블 (ACCOUNT_SQL 실행 전): 서버는 돌고 가입 · 로그인만 안내와 함께 막는다 → SQL 실행 뒤 다시 켜지 않아도 된다
@@ -1025,7 +1028,7 @@ async function phase11() {
   await V.call('surrender');
   eq((await U.waitFor('game_over', (p) => p.code === m6.code)).voided, null, '72 한국 시간으로 날이 바뀌면 다시 반영');
 
-  // 73. 상대에게 보이는 스킨 · 칭호는 서버 지갑의 장착값 (클라이언트가 보낸 값 무시)
+  // 73. 상대에게 보이는 스킨은 서버 지갑의 장착값 (클라이언트가 보낸 값 무시)
   const [S1, S2] = [await player(p2, '장착A'), await player(p2, '장착B')];
   await setB(S1, 2000);
   await W(S1.account, 'buy', { kind: 'gun', id: 'gold' });
@@ -1047,6 +1050,85 @@ async function phase11() {
   await sleep(250);
   eq(L1.inbox.filter((m) => m.event === 'lobby_stats').length, seen, '74 로비를 그만 보면 더는 받지 않는다');
   await s2.stop();
+}
+
+// ───────── Phase 15: 커스텀 프로필 (아바타 · 한 줄 소개) ─────────
+async function phase15() {
+  const server = testServer({ quiet: true, onError, authSecret: 'test-secret', profileEditsPerMinute: 6 });
+  const port = await server.start(0, '127.0.0.1');
+  const api = apiOf(port);
+  const A = await player(port, '아바타갑');
+  const B = await player(port, '아바타을');
+  const save = (who, avatarId, bio) => api('profile', { token: who.account.token, avatarId, bio });
+  const look = (r) => [r.nickname, r.avatarId, r.bio, r.wins, r.losses];
+
+  eq([A.account.me.avatarId, A.account.me.bio], ['revolver', ''], '88 새 계정: 기본 아바타 · 빈 소개');
+  const saved = await save(A, 'raven', '  마지막  한 발은\n내 것 ');
+  eq([saved.ok, saved.me.avatarId, saved.me.bio], [true, 'raven', '마지막 한 발은 내 것'], '89 아바타 · 한 줄 소개 저장 (줄바꿈 · 겹친 공백 정리)');
+  const bad = [
+    await save(A, 'nope', ''), await save(A, 'raven', '가'.repeat(25)), await save(A, 'raven', '시발'),
+    await api('profile', { token: A.account.token, avatarId: 'raven' }), await api('profile', { token: 'x', avatarId: 'raven', bio: '' }),
+  ];
+  eq(bad.map((r) => `${r.status} ${r.error}${r.reason ? ` ${r.reason}` : ''}`),
+    ['400 INVALID_AVATAR', '400 INVALID_BIO too_long', '400 INVALID_BIO banned', '400 INVALID_BIO invalid', '401 AUTH_REQUIRED'], '90 모르는 아바타 · 24자 초과 · 비속어 · 소개 누락 · 틀린 토큰은 거절');
+  const again = await api('login', { username: A.account.username, password: PASSWORD });
+  eq([again.me.avatarId, again.me.bio], ['raven', '마지막 한 발은 내 것'], '91 거절된 저장은 아무것도 바꾸지 않고, 다시 로그인해도 그대로');
+
+  await save(B, 'skull', '');
+  const created = await A.call('create_private_room', { profile: { avatarId: 'cat', bio: '가짜 소개', wins: 99, losses: 0 } });
+  await save(A, 'ace', '바꾼 소개'); // 방을 만들고 기다리는 사이에 바꿈
+  await B.call('join_private_room', { code: created.code, profile: { avatarId: 'gasmask', bio: '가짜', wins: 50 } });
+  const [mA, mB] = await Promise.all([A.waitFor('match_found'), B.waitFor('match_found')]);
+  eq([look(mB.opponent.profile), look(mA.opponent.profile)], [['아바타갑', 'ace', '바꾼 소개', 0, 0], ['아바타을', 'skull', '', 0, 0]], '92 상대에게는 서버 계정의 아바타 · 소개 · 전적 (클라이언트가 보낸 값 무시 · 기다리는 사이 바꾼 것도 반영)');
+  eq([look(mA.myProfile), look(mB.myProfile)], [look(mB.opponent.profile), look(mA.opponent.profile)], '92 myProfile = 상대가 보는 내 모습');
+  await A.call('surrender');
+  await B.waitFor('game_over', (m) => m.code === created.code);
+
+  const [q] = await queueMatch(A, B);
+  await finishRound1(A, B, q.code);
+  await A.call('surrender');
+  await B.waitFor('game_over', (m) => m.code === q.code);
+  const board = await A.call('get_leaderboard', {});
+  eq(board.top.map((r) => [r.nickname, r.avatarId, r.bio]).sort(), [['아바타갑', 'ace', '바꾼 소개'], ['아바타을', 'skull', '']], '93 랭킹에도 고른 아바타');
+  const [q2] = await queueMatch(A, B);
+  const rec = (await B.waitFor('match_found', (m) => m.code === q2.code)).opponent.profile;
+  eq([rec.wins + rec.losses, rec.wins === 1 || rec.losses === 1], [1, true], '93 다음 매칭의 상대 전적은 방금 판까지');
+  await A.call('surrender');
+
+  const many = [];
+  for (let i = 0; i < 6; i += 1) many.push(await save(B, 'dice', `${i}`));
+  eq([many.at(-1).error, many.at(-1).status], ['RATE_LIMITED', 429], '94 저장은 계정당 분당 횟수 제한');
+  await server.stop();
+
+  // 95. 프로필 컬럼이 없는 DB (PROFILE_SQL 실행 전) · null 값
+  const id = randomUUID();
+  const db = fakeSupabase([{ user_id: id, username: 'olduser1', password_hash: await hashPassword(PASSWORD), nickname: '옛유저', wins: 2, losses: 1, streak: 0, max_streak: 2, mmr: 1030 }], { profileColumns: false });
+  const errors = [];
+  const old = testServer({ quiet: true, onError: (err) => errors.push(err), supabaseClient: db, authSecret: 'test-secret', accountRecheckMs: 0 });
+  const oldPort = await old.start(0, '127.0.0.1');
+  const oapi = apiOf(oldPort);
+  await sleep(30);
+  const login = await oapi('login', { username: 'olduser1', password: PASSWORD });
+  eq([old.stats().profileReady, login.ok, login.me.avatarId, login.me.bio, login.me.wins], [false, true, 'revolver', '', 2], '95 컬럼이 없어도 로그인 · 전적은 그대로, 기본 아바타');
+  const blocked = await oapi('profile', { token: login.token, avatarId: 'cat', bio: '야옹' });
+  eq([blocked.status, blocked.error], [503, 'PROFILE_SETUP_REQUIRED'], '95 저장만 PROFILE_SETUP_REQUIRED');
+  ok(errors.some((e) => e.message.includes(PROFILE_SQL)), '95 서버 로그에 실행할 SQL');
+  const O = await client(oldPort, { token: login.token });
+  eq((await O.call('register_player', {})).top.map((r) => [r.nickname, r.avatarId]), [['옛유저', 'revolver']], '95 랭킹도 그대로');
+  db.addProfileColumns();
+  Object.assign(db.table.get(id), { avatar_id: null, bio: null }); // 값이 null 인 행
+  const fixed = await oapi('login', { username: 'olduser1', password: PASSWORD });
+  eq([old.stats().profileReady, fixed.me.avatarId, fixed.me.bio], [true, 'revolver', ''], '96 avatar_id · bio 가 null 이어도 기본값 · SQL 실행 뒤 재시작 없이 켜진다');
+  const done = await oapi('profile', { token: fixed.token, avatarId: 'cat', bio: '야옹' });
+  eq([done.ok, db.table.get(id).avatar_id, db.table.get(id).bio, db.table.get(id).wins], [true, 'cat', '야옹', 2], '96 players 행의 avatar_id · bio 만 바뀐다');
+  db.table.get(id).avatar_id = 'dragon'; // 카탈로그에 없는 값
+  await old.stop();
+  const restarted = testServer({ quiet: true, onError, supabaseClient: db, authSecret: 'test-secret' });
+  const rPort = await restarted.start(0, '127.0.0.1');
+  const back = await apiOf(rPort)('login', { username: 'olduser1', password: PASSWORD });
+  eq([back.me.avatarId, back.me.bio], ['revolver', '야옹'], '96 모르는 아바타 값은 기본 아바타 · 저장한 소개는 재시작 뒤에도');
+  await restarted.stop();
+  ok(/add column if not exists avatar_id text default 'revolver'/.test(PROFILE_SQL) && /add column if not exists bio text default ''/.test(PROFILE_SQL) && /char_length\(bio\) <= 24/.test(PROFILE_SQL), '97 PROFILE_SQL: 기본값 · 24자 제한');
 }
 
 // ───────── Phase 12: 친선 비밀방 초대 — 방장이 링크를 보내러 자리를 비워도 방이 남는다 ─────────
@@ -1283,7 +1365,7 @@ async function phase1() {
   eq([mA.opponent.id, mB.opponent.id], [mB.you, mA.you], '2 상대 좌석 id');
   eq([mA.opponent.profile.nickname, mA.opponent.profile.mmr], ['Bravo7', 1000], '2 A 가 보는 상대 프로필(B) — 이름 · MMR 은 서버 계정 값 (보낸 900 이 아니라)');
   eq(mA.opponent.profile.cosmetics, { gun: 'steel', table: 'obsidian', flame: 'native', taunt: null }, '2 상대에게 보이는 스킨은 서버 지갑의 장착값 — 클라이언트가 보낸 이상한 id 는 무시');
-  eq(mB.opponent.profile, { nickname: '알파', mmr: 1000, tier: 'silver', title: '새로 온 손님', cosmetics: { gun: 'steel', table: 'obsidian', flame: 'native', taunt: null } }, '2 B 가 보는 상대 프로필(A) — 가진 적 없는 gold 를 보냈어도 서버 지갑의 기본 스킨');
+  eq(mB.opponent.profile, { nickname: '알파', mmr: 1000, tier: 'silver', cosmetics: { gun: 'steel', table: 'obsidian', flame: 'native', taunt: null }, avatarId: 'revolver', bio: '', wins: 0, losses: 0 }, '2 B 가 보는 상대 프로필(A) — 가진 적 없는 gold 를 보냈어도 서버 지갑의 기본 스킨');
   ok(mA.token.length === 32 && mB.token.length === 32 && mA.token !== mB.token, '2 재접속 토큰은 각자 따로');
   eq(await B.call('join_private_room', created.code), { ok: false, error: 'ALREADY_IN_ROOM' }, '2 이미 시작된 방에 또 들어갈 수 없다');
 
@@ -1530,6 +1612,7 @@ try {
   await phase12();
   await phase13();
   await phase14();
+  await phase15();
 } catch (err) {
   fails.push(`테스트 중단: ${err.message}`);
   console.log(`  ✗ 테스트 중단: ${err.stack ?? err.message}`);

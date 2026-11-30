@@ -18,6 +18,7 @@
  */
 
 import { KIND, DEFAULT_ID, DEFAULT_FLAME_ID, getItem, getFlame, tierOf, readServerRecord } from './storeData.js';
+import { cleanAvatarId, cleanBio } from '../engine/profileRules.js';
 
 const ME = 'player'; // app.js 의 PLAYER / AI 와 같은 값
 const FOE = 'ai';
@@ -52,7 +53,9 @@ function onPvpStart(e) {
     code: match.code,
     token: match.token,
     ids: new Map([[seat, ME], [seat === 'P1' ? 'P2' : 'P1', FOE]]), // 서버 좌석 → 화면 id
-    foe: readOpponent(match.opponent?.profile),
+    foe: readPlayer(match.opponent?.profile, '상대'),
+    me: readPlayer(match.myProfile, '나'), // 서버가 아는 내 모습 (VS 연출 · 내 이름표)
+    resumed: match.resume === true,
     mine: hooks.profile.activeLoadout(), // 이번 판에 쓰는 내 총기 · 테이블 · 화염 (4-2 가 상대에게 보낸 값과 같다)
     log: [], // 내 시점 로그 (화면 id 로 변환됨, 각 항목에 idx = 위치)
     state: null,
@@ -134,16 +137,20 @@ export function pvpSurrender() {
   });
 }
 
-/** 상대 프로필(서버가 걸러 준 값) → 화면용. 모르는 스킨 id 는 기본값으로 */
-function readOpponent(raw) {
+/** 서버가 보낸 프로필 → 화면용. 모르는 스킨 · 아바타 id 는 기본값으로, 소개는 규칙에 맞는 것만 */
+function readPlayer(raw, fallbackName) {
   const p = raw && typeof raw === 'object' ? raw : {};
   const c = p.cosmetics && typeof p.cosmetics === 'object' ? p.cosmetics : {};
   const mmr = Number.isFinite(p.mmr) ? p.mmr : 1000;
+  const count = (v) => (Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
   return {
-    name: typeof p.nickname === 'string' && p.nickname ? p.nickname : '상대',
+    name: typeof p.nickname === 'string' && p.nickname ? p.nickname : fallbackName,
     mmr,
     tier: tierOf(mmr),
-    title: typeof p.title === 'string' ? p.title : '',
+    avatarId: cleanAvatarId(p.avatarId),
+    bio: cleanBio(p.bio),
+    wins: count(p.wins),
+    losses: count(p.losses),
     cosmetics: {
       gun: getItem(KIND.GUN, c.gun) ? c.gun : DEFAULT_ID[KIND.GUN],
       flame: getFlame(c.flame) ? c.flame : DEFAULT_FLAME_ID,
@@ -263,7 +270,9 @@ const remote = {
 };
 
 export const pvpEngine = () => remote;
-export const pvpOpponent = () => S?.foe ?? null; // { name, mmr, tier, title, cosmetics }
+export const pvpOpponent = () => S?.foe ?? null; // { name, mmr, tier, avatarId, bio, wins, losses, cosmetics }
+export const pvpSelf = () => S?.me ?? null; // 서버가 아는 내 모습 (pvpOpponent 와 같은 모양)
+export const pvpResumed = () => S?.resumed === true; // 하던 판에 다시 들어왔다 (VS 연출 없이)
 export const pvpOver = () => S?.over ?? null;
 
 /** 지금 차례인 사람(id = 'player' | 'ai')의 총기 스킨 · 총구 화염. 테이블 테마는 언제나 내 것 */

@@ -41,14 +41,21 @@ const EN_RESERVED_PREFIX = ['admin', 'moderator'];
 const EN_RESERVED_EXACT = ['gm', 'system', 'official'];
 const LEET = Object.freeze({ 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't' });
 
-function isBanned(name) {
-  const lower = name.toLowerCase();
+/** 한 낱말에 욕설 · 비속어가 들어 있는가 (allow = 이번에는 봐 주는 한글 낱말). 한 줄 소개(profileRules.js)도 쓴다 */
+export function hasProfanity(word, allow = []) {
+  const lower = String(word).toLowerCase();
   const korean = lower.replace(/[^가-힣]/g, '');
-  if (KO_BANNED.some((w) => korean.includes(w)) || KO_RESERVED.some((w) => korean.includes(w))) return true;
+  if (KO_BANNED.some((w) => !allow.includes(w) && korean.includes(w))) return true;
   const plain = lower.replace(/\d/g, ''); // 숫자를 끼워 넣은 것
   const leet = lower.replace(/[013457]/g, (d) => LEET[d]); // 숫자로 바꿔 쓴 것
-  const english = [plain, leet];
-  if (english.some((s) => EN_BANNED.some((w) => s.includes(w)) || EN_EXACT.includes(s))) return true;
+  return [plain, leet].some((s) => EN_BANNED.some((w) => s.includes(w)) || EN_EXACT.includes(s));
+}
+
+function isBanned(name) {
+  if (hasProfanity(name)) return true;
+  const lower = name.toLowerCase();
+  if (KO_RESERVED.some((w) => lower.replace(/[^가-힣]/g, '').includes(w))) return true;
+  const plain = lower.replace(/\d/g, '');
   return EN_RESERVED_PREFIX.some((w) => plain.startsWith(w)) || EN_RESERVED_EXACT.includes(plain);
 }
 

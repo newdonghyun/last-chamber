@@ -4,12 +4,15 @@
  *   signUp({ username, password, nickname })  회원가입 → 성공하면 바로 로그인 (session.signIn — 토큰 · user_id · 아이디 · 닉네임을 이 기기에)
  *   checkNickname(nickname)                   가입 화면의 중복 확인 → { ok: true, available }
  *   logIn({ username, password })             로그인 → 같은 계정의 전적 · MMR 을 이어서 (다른 기기 · 브라우저에서도)
+ *   updateProfile({ avatarId, bio })          아바타 · 한 줄 소개 저장 (POST /api/profile) → 이 기기의 거울(myCard.js)도
  *   changeNickname(nickname)                  닉네임 변경 — 서버가 players 를 바로 UPDATE (다른 계정이 쓰는 닉네임이면 거절) → 이 기기 세션도
  *   토큰이 틀리거나 만료되면(AUTH_REQUIRED) 로그아웃하고 로그인 화면을 다시 연다 (window 'lastchamber:need-login').
  *   서버 주소는 multiplayer.js 와 같다: window.LAST_CHAMBER_SERVER → 페이지를 서빙한 서버 → 클라우드 기본 주소. 비밀번호는 이 기기에 저장하지 않는다.
  */
 import { userSession, validateUsername, validatePassword, nicknameErrorText } from './session.js';
 import { checkNewNickname, NEW_NICK_TEXT } from '../engine/nicknameRules.js';
+import { checkBio, isAvatarId, BIO_TEXT } from '../engine/profileRules.js';
+import { rememberLook } from './myCard.js';
 
 const DEFAULT_SERVER = 'https://last-chamber-aaz9.onrender.com';
 const TIMEOUT_MS = 75_000; // 무료 서버가 잠들어 있으면 첫 응답까지 1분 가까이 걸린다
@@ -22,6 +25,9 @@ export const ACCOUNT_ERROR_TEXT = Object.freeze({
   INVALID_USERNAME: '아이디는 영문 소문자 · 숫자 · _ 4~16자로 정해 주세요.',
   INVALID_PASSWORD: '비밀번호는 6자 이상이어야 해요.',
   INVALID_NICKNAME: NEW_NICK_TEXT.format,
+  INVALID_AVATAR: '고를 수 없는 아바타예요.',
+  INVALID_BIO: BIO_TEXT.invalid,
+  PROFILE_SETUP_REQUIRED: '프로필 저장을 준비하고 있어요. 잠시 뒤에 다시 시도해 주세요.',
   AUTH_REQUIRED: '로그인이 풀렸어요. 다시 로그인해 주세요.',
   RATE_LIMITED: '시도가 너무 많아요. 잠시 뒤에 다시 시도해 주세요.',
   ACCOUNT_SETUP_REQUIRED: '서버 계정 설정이 아직 끝나지 않았어요. 잠시 뒤에 다시 시도해 주세요.',
@@ -81,6 +87,7 @@ function keep(res, session) {
   if (!res.ok) return { ...res, message: accountErrorText(res.error, res) };
   const signed = session.signIn({ token: res.token, id: res.user_id, username: res.username, nickname: res.nickname });
   if (!signed.ok) return failed('SERVER_ERROR');
+  rememberLook(res.me, { session });
   return { ok: true, user: signed.user, me: res.me ?? null };
 }
 
@@ -135,6 +142,21 @@ export async function walletCall(action, args = {}, { session = userSession, ...
 export function requireLogin(session = userSession, message = ACCOUNT_ERROR_TEXT.AUTH_REQUIRED) {
   session.logout();
   globalThis.window?.dispatchEvent?.(new CustomEvent('lastchamber:need-login', { detail: { message } }));
+}
+
+/** 아바타 · 한 줄 소개 저장 (로그인 중) → { ok: true, me } | { ok: false, error, message } */
+export async function updateProfile({ avatarId, bio }, { session = userSession, ...opts } = {}) {
+  if (!session.isLoggedIn) return failed('NOT_LOGGED_IN');
+  if (!isAvatarId(avatarId)) return failed('INVALID_AVATAR');
+  const checked = checkBio(bio);
+  if (!checked.ok) return failed('INVALID_BIO', BIO_TEXT[checked.reason]);
+  const res = await post('profile', { token: session.token, avatarId, bio: checked.bio }, opts);
+  if (!res.ok) {
+    if (res.error === 'AUTH_REQUIRED') requireLogin(session);
+    return { ...res, message: BIO_TEXT[res.reason] ?? accountErrorText(res.error, res) };
+  }
+  rememberLook(res.me, { session });
+  return { ok: true, me: res.me ?? null };
 }
 
 /** 닉네임 변경 (로그인 중) → { ok: true, user, unchanged? } | { ok: false, error, message } */
