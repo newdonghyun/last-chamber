@@ -42,7 +42,7 @@ import {
   KIND, CATALOG, SKIN_VAR_KEYS, PlayerProfile, getItem, loadoutVars, adGoalOf, tierOf, formatWinRate,
   CHEST, CHEST_ITEMS, LIMITED_FLAMES, RARITY, DEFAULT_FLAME_ID, TAUNTS, chestOdds, getFlame, getTaunt, makeTauntEvent, validateTauntEvent,
 } from './storeData.js';
-import { initPvp, pvpEngine, pvpOpponent, pvpLoadoutFor, pvpRemainingMs, pvpSettle, pvpEnd, pvpSurrender, pvpMode, pvpOver, pvpSelf, pvpResumed } from './pvpSession.js'; // 실시간 PvP: 소켓 · 상태 동기화는 전부 여기 (4-3단계)
+import { initPvp, pvpEngine, pvpOpponent, pvpLoadoutFor, pvpRemainingMs, pvpSettle, pvpEnd, pvpSurrender, pvpMode, pvpOver, pvpSelf, pvpResumed, pvpRematch, pvpRematchState, pvpLeaveRematch } from './pvpSession.js'; // 실시간 PvP: 소켓 · 상태 동기화는 전부 여기 (4-3단계)
 import { userSession, attachNicknameFilter, NICK_HINT } from './session.js';
 import { sharedWallet, WALLET_CHANGED } from './walletClient.js'; // 탄피 · 스킨 · 출석 · 긴급 보급의 원본은 서버 지갑 (이 기기는 거울)
 import { avatarNode, paintAvatar } from './avatarArt.js'; // 프로필 아바타
@@ -594,6 +594,8 @@ function closeResult() {
   el.btnProtect.hidden = true;
   el.btnDouble.hidden = true;
   rewardNote('');
+  el.btnAgain.disabled = false;
+  el.btnAgain.classList.remove('is-offered');
   for (const btn of [el.btnDouble, el.btnProtect]) {
     btn.disabled = false;
     btn.classList.remove('is-busy', 'is-done');
@@ -621,6 +623,8 @@ function showResult(won, outcome, mode) {
   el.btnAgain.dataset.mode = mode;
   if (outcome) showReward(outcome);
   else setText(el.rewardTotal, shellText(0));
+  el.result.classList.toggle('is-friendly', mode === 'friendly');
+  if (mode === 'friendly') paintRematch(pvpRematchState());
   resultUp = true;
   el.result.showModal();
   el.result.scrollTop = 0;
@@ -649,6 +653,7 @@ function showReward(outcome) {
 /** 결과 → 타이틀(로비) */
 function backToTitle() {
   if (!el.title.open) el.title.showModal(); // 타이틀을 먼저 올려, 오버레이를 걷을 때 판 화면이 번쩍이지 않게
+  pvpLeaveRematch(); // 재대결을 기다리던 연결을 놓는다
   closeResult();
   applyLoadout(profile.activeLoadout()); // 1판 체험이 끝났으면 장착해 둔 스킨으로 복귀
   el.titleSub.textContent = '마지막 약실의 주인은 누구인가';
@@ -659,15 +664,36 @@ function backToTitle() {
   el.btnStart.focus({ preventScroll: true });
 }
 
-/** 연습 · 친선전의 REMATCH: 연습은 타이틀을 거치지 않고 새 판, 친선전은 대전 로비에서 방을 다시 만들거나 코드로 입장 */
+// 친선전 재대결 상태 → 버튼 아래의 한 줄 ('open' 은 알릴 것이 없다)
+const REMATCH_NOTE = Object.freeze({
+  waiting: '상대를 기다리는 중…',
+  offered: '상대가 재대결을 원해요',
+  retry: '신청이 닿지 않았어요 — 다시 눌러 주세요',
+  offline: '연결이 끊겼어요 — 다시 잇는 중…',
+  left: '상대가 나갔어요',
+  expired: '재대결 시간이 지났어요',
+  gone: '이번 판은 재대결할 수 없어요',
+});
+
+function paintRematch(state) {
+  const status = state ?? 'gone';
+  const closed = ['left', 'expired', 'gone'].includes(status);
+  const hadFocus = document.activeElement === el.btnAgain;
+  el.btnAgain.hidden = closed;
+  el.btnAgain.disabled = status === 'waiting' || status === 'offline';
+  el.btnAgain.classList.toggle('is-offered', status === 'offered');
+  rewardNote(REMATCH_NOTE[status] ?? '');
+  if (hadFocus && (closed || el.btnAgain.disabled)) el.btnToLobby.focus({ preventScroll: true });
+}
+
+/** 연습 · 친선전의 REMATCH: 연습은 타이틀을 거치지 않고 새 판, 친선전은 같은 상대에게 신청 (둘 다 누르면 바로 시작) */
 function playAgain() {
   const { mode } = el.btnAgain.dataset;
   if (mode === 'practice') {
     rulesFirst(() => startGame()); // startGame 이 오버레이를 걷는다
     return;
   }
-  backToTitle();
-  window.dispatchEvent(new CustomEvent('lastchamber:open-lobby'));
+  pvpRematch();
 }
 
 function adFailText(reason) {
@@ -2779,6 +2805,7 @@ initPvp({
   },
   onUpdate: onPvpUpdate,
   onNotice: (text, tone) => subtitle(text, tone),
+  onRematch: (state) => { if (el.result.open && el.btnAgain.dataset.mode === 'friendly') paintRematch(state); },
   onAbort: (text) => { // 참가비를 내지 못해 시작하지 못함 → 타이틀 화면에 이유를 보여 준다
     el.titleSub.textContent = text;
     matchPending = false;

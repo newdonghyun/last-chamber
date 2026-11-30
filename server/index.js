@@ -50,6 +50,8 @@
  *   game_action({ type: 'shoot', target: 'self'|'opponent' } | { type: 'use_item', index })   → { ok: true } | { ok: false, error }  (엔진 오류 코드 그대로)
  *   send_emote({ type: 'TAUNT', id, ... })        상대에게 그대로 중계 — 값이 문자열(32자)·숫자·불리언인 작은 평면 객체만, 0.5초에 1번
  *   rejoin_room({ code, token })                  연결이 끊겼다 돌아올 때 (match_found 로 받은 좌석 token 필요, 끊긴 뒤 15초 안에)
+ *   rematch({ code, token })                      끝난 친선전의 재대결 신청 → { ok, status: 'waiting' | 'started' } — 둘 다 신청하면 새 비밀방으로 바로 시작   ⟵ 로그인 필요
+ *                                                 OPPONENT_LEFT · ROOM_NOT_FOUND(2분이 지남)
  *   leave_room()                                  방 나가기: 기다리는 방은 닫히고(공개 방이면 목록에서도 빠짐), 진행 중이면 항복(상대 승)
  *   surrender()                                   진행 중인 판에서 항복 → { ok: true } | NOT_IN_GAME.  두 사람 모두 game_over(reason 'surrender') — 항복자는 youWon false, 상대는 true.
  *                                                 랭킹전(공개 방 · 빠른 매칭): 항복자 −20 MMR · 패배 +1 · 연승 0, 상대 +25 MMR · 승리 +1 · 연승 +1 을 서버가 한 번에 기록.  친선 비밀방: 기록 없음.
@@ -67,6 +69,7 @@
  *                 record = { nickname, wins, losses, games, streak, maxStreak, mmr } — 받는 사람의 계정 서버 전적 (이번 판까지 반영)
  *                 voided = 'EARLY_END'(1라운드가 끝나기 전 항복 · 끊김) | 'PAIR_LIMIT'(같은 두 계정이 하루 3판을 넘김) | null — 무효면 MMR · 전적 · 탄피 보상 없음 (참가비는 환불)
  *                 reward = { brass, refunded } 서버 지갑이 이 판에 지급한 탄피 · 돌려준 참가비,  wallet = 정산 뒤 지갑 (거울을 맞춘다)
+ *   rematch_state { code, status: 'requested' | 'left' | 'expired' }   끝난 친선전의 두 사람에게만 (game_over 의 rematch: true 면 신청할 수 있다)
  *   opponent_status { code, connected: false, graceMs, until } | { code, connected: true }     receive_emote (보낸 객체 + code)     room_closed { code, reason }     session_replaced { code }
  *   오류 코드: BAD_REQUEST · RATE_LIMITED · AUTH_REQUIRED · ALREADY_IN_ROOM · ROOM_NOT_FOUND · ROOM_FULL · OWN_ROOM · HOST_AWAY · ACCOUNT_BUSY(이 계정이 다른 접속으로 이미 방 · 대기열에 있다) · STALE_ACTION(같은 상태에 대한 중복 입력) · INVALID_TIER · NOT_IN_GAME · INVALID_ACTION · SERVER_BUSY · SERVER_ERROR · (엔진) NOT_YOUR_TURN · INVALID_TARGET · INVALID_ITEM …
  *
@@ -559,6 +562,7 @@ export function createGameServer(options = {}) {
     surrender: rooms.surrender,
     leave_room: (socket) => (socket.data.where?.kind === 'queue' ? matchmaker.leaveQueue(socket) : rooms.leaveRoom(socket)), // 대기 중이면 대기열에서, 아니면 방에서
     rejoin_room: needUser(guarded(rooms.rejoinRoom)), // 좌석 토큰 + 그 좌석의 계정
+    rematch: needUser(paced(rooms.rematch)), // 친선전 재대결 (새 방을 만들므로 방 만들기 횟수에 든다)
     game_action: rooms.gameAction,
     send_emote: rooms.sendEmote,
   };
@@ -587,7 +591,7 @@ export function createGameServer(options = {}) {
   });
 
   io.on('connection', (socket) => {
-    socket.data = { ip: socket.data.ip, where: null, win: { start: 0, n: 0 }, lastEmote: 0, user: null, authReady: Promise.resolve() };
+    socket.data = { ip: socket.data.ip, where: null, back: null, win: { start: 0, n: 0 }, lastEmote: 0, user: null, authReady: Promise.resolve() };
     const auth = socket.handshake.auth;
     if (auth && typeof auth === 'object' && typeof auth.token === 'string') {
       socket.data.authReady = authSocket(socket, auth.token).catch((err) => { cfg.onError(err); }); // 틀린 토큰이면 손님 소켓 (연결은 끊지 않는다)

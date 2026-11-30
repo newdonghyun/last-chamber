@@ -9,6 +9,8 @@
  *   · 항복(surrender): 진행 중인 판에서 내가 패배로 끝낸다 — 랭킹전이면 항복자 −20 · 상대 +25 를 서버가 정산하고 둘 다 game_over(reason 'surrender'), 친선 비밀방이면 기록 없이 상대 승리
  *   · 방마다 GameEngine 하나 — 서버 권위. 좌석(P1 · P2)은 서버가 소켓에 붙이고, 각자에게는 자기 시점의 상태와 로그만 보낸다
  *   · 20초 턴 타이머(0초가 되면 서버가 대신 격발) · 15초 연결 끊김 부전승 · 친구를 기다리는 방의 10분 만료 · 끝난 판 결과 60초 보관
+ *   · 친선전 재대결(rematch): 친선 비밀방은 판이 끝난 뒤 2분 동안 두 사람의 연결을 기억한다 — 둘 다 청하면 같은 두 사람으로 새 비밀방을 열어 바로 시작,
+ *     한쪽이 자리를 뜨면(연결 끊김) 상대에게 rematch_state 'left', 시간이 지나면 'expired'. 랭킹전은 재대결이 없다
  *   · 이모트(send_emote) 중계 · 클라이언트가 보낸 프로필의 모양 검사(cleanProfile) · 로그인한 소켓은 서버가 확인한 닉네임으로(profileOf)
  *   · 랭킹 어뷰징 방지: 1라운드가 끝나기 전에 항복 · 연결 끊김으로 끝난 판(EARLY_END)과, 같은 두 계정이 하루(한국 시간)에 PAIR_LIMIT 판을 넘겨 만난 판(PAIR_LIMIT)은
  *     MMR · 전적 · 탄피 보상을 모두 무효로 한다 (참가비는 돌려준다) — game_over 의 voided 로 알린다.
@@ -38,12 +40,14 @@ export const TURN_MS = 20_000; // 턴 제한
 export const GRACE_MS = 15_000; // 연결이 끊긴 뒤 돌아올 수 있는 시간
 export const ROOM_TTL_MS = 10 * 60_000; // 상대를 기다리는 방(공개 · 비밀)이 살아 있는 시간
 export const RESULT_TTL_MS = 60_000; // 끝난 판의 결과를 늦게 돌아온 사람에게 다시 알려 줄 수 있는 시간
+export const REMATCH_MS = 2 * 60_000; // 친선전이 끝난 뒤 재대결을 청할 수 있는 시간
 /** createGameServer 의 설정(cfg) 중 이 파일이 읽는 값의 기본값 — options 로 덮어쓸 수 있다 (예: 테스트에서 turnMs: 250) */
 export const ROOM_DEFAULTS = Object.freeze({
   turnMs: TURN_MS,
   graceMs: GRACE_MS,
   roomTtlMs: ROOM_TTL_MS,
   resultTtlMs: RESULT_TTL_MS,
+  rematchMs: REMATCH_MS, // 끝난 친선 비밀방은 결과 보관 대신 이만큼 남는다
   maxRooms: 5000,
   emoteGapMs: 500, // 이모트 최소 간격
   hostAwayMs: 5 * 60_000, // 친선 비밀방의 방장이 자리를 비워도(초대 링크를 보내러 다른 앱으로 · 연결 끊김) 방을 남겨 두는 시간
@@ -170,6 +174,7 @@ export function createRoomManager({ io, cfg, log, guard, tiers, users = null, wa
   // userId: 앉을 때 로그인한 유저 (재접속으로 소켓이 바뀌어도 좌석의 주인은 그대로 — 판 결과는 이 유저에게 기록된다)
   const makeSeat = (id, socket, profile, paid = 0) => ({ id, token: makeToken(), socketId: socket.id, userId: socket.data.user?.id ?? null, profile, paid, connected: true, graceTimer: null, graceUntil: 0 }); // paid = 대기열에서 서버가 미리 받은 참가비
   const attach = (socket, room) => {
+    leaveRematch(socket); // 다른 방에 앉으면 지난 판의 재대결은 접은 것
     socket.data.where = { kind: 'room', code: room.code };
     socket.join(roomChannel(room.code));
     socket.leave(LOBBY_CHANNEL); // 방에 앉으면 로비 목록은 더 받지 않는다
@@ -285,6 +290,7 @@ export function createRoomManager({ io, cfg, log, guard, tiers, users = null, wa
     return {
       code: room.code, mode: room.mode, ranked: isRanked(room), tier: room.tier, fee, prize, winner: room.result.winner, youWon: won, reason: room.result.reason, payout: won && !room.voided ? prize : 0,
       score: { you: view.me.wins, opponent: view.opponent.wins }, players, ...(record ? { record } : {}), ...(Number.isFinite(mmrDelta) ? { mmrDelta } : {}),
+      ...(room.mode === 'private' ? { rematch: Boolean(otherSeat(room, seat).backId) } : {}), // 친선전: 상대가 남아 있어 재대결을 청할 수 있는가
       voided: room.voided ?? null, // 'EARLY_END' | 'PAIR_LIMIT' | null — 무효면 MMR · 전적 · 탄피 보상이 없다 (참가비는 환불)
       ...(reward ? { reward, wallet: wallets?.view(seat.userId) ?? null } : {}),
     };
@@ -378,14 +384,96 @@ export function createRoomManager({ io, cfg, log, guard, tiers, users = null, wa
     room.voided = judge(room, reason);
     recordResults(room); // game_over 보다 먼저 — 알림에 갱신된 전적이 실린다
     payoutBrass(room);
+    const friendly = room.mode === 'private';
+    if (friendly) {
+      for (const seat of room.seats) { // 재대결을 위해 지금 이 판을 보고 있는 연결을 기억해 둔다 (game_over 에 실리므로 먼저)
+        const socket = socketOf(seat);
+        seat.backId = seatedIn(socket, room) && socket.connected ? socket.id : null;
+        seat.wants = false;
+        if (seat.backId) socket.data.back = room.code;
+      }
+    }
     for (const seat of room.seats) {
       emitTo(room, seat, 'game_over', overPayload(room, seat));
       release(socketOf(seat), room.code); // 방 채널에서 나가고 다시 대기열 · 방에 들어갈 수 있다
       seat.socketId = null; // 끝난 판은 어떤 소켓과도 이어 두지 않는다 (늦게 돌아온 사람은 rejoin_room 으로 결과만 다시 받는다)
     }
     log('판 종료', room.code, room.tier, reason);
-    room.ttlTimer = setTimeout(() => rooms.delete(room.code), cfg.resultTtlMs); // 늦게 돌아온 사람에게 결과를 다시 알려 줄 시간
+    room.ttlTimer = setTimeout(() => guard(() => discard(room)), friendly ? cfg.rematchMs : cfg.resultTtlMs); // 늦게 돌아온 사람에게 결과를 다시 알려 줄 시간 (친선전은 재대결 시간)
     room.ttlTimer.unref?.();
+  }
+
+  // ── 친선전 재대결 ──
+  /** 끝난 방을 치운다 — 재대결을 기다리던 사람에게는 시간이 지났다고 알린다 */
+  function discard(room) {
+    if (rooms.get(room.code) !== room) return;
+    for (const seat of room.seats) {
+      tellRematch(room, seat, 'expired');
+      const socket = seat.backId ? io.sockets.sockets.get(seat.backId) : undefined;
+      if (socket?.data.back === room.code) socket.data.back = null;
+    }
+    rooms.delete(room.code);
+  }
+
+  /** 끝난 친선방의 이 좌석이 아직 보고 있는 연결에게만: 'requested'(상대가 재대결을 청함) | 'left' | 'expired' */
+  function tellRematch(room, seat, status) {
+    const socket = seat.backId ? io.sockets.sockets.get(seat.backId) : undefined;
+    if (socket?.data.back === room.code) socket.emit('rematch_state', { code: room.code, status });
+  }
+
+  /** 이 연결이 지난 친선전의 자리를 떴다 (끊김 · 나가기 · 다른 방) → 상대에게 알린다 */
+  function leaveRematch(socket) {
+    const code = socket?.data.back;
+    if (!code) return;
+    socket.data.back = null;
+    const room = rooms.get(code);
+    const seat = room?.status === 'over' ? room.seats.find((s) => s.backId === socket.id) : undefined;
+    if (!seat) return;
+    seat.backId = null;
+    seat.wants = false;
+    tellRematch(room, otherSeat(room, seat), 'left');
+  }
+
+  /**
+   * rematch({ code, token }): 끝난 친선전의 좌석 token 으로 재대결을 청한다. 둘 다 청하면 같은 두 사람으로 새 비밀방을 열어 바로 시작한다 (match_found 의 code 가 새 방).
+   *   → { ok, status: 'waiting' }  상대에게 rematch_state 'requested'
+   *   → { ok, status: 'started', code }
+   *   → ROOM_NOT_FOUND(시간이 지남) · OPPONENT_LEFT · ALREADY_IN_ROOM · ACCOUNT_BUSY · SERVER_BUSY
+   */
+  function rematch(socket, payload) {
+    const old = rooms.get(cleanCode(payload?.code));
+    const seat = old?.seats.find((s) => sameToken(s.token, payload?.token));
+    if (!seat || old.mode !== 'private' || old.status !== 'over' || !ownsSeat(socket, seat)) return fail('ROOM_NOT_FOUND');
+    if (socket.data.where) return fail('ALREADY_IN_ROOM');
+    if (accountBusy(socket)) return fail('ACCOUNT_BUSY');
+    if (socket.data.back !== old.code) leaveRematch(socket);
+    seat.backId = socket.id; // 끊겼다 다시 붙은 연결이면 새 연결로
+    seat.wants = true;
+    socket.data.back = old.code;
+
+    const opp = otherSeat(old, seat);
+    const friend = opp.backId ? io.sockets.sockets.get(opp.backId) : undefined;
+    const alone = () => { seat.wants = false; return fail('OPPONENT_LEFT'); }; // 거절한 신청은 남기지 않는다 (나중에 혼자 시작되지 않게)
+    if (!friend?.connected || friend.data.back !== old.code) return alone();
+    if (!opp.wants) {
+      tellRematch(old, opp, 'requested');
+      return { ok: true, status: 'waiting' };
+    }
+    if (friend.data.where || !ownsSeat(friend, opp) || accountBusy(friend)) return alone();
+
+    clearTimeout(old.ttlTimer);
+    rooms.delete(old.code); // 지난 판의 방은 접고 (방 수 한도에 자리가 남는다)
+    socket.data.back = null;
+    friend.data.back = null;
+    const room = newRoom('private', old.tier);
+    if (!room) return fail('SERVER_BUSY');
+    const players = [[seat, socket], [opp, friend]].sort((a, b) => a[0].id.localeCompare(b[0].id)); // P1 · P2 그대로
+    for (const [prev, sock] of players) {
+      room.seats.push(makeSeat(prev.id, sock, profileOf(sock, prev.profile))); // 장착 스킨 · MMR 은 지금 서버 값
+      attach(sock, room);
+    }
+    startGame(room);
+    return { ok: true, status: 'started', code: room.code };
   }
 
   function startGame(room) {
@@ -584,6 +672,7 @@ export function createRoomManager({ io, cfg, log, guard, tiers, users = null, wa
     if (seated?.room.status === 'waiting') closeRoom(seated.room);
     else if (seated?.room.status === 'playing') forfeit(seated.room, seated.seat); // 나간 사람에게도 결과(game_over)를 준 뒤 finishGame 이 방 채널에서 내보낸다
     release(socket); // 어떤 경우든 방 채널에서 나간다
+    leaveRematch(socket); // 스스로 나갔으니 재대결도 없다
     return { ok: true };
   }
 
@@ -653,6 +742,7 @@ export function createRoomManager({ io, cfg, log, guard, tiers, users = null, wa
   }
 
   function onDisconnect(socket) { // 방에 앉아 있던 소켓이 끊겼을 때 (대기열에 있던 소켓은 matchmaker.onDisconnect)
+    leaveRematch(socket); // 결과 화면에서 자리를 떴다
     const seated = seatOfSocket(socket); // 방에 없거나, 이미 새 연결로 자리를 넘겨 준 옛 소켓이면 null
     if (!seated) return;
     const { room, seat } = seated;
@@ -689,5 +779,5 @@ export function createRoomManager({ io, cfg, log, guard, tiers, users = null, wa
     rooms.clear();
   }
 
-  return { createPrivateRoom, joinPrivateRoom, createPublicRoom, joinPublicRoom, publicRooms, startMatchedRoom, leaveRoom, surrender, rejoinRoom, resumeRoom, hostedRoomOf, seatedElsewhere, gameAction, sendEmote, onDisconnect, stats, shutdown };
+  return { createPrivateRoom, joinPrivateRoom, createPublicRoom, joinPublicRoom, publicRooms, startMatchedRoom, leaveRoom, surrender, rejoinRoom, resumeRoom, hostedRoomOf, seatedElsewhere, rematch, gameAction, sendEmote, onDisconnect, stats, shutdown };
 }

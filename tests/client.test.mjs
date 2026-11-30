@@ -829,7 +829,9 @@ function memoryStorage(initial = {}) {
   ok(/body\.is-result-open [^{]*\{ animation-play-state: paused !important; \}/.test(css.replace(/,\n/g, ', ')) && /classList\.add\('is-result-open'\)/.test(fn('showResult')) && /classList\.remove\('is-result-open'\)/.test(fn('closeResult')), '16 블러 뒤의 판 화면은 멈춰 둔다 (깜빡임 방지)');
   ok(app.includes('const net = outcome.total + (outcome.refunded ?? 0) - fee;') && /tweenNumber\(el\.rewardTotal, 0, net, \{ format: shellText/.test(fn('showReward')), '16 탄피는 참가비 · 환불을 반영한 증감');
   ok(/!el\.result\.open/.test(app.match(/const onGameScreen = [^\n]*/)?.[0] ?? '') && app.includes('if (el.title.open || el.result.open ||'), '16 결과가 떠 있으면 인게임 소리 · 단축키가 나지 않는다');
-  ok(/el\.btnAgain\.hidden = mode === 'ranked';/.test(fn('showResult')) && /if \(mode === 'practice'\) \{\s*rulesFirst\(\(\) => startGame\(\)\);/.test(fn('playAgain')) && /backToTitle\(\);\s*window\.dispatchEvent\(new CustomEvent\('lastchamber:open-lobby'\)\);/.test(fn('playAgain')) && lobby.includes("window.addEventListener('lastchamber:open-lobby', () => openLobby());"), '16 REMATCH: 연습 · 친선만 (연습은 새 판, 친선은 대전 로비)');
+  ok(/el\.btnAgain\.hidden = mode === 'ranked';/.test(fn('showResult')) && /if \(mode === 'practice'\) \{\s*rulesFirst\(\(\) => startGame\(\)\);/.test(fn('playAgain')) && /\}\s*pvpRematch\(\);/.test(fn('playAgain')), '16 REMATCH: 연습 · 친선만 (연습은 새 판, 친선은 같은 상대에게 신청)');
+  ok(/if \(mode === 'friendly'\) paintRematch\(pvpRematchState\(\)\);/.test(fn('showResult')) && /onRematch: \(state\) => \{ if \(el\.result\.open && el\.btnAgain\.dataset\.mode === 'friendly'\) paintRematch\(state\); \},/.test(app) && /pvpLeaveRematch\(\);[^\n]*\n\s*closeResult\(\);/.test(fn('backToTitle')), '16 친선 재대결: 상태를 화면에 · LOBBY 로 나가면 연결을 놓는다');
+  ok(/상대를 기다리는 중/.test(app) && /상대가 재대결을 원해요/.test(app) && /상대가 나갔어요/.test(app) && /\.result\.is-friendly \.reward-note:empty \{ display: block; \}/.test(css) && /\.result-link:disabled/.test(css), '16 재대결 안내 한 줄 (버튼이 밀리지 않게 자리를 잡아 둔다)');
   ok(/el\.btnDouble\.hidden = [^\n]*!adsReady/.test(fn('showReward')), '16 광고를 쓸 수 없는 곳에서는 광고 버튼이 없다');
 }
 

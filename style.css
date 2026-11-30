@@ -1978,9 +1978,11 @@ button.card:disabled::after { /* 사용 불가 빗금 */
   transition: color .2s, border-color .2s;
 }
 .result-link[hidden] { display: none; }
+.result-link.is-offered { color: #fff; border-bottom-color: #E5C158; } /* 상대가 재대결을 신청 */
+.result-link:disabled { cursor: default; color: #77746e; border-bottom-color: rgba(216, 213, 205, .12); }
 .result-link:focus-visible { outline: none; color: #fff; border-bottom-color: #fff; }
 .result-link:active { color: #fff; }
-@media (hover: hover) { .result-link:hover { color: #fff; border-bottom-color: currentColor; } }
+@media (hover: hover) { .result-link:hover:not(:disabled) { color: #fff; border-bottom-color: currentColor; } }
 @keyframes result-fade { from { opacity: 0; } }
 @keyframes result-title { from { opacity: 0; letter-spacing: .08em; text-indent: .08em; } }
 @keyframes result-rule { from { opacity: 0; transform: scaleX(0); } }
@@ -2009,6 +2011,7 @@ body.is-result-open :is(.app, .atmosphere) *::after { animation-play-state: paus
 .reward-note { margin: 0; min-height: 1.3em; text-align: center; font: 600 var(--fs-xs)/1.3 var(--font-ui); color: var(--ink-dim); }
 .reward-note.is-bad { color: #ffb3a8; }
 .reward-note:empty { display: none; }
+.result.is-friendly .reward-note:empty { display: block; } /* 친선전: 재대결 안내 자리를 잡아 두어 버튼이 밀리지 않게 */
 
 /* ── 상점 & 무기고 (코덱스 껍데기를 재사용) ───────────────────── */
 .store-shell { position: relative; }

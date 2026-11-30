@@ -1665,6 +1665,77 @@ async function phase6() {
 
 
 
+// ───────── Phase 17: 친선전 재대결 (같은 상대와 바로) ─────────
+async function phase17() {
+  const server = testServer({ quiet: true, onError, graceMs: 120 });
+  const port = await server.start(0, '127.0.0.1');
+  const [A, B, C] = [await player(port, '재대결A'), await player(port, '재대결B'), await player(port, '구경C')];
+  const over = (who, code) => who.waitFor('game_over', (p) => p.code === code);
+  const heard = (who) => who.inbox.filter((m) => m.event === 'rematch_state').map((m) => m.payload.status);
+
+  const made = await A.call('create_private_room', {});
+  await B.call('join_private_room', made.code);
+  const [a1, b1] = [await A.waitFor('match_found'), await B.waitFor('match_found')];
+  eq((await A.call('rematch', { code: a1.code, token: a1.token })).error, 'ROOM_NOT_FOUND', '98 진행 중인 판에는 재대결 신청이 없다');
+  await A.call('surrender');
+  eq([(await over(A, a1.code)).rematch, (await over(B, a1.code)).rematch], [true, true], '98 친선전이 끝나면 두 사람 모두 재대결을 신청할 수 있다');
+  eq([(await C.call('rematch', { code: a1.code, token: 'f'.repeat(32) })).error, (await C.call('rematch', { code: a1.code, token: b1.token })).error], ['ROOM_NOT_FOUND', 'ROOM_NOT_FOUND'], '98 좌석 토큰 · 계정이 맞아야 한다');
+
+  eq(await A.call('rematch', { code: a1.code, token: a1.token }), { ok: true, status: 'waiting' }, '99 한 사람만 신청하면 기다린다');
+  eq(await B.waitFor('rematch_state'), { code: a1.code, status: 'requested' }, '99 상대에게 신청이 알려진다');
+  eq(server.stats().playing, 0, '99 한쪽 신청만으로는 판이 열리지 않는다');
+  const started = await B.call('rematch', { code: a1.code, token: b1.token });
+  ok(started.ok && started.status === 'started' && started.code !== a1.code, '99 둘 다 신청하면 바로 새 방');
+  const [a2, b2] = [await A.waitFor('match_found', (p) => p.code === started.code), await B.waitFor('match_found', (p) => p.code === started.code)];
+  eq([a2.mode, a2.ranked, a2.you, b2.you, a2.opponent.profile.nickname, b2.opponent.profile.nickname, a2.resume], ['private', false, a1.you, b1.you, '재대결B', '재대결A', false], '99 같은 두 사람 · 같은 자리의 친선전');
+  await A.waitFor('state_update', (p) => p.code === started.code);
+  eq([server.stats().playing, server.stats().rooms], [1, 1], '99 지난 판의 방은 접고 새 방 하나만');
+  eq([(await A.call('game_action', { type: 'shoot', target: 'nowhere' })).error !== 'NOT_IN_GAME', heard(C)], [true, []], '99 새 판에 바로 앉아 있고, 남에게는 아무것도 가지 않는다');
+
+  // 100. 상대가 결과 화면을 떠나면 알려 주고, 거절된 신청은 남지 않는다
+  await A.call('surrender');
+  await Promise.all([over(A, started.code), over(B, started.code)]);
+  B.socket.close();
+  await A.waitFor('rematch_state', (p) => p.code === started.code && p.status === 'left');
+  eq((await A.call('rematch', { code: started.code, token: a2.token })).error, 'OPPONENT_LEFT', '100 상대가 나갔으면 OPPONENT_LEFT');
+  const B2 = await client(port, { token: B.account.token });
+  eq(await B2.call('rematch', { code: started.code, token: b2.token }), { ok: true, status: 'waiting' }, '100 돌아온 상대의 신청: 거절됐던 내 신청으로 혼자 시작되지 않는다');
+  await A.waitFor('rematch_state', (p) => p.code === started.code && p.status === 'requested');
+  const third = await A.call('rematch', { code: started.code, token: a2.token });
+  eq([third.status, server.stats().playing], ['started', 1], '100 다시 둘 다 신청하면 시작');
+
+  // 101. 판 도중 나가기 → 남은 사람에게 left · 연결 끊김 부전승 → 처음부터 신청할 수 없다
+  await B2.waitFor('match_found', (p) => p.code === third.code);
+  await B2.call('leave_room');
+  await A.waitFor('rematch_state', (p) => p.code === third.code && p.status === 'left');
+  const [D, E] = [await player(port, '끊김D'), await player(port, '남음E')];
+  const r = await D.call('create_private_room', {});
+  await E.call('join_private_room', r.code);
+  await E.waitFor('match_found');
+  D.socket.close();
+  eq((await E.waitFor('game_over', (p) => p.code === r.code, 3000)).rematch, false, '101 끊겨서 진 상대와는 재대결할 수 없다');
+
+  // 102. 랭킹전에는 재대결이 없다
+  const [F, G] = [await player(port, '랭킹F'), await player(port, '랭킹G')];
+  const [mF, mG] = await queueMatch(F, G);
+  await F.call('surrender');
+  eq(['rematch' in (await over(F, mF.code)), (await G.call('rematch', { code: mG.code, token: mG.token })).error], [false, 'ROOM_NOT_FOUND'], '102 랭킹전은 재대결 없음');
+  await server.stop();
+
+  // 103. 신청 시간이 지나면 expired
+  const short = testServer({ quiet: true, onError, rematchMs: 150 });
+  const port2 = await short.start(0, '127.0.0.1');
+  const [H, J] = [await player(port2, '시간H'), await player(port2, '시간J')];
+  const room = await H.call('create_private_room', {});
+  await J.call('join_private_room', room.code);
+  const mH = await H.waitFor('match_found');
+  await H.call('surrender');
+  await H.call('rematch', { code: mH.code, token: mH.token });
+  eq((await H.waitFor('rematch_state', (p) => p.status === 'expired')).code, mH.code, '103 시간이 지나면 알린다');
+  eq([(await H.call('rematch', { code: mH.code, token: mH.token })).error, short.stats().rooms], ['ROOM_NOT_FOUND', 0], '103 지난 방은 치운다');
+  await short.stop();
+}
+
 try {
   await phase1();
   await phase2();
@@ -1682,6 +1753,7 @@ try {
   await phase14();
   await phase15();
   await phase16();
+  await phase17();
 } catch (err) {
   fails.push(`테스트 중단: ${err.message}`);
   console.log(`  ✗ 테스트 중단: ${err.stack ?? err.message}`);

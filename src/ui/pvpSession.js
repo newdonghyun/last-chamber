@@ -9,6 +9,8 @@
  *   · 도발: app.js 가 쏘는 document 'lastchamber:taunt-out' → send_emote / 서버의 receive_emote → document 'lastchamber:taunt-in'.
  *   · 참가비 차감 · 전적/MMR/상금 정산은 app.js 가 initPvp 로 넘겨 준 PlayerProfile 로 한다 (같은 인스턴스 → 탄피 배지가 어긋나지 않는다).
  *     모드별: 랭킹전(무작위 매칭 · match.ranked) → recordRanked(서버 기록으로 랭킹 MMR · 전적 · 연승을 맞춤) / 친선전(방 코드) → recordFriendly(탄피만).
+ *   · 친선전 재대결: 정산한 뒤에도 소켓을 두고(pvpRematchState) rematch 를 보낸다. 둘 다 신청해 새 match_found 가 오면 같은 소켓으로 'pvp:start' 를 다시 낸다.
+ *     결과 화면을 떠나면(pvpLeaveRematch) 소켓을 끊는다 → 상대에게 서버가 'left' 를 알린다.
  *   · 이벤트 이름은 server/index.js 규약 그대로: state_update · game_over · opponent_status · receive_emote · room_closed · session_replaced · match_found(재접속 때 다시 옴).
  *
  * 수신 가드: 모든 인게임 이벤트(state_update · game_over · opponent_status · receive_emote · match_found · room_closed · session_replaced)는
@@ -31,6 +33,9 @@ const OVER_WAIT_MS = 2500; // 승패는 갈렸는데 game_over(상금)가 아직
 let hooks = null; // { profile, onStart, onUpdate, onNotice, onAbort }
 let S = null; // 지금(또는 방금 끝난) 세션
 let lastState = null; // 가장 최근에 받은 상태 (세션이 바뀌어도 유지)
+let standby = null; // 끝난 친선전의 재대결 대기 { socket, code, token, status, off }
+// 서버의 rematch_state → 화면 상태: 'open' 신청 가능 · 'waiting' 내가 신청 · 'offered' 상대가 신청 · 'retry' 신청이 닿지 않음 · 'offline' · 'left' · 'expired'
+const REMATCH_STATE = Object.freeze({ requested: 'offered', left: 'left', expired: 'expired' });
 
 /** app.js 가 한 번 부른다. profile = PlayerProfile · onStart() = 첫 상태가 왔으니 판을 열어라 · onUpdate() = 새 상태/결과 · onNotice(text, tone) · onAbort(text) = 시작하지 못함 */
 export function initPvp(h) {
@@ -99,7 +104,9 @@ function bind(s) {
     voided: m?.voided === 'EARLY_END' || m?.voided === 'PAIR_LIMIT' ? m.voided : null, // 서버가 무효로 판정한 판 (MMR · 전적 · 탄피 보상 없음)
     reward: m?.reward && Number.isFinite(m.reward.brass) ? { brass: Math.max(0, Math.floor(m.reward.brass)), refunded: Math.max(0, Math.floor(m.reward.refunded) || 0) } : null, // 서버 지갑이 지급한 탄피
     wallet: m?.wallet && typeof m.wallet === 'object' ? m.wallet : null, // 정산 뒤 서버 지갑 (이 기기의 거울을 맞춘다)
+    rematch: m?.rematch === true, // 친선전: 상대가 남아 있어 재대결을 신청할 수 있다
   }));
+  on('rematch_state', (m) => { s.rematch = REMATCH_STATE[m?.status] ?? s.rematch; }); // 내 화면이 마지막 연출 중일 때 상대가 먼저 신청 · 이탈한 경우
   on('opponent_status', (m) => onOpponent(s, m));
   on('receive_emote', ({ code: _room, ...emote }) => document.dispatchEvent(new CustomEvent(TAUNT_IN, { detail: emote }))); // 방 코드는 떼고 도발 모양만
   on('match_found', (m) => { if (m?.token) s.token = m.token; }); // 재접속 때 다시 오는 match_found
@@ -328,12 +335,74 @@ export async function pvpSettle(won) {
     outcome = hooks.profile.recordFriendly(won, { brass, reward: managed && fee === 0 ? over.reward.brass : null });
   }
   if (managed) hooks.profile.adoptWallet(over.wallet); // 지갑의 원본은 서버 — 거울을 맞춘다 (위에서 더한 탄피는 이 값으로 덮인다)
-  pvpEnd();
+  if (!ranked && over?.rematch && S === s && !s.closed && s.socket.connected) holdForRematch(s);
+  else pvpEnd();
   return { ...outcome, brass: managed ? hooks.profile.brass : outcome.brass, refunded: over?.reward?.refunded ?? 0, pvp: { tier: s.match.tier, mode: s.match.mode, ranked, fee, payout, record } };
+}
+
+// ───────── 친선전 재대결 ─────────
+
+/** 판 리스너는 떼되 소켓은 남겨 재대결을 기다린다 */
+function holdForRematch(s) {
+  for (const off of s.off) off();
+  s.off = [];
+  s.closed = true;
+  wake(s);
+  const r = { socket: s.socket, code: s.code, token: s.token, status: s.rematch ?? 'open', off: [] };
+  standby = r;
+  const on = (event, fn) => {
+    const guarded = (arg) => { if (standby === r) fn(arg); };
+    r.socket.on(event, guarded);
+    r.off.push(() => r.socket.off(event, guarded));
+  };
+  on('rematch_state', (m) => {
+    const next = m?.code === r.code ? REMATCH_STATE[m.status] : null;
+    if (next && !(next === 'offered' && r.status === 'waiting')) setRematch(r, next); // 서로 동시에 눌렀으면 곧 시작된다
+  });
+  on('match_found', (m) => { // 둘 다 신청했다 → 같은 소켓으로 새 판
+    if (typeof m?.code !== 'string' || m.code === r.code || m.mode !== 'private') return;
+    dropStandby({ keepSocket: true });
+    window.dispatchEvent(new CustomEvent('pvp:start', { detail: { match: m, socket: r.socket } }));
+  });
+  on('disconnect', (reason) => {
+    setRematch(r, 'offline');
+    if (reason === 'io server disconnect') r.socket.connect();
+  });
+  on('connect', () => { if (r.status === 'offline') setRematch(r, 'open'); });
+}
+
+function setRematch(r, status) {
+  r.status = status;
+  hooks.onRematch?.(status);
+}
+
+function dropStandby({ keepSocket = false } = {}) {
+  const r = standby;
+  if (!r) return;
+  standby = null;
+  for (const off of r.off) off();
+  if (!keepSocket) r.socket.disconnect();
+}
+
+/** 재대결 상태 — null 이면 신청할 수 없는 판 */
+export const pvpRematchState = () => standby?.status ?? null;
+/** 결과 화면을 떠난다 (상대에게는 서버가 알린다) */
+export const pvpLeaveRematch = () => dropStandby();
+
+/** 같은 상대에게 재대결 신청 — 결과는 hooks.onRematch(상태)로, 성사되면 'pvp:start' 로 */
+export function pvpRematch() {
+  const r = standby;
+  if (!r || !r.socket.connected || !['open', 'offered', 'retry'].includes(r.status)) return;
+  setRematch(r, 'waiting');
+  r.socket.timeout(ACK_MS).emit('rematch', { code: r.code, token: r.token }, (err, res) => {
+    if (standby !== r || (!err && res?.ok)) return; // 성사되면 match_found 가 먼저 와서 standby 는 이미 비었다
+    setRematch(r, res?.error === 'OPPONENT_LEFT' ? 'left' : res?.error === 'ROOM_NOT_FOUND' ? 'expired' : 'retry');
+  });
 }
 
 /** 리스너를 떼고 소켓을 끊는다 (여러 번 불러도 안전). 서버는 끊김을 보고 방을 정리한다 */
 export function pvpEnd() {
+  dropStandby();
   const s = S;
   if (!s || s.closed) return;
   s.closed = true;

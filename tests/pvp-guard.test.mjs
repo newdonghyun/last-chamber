@@ -3,6 +3,7 @@
 //   ① 지금 세션이고 ② 닫히지 않았고 ③ 이벤트의 방 코드가 내 방과 같을 때만 처리한다 — 다른 방 · 코드 없는 · 끝난 판의 이벤트는 화면 갱신 · 도발 · 알림 없이 버린다.
 //   blur · 숨김에는 아무것도 끊지 않는다. 연결이 끊겼다 다시 붙으면 rejoin_room 으로 자리를 되찾는다.
 //   pvpSettle(): 서버 지갑이 정산한 판은 이 기기에서 다시 계산하지 않는다 (참가비 feePaid · 서버 보상 reward · 거울 wallet) · 무효 판(voided)은 MMR · 보상 없이 안내만.
+//   재대결: 친선전은 정산 뒤 소켓을 두고 rematch 를 보낸다 — 새 match_found 가 오면 같은 소켓으로 다음 판, 화면을 떠나면 끊는다.
 //   pvpSurrender(): 항복 요청은 서버에 surrender 로만 보낸다 — 승패는 서버의 game_over(reason 'surrender')로만 정해지고, 끝난 판 · 연결 없음 · 시간 초과는 판을 건드리지 않는다.
 const T0 = performance.now();
 let pass = 0;
@@ -13,7 +14,7 @@ const eq = (got, want, name) => ok(JSON.stringify(got) === JSON.stringify(want),
 // pvpSession 이 쓰는 브라우저 전역만 흉내 (window · document 이벤트)
 globalThis.window = new EventTarget();
 globalThis.document = new EventTarget();
-const { initPvp, pvpEnd, pvpOver, pvpMode, pvpEngine, pvpSurrender, pvpSettle } = await import('../src/ui/pvpSession.js');
+const { initPvp, pvpEnd, pvpOver, pvpMode, pvpEngine, pvpSurrender, pvpSettle, pvpRematch, pvpRematchState, pvpLeaveRematch } = await import('../src/ui/pvpSession.js');
 
 class FakeSocket {
   handlers = new Map();
@@ -33,7 +34,7 @@ class FakeSocket {
   count() { return [...this.handlers.values()].reduce((n, set) => n + set.size, 0); }
 }
 
-const calls = { start: 0, update: 0, notice: [], spent: [], ranked: [], friendly: [], voided: [], adopted: [] };
+const calls = { start: 0, update: 0, notice: [], spent: [], ranked: [], friendly: [], voided: [], adopted: [], rematch: [] };
 initPvp({
   profile: {
     activeLoadout: () => ({ gun: 'steel', table: 'obsidian', flame: 'native' }),
@@ -47,6 +48,7 @@ initPvp({
   onStart: () => { calls.start += 1; },
   onUpdate: () => { calls.update += 1; },
   onNotice: (text) => calls.notice.push(text),
+  onRematch: (state) => calls.rematch.push(state),
   onAbort: () => {},
 });
 const taunts = [];
@@ -202,6 +204,66 @@ const startMatch = (code, extra = {}) => {
   const adoptedBefore = calls.adopted.length;
   await pvpSettle(true);
   eq([calls.ranked.at(-1)[1].brass, calls.ranked.at(-1)[1].reward, calls.adopted.length], [360, null, adoptedBefore], '10 서버 지갑이 정산하지 않은 판은 예전 방식 (거울 맞춤 없음)');
+}
+
+// 친선전 재대결
+{
+  const friendly = { mode: 'private', ranked: false, fee: 0, prize: 0, tier: 'free' };
+  const finishFriendly = async (code, extra = {}, before = () => {}) => {
+    const socket = startMatch(code, { ...friendly, token: `tok-${code}` });
+    before(socket);
+    socket.fire('game_over', { code, youWon: true, payout: 0, reason: 'normal', rematch: true, ...extra });
+    await pvpSettle(true);
+    return socket;
+  };
+
+  const s1 = await finishFriendly('RM1');
+  eq([s1.connected, pvpRematchState(), pvpMode()], [true, 'open', 'friendly'], '11 친선전: 정산 뒤에도 소켓을 두고 재대결을 기다린다');
+  s1.fire('rematch_state', { code: 'ZZZZ', status: 'left' });
+  eq(pvpRematchState(), 'open', '11 다른 방의 rematch_state 는 버린다');
+  pvpRematch();
+  pvpRematch();
+  eq([s1.payloads.filter(([e]) => e === 'rematch'), pvpRematchState()], [[['rematch', { code: 'RM1', token: 'tok-RM1' }]], 'waiting'], '11 신청은 좌석 토큰으로 한 번만');
+  const before = { start: calls.start, disconnects: s1.disconnects };
+  s1.fire('match_found', { code: 'RM2', mode: 'private', ranked: false, tier: 'free', fee: 0, prize: 0, you: 'P1', token: 'tok-RM2', opponent: { id: 'P2', profile: {} } });
+  s1.fire('state_update', state('RM2'));
+  eq([calls.start - before.start, s1.disconnects - before.disconnects, pvpRematchState(), pvpOver()], [1, 0, null, null], '11 둘 다 신청 → 같은 소켓으로 새 판 (결과 · 대기는 비운다)');
+  s1.fire('game_over', { code: 'RM2', youWon: false, payout: 0, reason: 'normal', rematch: true });
+  await pvpSettle(false);
+  s1.fire('rematch_state', { code: 'RM2', status: 'requested' });
+  eq([pvpRematchState(), calls.rematch.at(-1)], ['offered', 'offered'], '11 상대의 신청을 화면에 알린다');
+  pvpLeaveRematch();
+  eq([s1.connected, pvpRematchState(), s1.count()], [false, null, 0], '11 결과 화면을 떠나면 소켓을 끊고 리스너를 남기지 않는다');
+
+  await finishFriendly('RM3', {}, (socket) => socket.fire('rematch_state', { code: 'RM3', status: 'requested' }));
+  eq(pvpRematchState(), 'offered', '12 마지막 연출 중에 온 신청도 놓치지 않는다');
+  pvpLeaveRematch();
+
+  const s4 = await finishFriendly('RM4');
+  pvpRematch();
+  s4.acks.at(-1)(null, { ok: false, error: 'OPPONENT_LEFT' });
+  eq(pvpRematchState(), 'left', '12 상대가 나갔으면 left');
+  pvpEnd();
+  eq(s4.connected, false, '12 pvpEnd 는 재대결 대기도 정리한다');
+
+  const s5 = await finishFriendly('RM5');
+  pvpRematch();
+  s5.acks.at(-1)(new Error('timeout'));
+  eq(pvpRematchState(), 'retry', '12 신청이 닿지 않으면 다시 누를 수 있다');
+  s5.connected = false;
+  s5.fire('disconnect', 'transport close');
+  eq(pvpRematchState(), 'offline', '12 연결이 끊기면 offline');
+  s5.connected = true;
+  s5.fire('connect');
+  eq(pvpRematchState(), 'open', '12 다시 붙으면 신청할 수 있다');
+  pvpLeaveRematch();
+
+  const s6 = await finishFriendly('RM6', { rematch: false });
+  eq([s6.connected, pvpRematchState()], [false, null], '12 상대가 없으면 예전처럼 정리');
+  const s7 = startMatch('RM7');
+  s7.fire('game_over', { code: 'RM7', youWon: true, payout: 360, reason: 'normal', rematch: true });
+  await pvpSettle(true);
+  eq([s7.connected, pvpRematchState()], [false, null], '12 랭킹전은 재대결 없음');
 }
 
 const ms = Math.round(performance.now() - T0);
