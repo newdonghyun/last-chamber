@@ -49,6 +49,7 @@ import { avatarNode, paintAvatar } from './avatarArt.js'; // 프로필 아바타
 import { myLook, LOOK_CHANGED } from './myCard.js'; // 내 아바타 · 프레임 · 한 줄 소개
 import { openOnTap } from './rankerCard.js'; // 순위표에서 누른 유저의 프로필 창
 import { shopState, refreshShop, buyItem, SHOP_CHANGED } from './shopClient.js'; // 골드 불릿 전용 스킨
+import { installGunArt } from './gunArt.js'; // 골드 전용 총의 그림
 import { showVersus } from './versus.js'; // 매칭 성사(VS) 연출
 import { myStanding, rankText, rateText, topRank, STANDING_CHANGED } from './myStanding.js'; // 서버가 알려 준 내 순위
 import { changeNickname, fetchStanding } from './accountApi.js'; // 닉네임 변경은 서버가 players 를 바로 UPDATE (다른 계정이 쓰는 닉네임이면 거절)
@@ -346,6 +347,7 @@ let tauntFxTimer = 0;
 let lastTauntInAt = -Infinity; // 마지막으로 재생한 '상대의 도발' 시각
 let boardGen = 0; // 순위표 요청 번호 — 늦게 도착한 이전 응답이 최신 화면을 덮지 않게
 const skinDefaults = readSkinDefaults(); // style.css :root 의 기본 스킨 값 — 기본 스킨 카드 미리보기에 쓴다 (인라인 덮어쓰기 전에 읽어 둠)
+installGunArt(el.gun.querySelector('svg')); // 골드 전용 총 그림 (상점 미리보기는 이 SVG 를 복제한다)
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // 연출 단계 대기: 정해진 시간이 지난 뒤에도 일시정지(도감 · 탭 이탈) 중이면 풀릴 때까지 다음 단계로 넘어가지 않는다

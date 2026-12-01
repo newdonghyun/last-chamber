@@ -259,8 +259,6 @@
                     <radialGradient id="gv-hot">
                       <stop offset="0" stop-color="#fff0c0"/><stop offset=".45" stop-color="#ff8a1f" stop-opacity=".8"/><stop offset="1" stop-color="#ff3d00" stop-opacity="0"/>
                     </radialGradient>
-                    <radialGradient id="gv-nebula-a"><stop offset="0" stop-color="#ff4fd8" stop-opacity=".85"/><stop offset="1" stop-color="#ff4fd8" stop-opacity="0"/></radialGradient>
-                    <radialGradient id="gv-nebula-b"><stop offset="0" stop-color="#4fe4ff" stop-opacity=".8"/><stop offset="1" stop-color="#4fe4ff" stop-opacity="0"/></radialGradient>
                     <clipPath id="gv-cyl-clip"><rect x="118" y="113" width="46" height="42" rx="7"/></clipPath>
                   </defs>
                   <g transform="translate(-20 -14)">
@@ -324,43 +322,6 @@
                         <rect x="118" y="121" width="46" height="2.4" fill="url(#gv-spec)"/>
                       </g>
                       <g class="gun-neon" aria-hidden="true"><path class="neon-glow" d="M123 115V153M159 115V153"/><path class="neon-line" d="M123 115V153M159 115V153"/></g>
-                      <!-- 골드 전용 스킨의 장식: 그 스킨의 --fx-* 가 1 일 때만 보인다 (style.css .gun-fx) -->
-                      <!-- 지옥불: 갈라진 틈의 용암 · 불티 · 총열 위 불꽃 -->
-                      <g class="gun-fx gun-fx-inferno" aria-hidden="true">
-                        <path class="fx-glow" d="M176 134l9-6 7 8 11-9 6 7 12-6 8 8 13-7 9 6 12-7 11 8 12-6 8 3M182 148l12-4 9 5 14-6 10 5 16-6 14 6 15-4 12 3M104 168l9-14-5-12 10-9-3-12 11-10M126 155l8-12-4-10 12-8-2-10M142 154l8-11 9 2 5-11M80 236l10-16-4-14 13-13-3-16M90 220l14 4 6 12" fill="none" stroke="#ff4d00" stroke-width="6" stroke-opacity=".55" stroke-linecap="round" stroke-linejoin="round"/>
-                        <path d="M176 134l9-6 7 8 11-9 6 7 12-6 8 8 13-7 9 6 12-7 11 8 12-6 8 3M182 148l12-4 9 5 14-6 10 5 16-6 14 6 15-4 12 3M104 168l9-14-5-12 10-9-3-12 11-10M126 155l8-12-4-10 12-8-2-10M142 154l8-11 9 2 5-11M80 236l10-16-4-14 13-13-3-16M90 220l14 4 6 12" fill="none" stroke="#ffd36b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-                        <ellipse class="fx-glow" cx="295" cy="131" rx="5" ry="18" fill="#ff7a1a" opacity=".85"/>
-                        <path d="M236 111c-5-8 3-11 1-20 9 6 12 13 8 20zM254 111c-4-6 3-9 2-15 7 5 8 10 5 15zM214 111c-3-5 2-7 1-12 6 4 7 8 4 12z" fill="#ff6a00" opacity=".9"/>
-                        <path d="M240 111c-2-4 1-6 1-10 4 3 5 7 3 10zM257 111c-2-3 1-5 1-8 3 2 4 5 2 8z" fill="#ffe08a"/>
-                        <g fill="#ffb347"><circle cx="196" cy="102" r="1.8"/><circle cx="224" cy="94" r="1.2"/><circle cx="247" cy="86" r="2.1"/><circle cx="268" cy="97" r="1.4"/><circle cx="284" cy="90" r="1.1"/><circle cx="162" cy="99" r="1.4"/><circle cx="302" cy="108" r="1.5"/></g>
-                      </g>
-                      <!-- 은하 성운: 성운 구름 · 별 · 실린더를 도는 고리 -->
-                      <g class="gun-fx gun-fx-nebula" aria-hidden="true">
-                        <ellipse cx="204" cy="130" rx="34" ry="19" fill="url(#gv-nebula-a)"/><ellipse cx="262" cy="136" rx="34" ry="17" fill="url(#gv-nebula-b)"/>
-                        <ellipse cx="138" cy="126" rx="28" ry="26" fill="url(#gv-nebula-a)"/><ellipse cx="100" cy="206" rx="26" ry="40" fill="url(#gv-nebula-b)"/>
-                        <g fill="#fff"><circle cx="184" cy="124" r="1.1"/><circle cx="196" cy="145" r=".8"/><circle cx="213" cy="119" r="1.4"/><circle cx="240" cy="145" r="1.2"/><circle cx="252" cy="122" r=".8"/><circle cx="276" cy="143" r="1.5"/><circle cx="287" cy="124" r=".9"/><circle cx="108" cy="124" r="1"/><circle cx="154" cy="119" r="1.2"/><circle cx="130" cy="149" r=".9"/><circle cx="92" cy="190" r="1.2"/><circle cx="112" cy="222" r="1.5"/><circle cx="84" cy="230" r=".9"/><circle cx="104" cy="177" r=".8"/></g>
-                        <path class="fx-glow" d="M228 119l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM147 138l1.600 4.4 4.4 1.600-4.4 1.6-1.600 4.4-1.6-4.4-4.400-1.600 4.4-1.6zM96 205l1.8 5 5 1.8-5 1.800-1.800 5-1.800-5-5-1.8 5-1.8z" fill="#fff"/>
-                        <ellipse cx="141" cy="134" rx="40" ry="12" transform="rotate(-20 141 134)" fill="none" stroke="#e2c8ff" stroke-width="1.8" opacity=".9"/>
-                        <circle cx="176" cy="119" r="4.5" fill="#7fe8ff" stroke="#fff" stroke-width="1"/>
-                      </g>
-                      <!-- 흑룡: 총열을 휘감는 황금 용 · 실린더의 용 눈 · 손잡이 비늘 -->
-                      <g class="gun-fx gun-fx-dragon" aria-hidden="true">
-                        <path d="M178 134q-12 2-12 12t14 7" fill="none" stroke="#f2c14e" stroke-width="3.500" stroke-linecap="round"/>
-                        <path d="M176 134C188 112 202 114 212 131S232 152 246 133S266 114 278 128" fill="none" stroke="#5e4416" stroke-width="10" stroke-linecap="round"/>
-                        <path d="M176 134C188 112 202 114 212 131S232 152 246 133S266 114 278 128" fill="none" stroke="#f2c14e" stroke-width="7.500" stroke-linecap="round"/>
-                        <path d="M176 134C188 112 202 114 212 131S232 152 246 133S266 114 278 128" fill="none" stroke="#7a5210" stroke-width="7.5" stroke-dasharray="1.200 3.800"/>
-                        <path d="M176 132C188 110 202 112 212 129S232 150 246 131S266 112 278 126" fill="none" stroke="#fff3bd" stroke-width="1.200" opacity=".85"/>
-                        <path d="M207 130l-3 11M246 134l2-12" fill="none" stroke="#f2c14e" stroke-width="4.200" stroke-linecap="round"/>
-                        <path d="M204 141l-6 3m6-3l-1 7m1-7l5 5M248 122l-6-3m6 3l0-8m0 8l6-4" fill="none" stroke="#fff0b0" stroke-width="1.600" stroke-linecap="round"/>
-                        <path d="M270 121c8-9 20-9 28-2l-9 4 12 5-13 3 8 8c-11 4-23 0-27-8z" fill="#f2c14e" stroke="#4a340f" stroke-width="1.200" stroke-linejoin="round"/>
-                        <path d="M276 119c-2-11 3-17 12-20-4 7-4 12-2 17zM285 117c2-8 7-12 13-13-4 4-5 9-5 13z" fill="#ffe9a0" stroke="#4a340f" stroke-width=".8"/>
-                        <circle class="fx-glow" cx="285" cy="126" r="2.600" fill="#ff2a2a"/>
-                        <path d="M297 124q10-8 8-18M295 136q12 4 15 16" fill="none" stroke="#ffd86a" stroke-width="1.300" stroke-linecap="round"/>
-                        <circle cx="141" cy="134" r="14" fill="#1b0508" stroke="#f2c14e" stroke-width="2.400"/>
-                        <path d="M130 134q11-10 22 0-11 10-22 0z" fill="#ff8a1a"/><ellipse cx="141" cy="134" rx="1.800" ry="6.500" fill="#1b0508"/>
-                        <circle cx="103" cy="206" r="9" fill="none" stroke="#f2c14e" stroke-width="2"/>
-                        <path d="M86 218q5 6 10 0q5 6 10 0q5 6 10 0M82 228q5 6 10 0q5 6 10 0q5 6 10 0M84 238q5 6 10 0q5 6 10 0M92 190q5 6 10 0q5 6 10 0" fill="none" stroke="#d9a82e" stroke-width="1.500"/>
-                      </g>
                       <!-- 레이저 조준선 (블러드 크롬 스킨에서만, 조준(.aim-up/.aim-down)할 때 켜짐: --gun-laser-opacity) -->
                       <g class="gun-laser" aria-hidden="true"><path class="laser-glow" d="M298 129H900"/><path class="laser-line" d="M298 129H900"/></g>
                       <!-- 총구 화염 · 연기 (.fire) -->

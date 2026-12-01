@@ -66,16 +66,29 @@ function gunVars({ metal, cyl, grip, hammer, accent, edge, rib, cap, flash, smok
   if (smoke) vars['--smoke-color'] = smoke;
   if (neon) { vars['--gun-neon'] = neon; vars['--gun-neon-opacity'] = '1'; }
   if (laser) { vars['--gun-laser'] = laser; vars['--gun-laser-opacity'] = '1'; }
-  if (fx) vars[`--fx-${fx}`] = '1'; // 총 그림 위의 전용 장식 (index.html .gun-fx-*)
+  if (fx) Object.assign(vars, { '--art-base': 'none', [`--art-${fx}`]: 'inline', '--pv-flash': '0' }); // 전용 그림 (src/ui/gunArt.js). 미리보기에서는 화염이 총구 장식을 가리지 않게 끈다
   return vars;
 }
 
 /** 상판 위의 금 · 균열 무늬 (0~100 좌표의 SVG 를 상판 크기에 맞춰 늘인다) — background 한 층으로 쓴다 */
 const surfaceLines = (inner) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none' fill='none' stroke-linecap='round' stroke-linejoin='round'>${inner}</svg>`)}") center / 100% 100% no-repeat`;
 const CRACKS = 'M-2 74L9 67L15 71L23 59L20 51L29 45L33 32L28 23L34 13L31 -2M23 59L33 63L39 75L50 79L52 91L60 102M102 22L91 29L88 40L77 43L73 56L80 63L75 76L83 88L80 102M29 45L40 42L45 49L53 47M77 43L68 35L71 24L65 17M9 67L7 55L13 49';
-const LAVA_LINES = surfaceLines(`<path d='${CRACKS}' stroke='#ff3d00' stroke-width='3.4' stroke-opacity='.45'/><path d='${CRACKS}' stroke='#ff7a1a' stroke-width='1.5' stroke-opacity='.8'/><path d='${CRACKS}' stroke='#ffe08a' stroke-width='.45' stroke-opacity='.75'/>`);
+const LAVA_LINES = surfaceLines(`<path d='${CRACKS}' stroke='#ff3d00' stroke-width='3.4' stroke-opacity='.3'/><path d='${CRACKS}' stroke='#ff7a1a' stroke-width='1.3' stroke-opacity='.62'/><path d='${CRACKS}' stroke='#ffe08a' stroke-width='.4' stroke-opacity='.55'/>`);
 const VEINS = 'M-2 30C14 34 18 18 30 23S46 45 58 41S80 20 102 28M17 -2C22 17 37 21 34 38S17 61 26 76S45 88 41 102M102 71C86 65 82 82 67 78S52 61 39 70S14 84 -2 80M30 23C37 15 46 15 51 -2M67 78C73 89 85 89 88 102M58 41C64 52 78 48 83 58S96 62 102 60';
-const GOLD_LINES = surfaceLines(`<path d='M-2 56C20 50 28 66 48 55S78 44 102 50M60 -2C58 14 72 24 68 38' stroke='#ffffff' stroke-opacity='.13' stroke-width='.8'/><path d='${VEINS}' stroke='#c9922a' stroke-width='1.1' stroke-opacity='.6'/><path d='${VEINS}' stroke='#fff1b8' stroke-width='.3' stroke-opacity='.55'/>`);
+const GOLD_LINES = surfaceLines(`<path d='M-2 56C20 50 28 66 48 55S78 44 102 50M60 -2C58 14 72 24 68 38' stroke='#ffffff' stroke-opacity='.13' stroke-width='.8'/><path d='${VEINS}' stroke='#c9922a' stroke-width='1' stroke-opacity='.45'/><path d='${VEINS}' stroke='#fff1b8' stroke-width='.28' stroke-opacity='.4'/>`);
+
+/** 상판 위의 장식 한 층 (SVG). keep = 비율 유지 위치 (xMidYMid · xMinYMin …) */
+const surfaceArt = (viewBox, inner, place, keep = 'xMidYMid') => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='${viewBox}' preserveAspectRatio='${keep} meet' fill='none' stroke-linecap='round' stroke-linejoin='round'>${inner}</svg>`)}") ${place} no-repeat`;
+const around = (n, make) => Array.from({ length: n }, (_, i) => make(i, (i * 360) / n)).join('');
+/** 네 모서리에 같은 장식 (왼쪽 위 모양 하나를 뒤집어 쓴다) */
+const corners = (inner, size) => [['xMinYMin', 'left top', ''], ['xMaxYMin', 'right top', 'matrix(-1 0 0 1 40 0)'], ['xMinYMax', 'left bottom', 'matrix(1 0 0 -1 0 40)'], ['xMaxYMax', 'right bottom', 'matrix(-1 0 0 -1 40 40)']]
+  .map(([keep, spot, flip]) => surfaceArt('0 0 40 40', `<g transform='${flip}'>${inner}</g>`, `${spot} / ${size} ${size}`, keep)).join(', ');
+// 용암: 실린더 문양 (약실 6개) + 모서리의 불가시
+const LAVA_EMBLEM = surfaceArt('0 0 100 100', `<g stroke='#ff7a1a' opacity='.42'><circle cx='50' cy='50' r='36' stroke-width='3.2' stroke-opacity='.22'/><circle cx='50' cy='50' r='36' stroke-width='.9' stroke-opacity='.75'/><circle cx='50' cy='50' r='41' stroke-width='1.4' stroke-opacity='.5' stroke-dasharray='1.5 5'/><circle cx='50' cy='50' r='10' stroke-width='1' stroke-opacity='.7'/>${around(6, (i, a) => `<g transform='rotate(${a} 50 50)'><circle cx='50' cy='28' r='8' stroke-width='1' stroke-opacity='.65'/><circle cx='50' cy='28' r='3' fill='#ff9a2a' fill-opacity='.45' stroke='none'/><path d='M50 4L53 12L50 10L47 12Z' fill='#ff7a1a' fill-opacity='.6' stroke='none'/></g>`)}</g>`, 'center / 86% 86%');
+const LAVA_CORNERS = corners(`<path d='M0 0L26 3L14 7L21 15L11 13L13 22L6 14L3 27Z' fill='#ff5a14' fill-opacity='.42'/><path d='M0 0L15 3L8 6L10 11L5 9L3 16Z' fill='#ffd36b' fill-opacity='.45'/>`, '26%');
+// 대리석: 금 룰렛 휠 + 아르데코 모서리
+const MARBLE_EMBLEM = surfaceArt('0 0 100 100', `<g stroke='#f0c96a' opacity='.36'><circle cx='50' cy='50' r='40' stroke-width='1.3' stroke-opacity='.85'/><circle cx='50' cy='50' r='34' stroke-width='.6' stroke-opacity='.7'/>${around(24, (i, a) => `<path d='M50 10.5V16' transform='rotate(${a} 50 50)' stroke-width='${i % 2 ? 0.6 : 1.8}' stroke-opacity='.75'/>`)}<circle cx='50' cy='50' r='23' stroke-width='.6' stroke-opacity='.55'/><path d='M50 19L54.5 45.5L81 50L54.5 54.5L50 81L45.5 54.5L19 50L45.5 45.5Z' fill='#f0c96a' fill-opacity='.2' stroke-width='.7' stroke-opacity='.8'/><path d='M50 50L66 34M50 50L66 66M50 50L34 66M50 50L34 34' stroke-width='.6' stroke-opacity='.6'/><circle cx='50' cy='50' r='5' fill='#f0c96a' fill-opacity='.55' stroke='none'/></g>`, 'center / 90% 90%');
+const MARBLE_CORNERS = corners(`<g stroke='#f0c96a' opacity='.65'><path d='M2 34A32 32 0 0 1 34 2' stroke-width='1.1'/><path d='M2 25A23 23 0 0 1 25 2' stroke-width='.7'/><path d='M2 15A13 13 0 0 1 15 2' stroke-width='1.4'/><path d='M2 2L25 25M2 2L12 31M2 2L31 12' stroke-width='.6'/><path d='M2 38V2H38' stroke-width='1.6'/></g><circle cx='5' cy='5' r='2.4' fill='#fff1b8' fill-opacity='.7'/>`, '24%');
 
 /** 테이블 테마의 CSS 변수 묶음. spot = [r, g, b] 하나로 스포트라이트 관련 변수를 모두 맞춘다. */
 function tableVars({ rim, surface, edge, spot, glow = 0.14, lamp, flicker }) {
@@ -226,12 +239,12 @@ export const GUN_SKINS = Object.freeze([
       smoke: '#bcb4d6',
     }),
   },
-  // ── 골드 불릿 전용 (index.html 의 .gun-fx-* 장식) ──
+  // ── 골드 불릿 전용 (그림은 src/ui/gunArt.js) ──
   {
     id: 'gun_inferno',
     name: '지옥불',
     en: 'Inferno',
-    blurb: '검게 그을린 총신 사이로 용암이 갈라져 흐른다. 불티가 튀고, 조준하면 주황빛 선이 뻗는다',
+    blurb: '뿔 달린 흑요석 대포. 갈라진 총열로 용암이 흐르고 불꽃이 타오른다. 쏘면 폭발한다',
     price: goldPrice('gun_inferno'),
     chips: ['#2b2220', '#ff6a1a', '#ffd36b'],
     vars: gunVars({
@@ -253,7 +266,7 @@ export const GUN_SKINS = Object.freeze([
     id: 'gun_nebula',
     name: '은하 성운',
     en: 'Nebula',
-    blurb: '보랏빛 성운과 별을 담은 한 자루. 네온 라인이 숨 쉬고, 조준하면 보라색 선이 뻗는다',
+    blurb: '총열의 창 안에서 은하가 돈다. 에너지 고리와 떠 있는 수정, 쏘면 별이 터진다',
     price: goldPrice('gun_nebula'),
     chips: ['#4a3a8f', '#b36bff', '#5fe0ff'],
     vars: gunVars({
@@ -276,7 +289,7 @@ export const GUN_SKINS = Object.freeze([
     id: 'gun_dragon',
     name: '흑룡',
     en: 'Black Dragon',
-    blurb: '검붉은 옻칠 위로 황금 용이 총열을 휘감는다. 금빛 화염과 금빛 조준선',
+    blurb: '황금 용이 총열을 휘감고 총구를 문다. 손잡이의 여의주가 빛나고, 쏘면 용의 숨결이 터진다',
     price: goldPrice('gun_dragon'),
     chips: ['#2a1218', '#e6b73a', '#b00000'],
     vars: gunVars({
@@ -378,8 +391,8 @@ export const TABLE_THEMES = Object.freeze([
     price: goldPrice('table_lava'),
     chips: ['#2c110a', '#ff6a1a', '#ffc45a'],
     vars: tableVars({
-      rim: 'linear-gradient(180deg, rgba(255, 150, 80, .3), transparent 26%, transparent 80%, rgba(0, 0, 0, .45)), repeating-linear-gradient(87deg, rgba(255, 90, 20, .18) 0 1px, transparent 1px 9px), linear-gradient(135deg, #3a1a10 0%, #17090a 45%, #5a2208 70%, #1a0905 100%)',
-      surface: `${LAVA_LINES}, radial-gradient(circle at 18% 80%, rgba(255, 80, 10, .5), transparent 28%), radial-gradient(circle at 84% 20%, rgba(255, 120, 20, .42), transparent 26%), radial-gradient(ellipse 100% 90% at 50% 45%, #2c110a 0%, #160806 55%, #070202 100%)`,
+      rim: 'radial-gradient(circle at 50% 50%, #ffb347 0 1.6px, rgba(255, 90, 20, .45) 2.2px, transparent 4px) 0 0 / 26px 26px, linear-gradient(180deg, rgba(255, 150, 80, .3), transparent 26%, transparent 80%, rgba(0, 0, 0, .45)), repeating-linear-gradient(87deg, rgba(255, 90, 20, .18) 0 1px, transparent 1px 9px), linear-gradient(135deg, #3a1a10 0%, #17090a 45%, #5a2208 70%, #1a0905 100%)',
+      surface: `${LAVA_CORNERS}, ${LAVA_EMBLEM}, ${LAVA_LINES}, radial-gradient(circle at 18% 80%, rgba(255, 80, 10, .5), transparent 28%), radial-gradient(circle at 84% 20%, rgba(255, 120, 20, .42), transparent 26%), radial-gradient(ellipse 100% 90% at 50% 45%, #2c110a 0%, #160806 55%, #070202 100%)`,
       edge: 'rgba(255, 122, 40, .75)',
       spot: [255, 110, 40],
       glow: 0.18,
@@ -393,8 +406,8 @@ export const TABLE_THEMES = Object.freeze([
     price: goldPrice('table_marble'),
     chips: ['#16161b', '#f0c96a', '#fff1b8'],
     vars: tableVars({
-      rim: 'linear-gradient(180deg, rgba(255, 250, 220, .45), transparent 24%, transparent 78%, rgba(0, 0, 0, .35)), linear-gradient(135deg, #fff1b8 0%, #d9a93a 28%, #7a5412 52%, #f0c96a 76%, #9a6c1a 100%)',
-      surface: `${GOLD_LINES}, radial-gradient(ellipse 60% 40% at 30% 30%, rgba(255, 255, 255, .08), transparent 70%), radial-gradient(ellipse 100% 90% at 50% 45%, #23232a 0%, #101014 55%, #050507 100%)`,
+      rim: 'radial-gradient(circle at 50% 50%, #fff7d6 0 1.4px, #8a5a10 2.2px, transparent 3px) 0 0 / 22px 22px, linear-gradient(180deg, rgba(255, 250, 220, .45), transparent 24%, transparent 78%, rgba(0, 0, 0, .35)), repeating-linear-gradient(90deg, rgba(90, 56, 6, .35) 0 1px, transparent 1px 6px), linear-gradient(135deg, #fff1b8 0%, #d9a93a 28%, #7a5412 52%, #f0c96a 76%, #9a6c1a 100%)',
+      surface: `${MARBLE_CORNERS}, ${MARBLE_EMBLEM}, ${GOLD_LINES}, radial-gradient(ellipse 60% 40% at 30% 30%, rgba(255, 255, 255, .08), transparent 70%), radial-gradient(ellipse 100% 90% at 50% 45%, #23232a 0%, #101014 55%, #050507 100%)`,
       edge: 'rgba(255, 215, 120, .8)',
       spot: [255, 214, 120],
       glow: 0.16,

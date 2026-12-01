@@ -223,40 +223,58 @@ const ART = Object.freeze({
     <circle cx="32" cy="32" r="15.500" fill="url(#av-paper)" stroke="url(#av-brass)" stroke-width="2"/>
     <path d="M32 21.500c3.500 4.300 8.500 6.800 8.500 11.300a4.600 4.600 0 0 1-7.4 3.600c.2 2.3 1 4.100 2.2 5.600h-6.600c1.2-1.500 2-3.3 2.2-5.600a4.6 4.6 0 0 1-7.4-3.600c0-4.500 5-7 8.500-11.300z" fill="#15110d"/>`,
 
-  // 블랙 위도우
+  // 블랙 위도우: 은실 거미줄 위의 윤기 나는 거미
   widow: `${bg('rose')}
-    <g stroke="#ffd7df" stroke-opacity=".4" stroke-width=".8" fill="none">
-      <path d="M32 0v64M0 32h64M9 9l46 46M55 9L9 55"/>
-      <path d="M32 14q8 8 18 18-10 10-18 18-10-8-18-18 8-10 18-18zM32 3q14 15 29 29-15 14-29 29Q18 47 3 32 17 18 32 3z"/>
+    <circle cx="32" cy="36" r="26" fill="url(#av-ember)" opacity=".35"/>
+    <g stroke="#ffe3ea" stroke-opacity=".45" stroke-width=".6" fill="none">
+      <path d="M32 0v64M0 32h64M9 9l46 46M55 9L9 55M32 32L50 0M32 32L14 0M32 32L64 50M32 32L0 14"/>
+      <path d="M32 22q3.500 2 7 3 1 3.500 3 7-2 3.500-3 7-3.500 1-7 3-3.500-2-7-3-1-3.500-3-7 2-3.500 3-7 3.500-1 7-3zM32 13q7 4 13.500 5.500 2 7 5.5 13.500-3.500 7-5.500 13.500Q39 47.500 32 51q-7-3.500-13.5-5.500-2-6.500-5.500-13.500 3.5-6.500 5.500-13.5Q25 17 32 13zM32 3q10.500 5.500 20 9 3.500 10 9 20-5.500 10-9 20-10 3.500-20 9-10-5.500-20-9-3.500-10-9-20 5.500-10 9-20Q22 8.500 32 3z"/>
     </g>
-    <g stroke="#0b0508" stroke-width="2.600" fill="none" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M27 31L17 24l-3-11M26 35l-13-2-8-8M26 40l-11 5-3 11M29 43l-5 8 1 9M37 31l10-7 3-11M38 35l13-2 8-8M38 40l11 5 3 11M35 43l5 8-1 9"/>
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M27 30L16 23 12 10M26 35L12 31 4 22M26 40L13 45 9 57M29 44L22 54 24 63M37 30l11-7 4-13M38 35l14-4 8-9M38 40l13 5 4 12M35 44l7 10-2 9" stroke="#050204" stroke-width="3.600"/>
+      <path d="M26.500 29.500L16.500 22.500 12.500 11M25.500 34.500L12 30.500 5 22.500M37.500 29.500l10-7 4-11.500M38.500 34.500L52 30.500l7-8" stroke="#ff8aa0" stroke-width=".8" stroke-opacity=".75"/>
     </g>
-    <circle cx="32" cy="28" r="6.500" fill="url(#av-fur)"/>
-    <ellipse cx="32" cy="42" rx="11" ry="12.500" fill="url(#av-fur)" stroke="#ff6b81" stroke-opacity=".5" stroke-width=".9"/>
-    <path d="M27 35h10l-5 7 5 7H27l5-7z" fill="url(#av-live)"/>
-    <circle cx="29.500" cy="26.500" r="1.300" fill="#ff4d4d"/><circle cx="34.500" cy="26.500" r="1.3" fill="#ff4d4d"/>`,
+    <circle cx="32" cy="27.500" r="7" fill="url(#av-fur)" stroke="#ff6b81" stroke-opacity=".6" stroke-width=".7"/>
+    <ellipse cx="32" cy="43" rx="12.500" ry="14" fill="url(#av-fur)" stroke="url(#av-brass)" stroke-width="1.100"/>
+    <ellipse cx="27" cy="37" rx="3.200" ry="6" transform="rotate(24 27 37)" fill="#fff" opacity=".28"/>
+    <path d="M26 35h12l-6 8 6 9H26l6-9z" fill="url(#av-live)" stroke="url(#av-brass)" stroke-width=".9"/>
+    <g fill="#ff2a3c"><circle cx="29" cy="26" r="1.700"/><circle cx="35" cy="26" r="1.700"/><circle cx="31" cy="22.500" r=".8"/><circle cx="33" cy="22.500" r=".8"/></g>
+    <circle cx="28.600" cy="25.500" r=".5" fill="#fff"/><circle cx="34.600" cy="25.500" r=".5" fill="#fff"/>
+    <path d="M29.500 31.500l-1 3.500M34.500 31.500l1 3.5" stroke="#d9c7a0" stroke-width="1.100" stroke-linecap="round"/>`,
 
-  // 팬텀 딜러
+  // 팬텀 딜러: 모자 그늘에 눈만 빛나는 유령 딜러와 흩날리는 카드
   phantom: `${bg('slate')}
-    <path d="M12 64c0-8 4-12 8-14-4-5-6-10-6-18 0-12 8-20 18-20s18 8 18 20c0 8-2 13-6 18 4 2 8 6 8 14-4-4-7-1-9 0s-6-5-11-2-9 4-11 2-5-4-9 0z" fill="url(#av-ghost)" opacity=".85"/>
-    <path d="M22 33c3-3 8-2 9 1.500-3 3-7.500 2.5-9-1.500zM42 33c-3-3-8-2-9 1.500 3 3 7.500 2.5 9-1.500z" fill="#041216"/>
-    <circle cx="27" cy="33.500" r="1.400" fill="#bffcff"/><circle cx="37" cy="33.500" r="1.4" fill="#bffcff"/>
-    <path d="M26 43c4 2 8 2 12 0" fill="none" stroke="#0a2a33" stroke-width="1.600" stroke-linecap="round"/>
-    <path d="M18 22c-.8-9 4-15 14-15s14.8 6 14 15c-8 2-20 2-28 0z" fill="#0c0f16"/>
-    <path d="M8 23.500c8-4 40-4 48 0 1 .8.4 2-1 2.200-11 2-35 2-46 0-1.4-.2-2-1.4-1-2.2z" fill="#07090e"/>
-    <path d="M18.500 19c7.500 2 19.500 2 27 0l.3 3.200c-8 2-19.600 2-27.600 0z" fill="url(#av-ghost)"/>
-    <g transform="rotate(14 48 50)"><rect x="43" y="43" width="11" height="15" rx="1.800" fill="url(#av-paper)"/><path d="M48.500 46.500l2.600 4-2.600 4-2.600-4z" fill="#8a1216"/></g>`,
+    <circle cx="32" cy="30" r="27" fill="url(#av-ghost)" opacity=".22"/>
+    <path d="M12 64c-1-9 4-13 8-15-5-5-7-11-7-18 0-12 8.500-20 19-20s19 8 19 20c0 7-2 13-7 18 4 2 9 6 8 15-4-5-7 0-10 1s-5-6-10-3-8 5-10 2-6-4-10 0z" fill="url(#av-ghost)" opacity=".92"/>
+    <path d="M17 33c0-6 4-9 15-9s15 3 15 9c-1 9-7 17-15 17s-14-8-15-17z" fill="#061217" opacity=".85"/>
+    <ellipse cx="25.500" cy="33.500" rx="6" ry="4" fill="url(#av-ghost)" opacity=".5"/><ellipse cx="38.500" cy="33.500" rx="6" ry="4" fill="url(#av-ghost)" opacity=".5"/>
+    <path d="M21 33c3-3 8-2.500 9.500 1.500-3.500 2-7.500 1.500-9.500-1.500zM43 33c-3-3-8-2.500-9.500 1.5 3.500 2 7.500 1.5 9.500-1.500z" fill="#d9ffff"/>
+    <circle cx="26.500" cy="33.600" r="1.200" fill="#0a5a6a"/><circle cx="37.500" cy="33.600" r="1.2" fill="#0a5a6a"/>
+    <path d="M25 43l3 1.5 2-1.500 2 2 2-2 2 1.5 3-1.500" fill="none" stroke="#bffcff" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M18 23c-1.500-10 3.5-17 14-17s15.5 7 14 17c-8 2.500-20 2.5-28 0z" fill="#0b0e15"/>
+    <path d="M22 9c3-2.500 7-3 10-2.500" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="1.200" stroke-linecap="round"/>
+    <path d="M6 24c9-4.500 43-4.500 52 0 1.200.8.5 2.2-1 2.5-12 2-38 2-50 0-1.500-.3-2.2-1.700-1-2.500z" fill="#05070c"/>
+    <path d="M8 25.500c10 2 38 2 48 0" fill="none" stroke="#8fe8f4" stroke-opacity=".7" stroke-width=".7"/>
+    <path d="M18.300 19.500c7.500 2.2 19.900 2.2 27.400 0l.3 3.700c-8 2.300-20 2.3-28 0z" fill="url(#av-brass)"/>
+    <path d="M32 19.500l2 2.2-2 2.200-2-2.200z" fill="url(#av-live)"/>
+    <g transform="rotate(17 50 49)"><rect x="44" y="41" width="12" height="16.500" rx="2" fill="url(#av-paper)" stroke="url(#av-brass)" stroke-width=".8"/><path d="M50 45l3 4.2-3 4.200-3-4.200z" fill="#8a1216"/></g>
+    <g transform="rotate(-24 12 47)"><rect x="7" y="40" width="10" height="14" rx="1.700" fill="url(#av-paper)" stroke="url(#av-brass)" stroke-width=".8"/><path d="M12 43.500c1.800 2.2 3.500 3.2 3.500 5a1.800 1.8 0 0 1-3 1.3l.7 1.700h-2.400l.7-1.700a1.800 1.800 0 0 1-3-1.300c0-1.800 1.700-2.8 3.500-5z" fill="#15110d"/></g>`,
 
-  // 황금 해골
+  // 황금 해골: 금관을 쓴 순금 해골 · 루비 눈 · 후광
   gold_skull: `${bg('void')}
-    <g stroke="url(#av-gold)" stroke-opacity=".5" stroke-width="1.200"><path d="M32 2v10M8 10l8 8M56 10l-8 8M2 34h10M62 34H52"/></g>
-    <path d="M14 30c0-12 8-19 18-19s18 7 18 19c0 6-2.200 10-6 12.500V51c0 2.400-2 4-4 4H24c-2 0-4-1.600-4-4v-8.500C16.200 40 14 36 14 30z" fill="url(#av-gold)" stroke="#4a340f" stroke-width="1.200"/>
-    <ellipse cx="24" cy="31.500" rx="5.500" ry="6" fill="#1a0f02"/><ellipse cx="40" cy="31.500" rx="5.5" ry="6" fill="#1a0f02"/>
-    <path d="M24 27.500l3.5 4-3.5 4-3.5-4zM40 27.500l3.5 4-3.5 4-3.5-4z" fill="url(#av-live)"/>
-    <path d="M32 37.500l-3 5.500h6z" fill="#3a2705"/>
-    <path d="M25 48h14M28 46v6M32 46v6M36 46v6" stroke="#5e4416" stroke-width="1.300" fill="none"/>
-    <path d="M20 22c2-4.500 6-7 11-7.5" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="2" stroke-linecap="round"/>`,
+    <circle cx="32" cy="32" r="29" fill="url(#av-ember)" opacity=".55"/>
+    <g stroke="url(#av-gold)" stroke-width="1.300" stroke-linecap="round" opacity=".75"><path d="M32 1v6M13 6l4 5M51 6l-4 5M2 22l7 3M62 22l-7 3M2 45l7-3M62 45l-7-3M12 60l4-5M52 60l-4-5"/></g>
+    <path d="M13 32c0-12.500 8-19.500 19-19.5S51 19.500 51 32c0 6.500-2.200 10.500-6.200 13l-.8 8c-.2 3-2 5-5 5H25c-3 0-4.800-2-5-5l-.8-8C15.200 42.500 13 38.500 13 32z" fill="url(#av-gold)" stroke="#3a2404" stroke-width="1.300"/>
+    <path d="M17 29c1-8 7-12.500 15-12.5" fill="none" stroke="#fffbe0" stroke-width="2.200" stroke-linecap="round" opacity=".85"/>
+    <path d="M16 38c2 3 4 3.500 7 3M48 38c-2 3-4 3.500-7 3M20 45c3 0 4 2 4 4M44 45c-3 0-4 2-4 4" fill="none" stroke="#7a5210" stroke-width="1.100" stroke-linecap="round"/>
+    <path d="M17 31c1.500-4 6-5.500 10.500-3.500 3 1.4 3 6 0 9s-8 2.500-10 0c-1.200-1.600-1-3.600-.5-5.500zM47 31c-1.500-4-6-5.500-10.500-3.500-3 1.4-3 6 0 9s8 2.5 10 0c1.2-1.6 1-3.6.5-5.5z" fill="#140a01" stroke="#7a5210" stroke-width="1"/>
+    <path d="M22.800 29l3.200 3.8-3.200 3.800-3.200-3.800zM41.200 29l3.200 3.800-3.200 3.800-3.2-3.8z" fill="url(#av-live)" stroke="#fff1c8" stroke-width=".6"/>
+    <circle cx="22" cy="31.500" r=".8" fill="#fff"/><circle cx="40.400" cy="31.500" r=".8" fill="#fff"/>
+    <path d="M32 37.500l-3.200 6.2 3.2 1 3.200-1z" fill="#2a1a02"/>
+    <path d="M23 49.500h18M25.500 47v7.500M29.500 47.500v8M34.5 47.500v8M38.500 47v7.500" stroke="#5e3f0a" stroke-width="1.300" fill="none" stroke-linecap="round"/>
+    <path d="M19 19l1-12 6 6.500L32 3l6 10.500L44 7l1 12c-8-3-18-3-26 0z" fill="url(#av-gold)" stroke="#3a2404" stroke-width="1.100" stroke-linejoin="round"/>
+    <circle cx="32" cy="14" r="2.600" fill="url(#av-live)" stroke="#fff1c8" stroke-width=".6"/><circle cx="23.500" cy="15.500" r="1.400" fill="url(#av-live)"/><circle cx="40.500" cy="15.500" r="1.400" fill="url(#av-live)"/>
+    <circle cx="20" cy="6.500" r="1.500" fill="#fff3c4"/><circle cx="32" cy="3" r="1.700" fill="#fff3c4"/><circle cx="44" cy="6.500" r="1.500" fill="#fff3c4"/>`,
 });
 
 export const avatarMarkup = (id) => `<svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">${ART[cleanAvatarId(id)]}</svg>`;
