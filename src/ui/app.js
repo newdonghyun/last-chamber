@@ -42,7 +42,7 @@ import {
   KIND, CATALOG, SKIN_VAR_KEYS, PlayerProfile, getItem, loadoutVars, adGoalOf, tierOf, formatWinRate,
   CHEST, CHEST_ITEMS, LIMITED_FLAMES, RARITY, DEFAULT_FLAME_ID, TAUNTS, chestOdds, getFlame, getTaunt, makeTauntEvent, validateTauntEvent,
 } from './storeData.js';
-import { initPvp, pvpEngine, pvpOpponent, pvpLoadoutFor, pvpRemainingMs, pvpSettle, pvpEnd, pvpSurrender, pvpMode, pvpOver, pvpSelf, pvpResumed, pvpRematch, pvpRematchState, pvpLeaveRematch } from './pvpSession.js'; // 실시간 PvP: 소켓 · 상태 동기화는 전부 여기 (4-3단계)
+import { initPvp, pvpEngine, pvpOpponent, pvpLoadoutFor, pvpRemainingMs, pvpSettle, pvpEnd, pvpSurrender, pvpMode, pvpOver, pvpSelf, pvpResumed, pvpRematch, pvpRematchState, pvpLeaveRematch, pvpSendEmote } from './pvpSession.js'; // 실시간 PvP: 소켓 · 상태 동기화는 전부 여기 (4-3단계)
 import { userSession, attachNicknameFilter, NICK_HINT } from './session.js';
 import { sharedWallet, WALLET_CHANGED } from './walletClient.js'; // 탄피 · 스킨 · 출석 · 긴급 보급의 원본은 서버 지갑 (이 기기는 거울)
 import { avatarNode, paintAvatar } from './avatarArt.js'; // 프로필 아바타
@@ -50,6 +50,8 @@ import { myLook, LOOK_CHANGED } from './myCard.js'; // 내 아바타 · 프레�
 import { openOnTap } from './rankerCard.js'; // 순위표에서 누른 유저의 프로필 창
 import { shopState, refreshShop, buyItem, SHOP_CHANGED } from './shopClient.js'; // 골드 불릿 전용 스킨
 import { installGunArt } from './gunArt.js'; // 골드 전용 총의 그림
+import { createEmoteUi } from './emoteUi.js'; // 도발 이모티콘 (말풍선)
+import { findEmote } from '../engine/emotes.js';
 import { showVersus } from './versus.js'; // 매칭 성사(VS) 연출
 import { myStanding, rankText, rateText, topRank, STANDING_CHANGED } from './myStanding.js'; // 서버가 알려 준 내 순위
 import { changeNickname, fetchStanding } from './accountApi.js'; // 닉네임 변경은 서버가 players 를 바로 UPDATE (다른 계정이 쓰는 닉네임이면 거절)
@@ -293,6 +295,18 @@ try {
   // 저장소 접근 불가·손상된 값 → 기본값
 }
 const sound = new SoundEngine({ volume: soundPrefs.sfx, ambientVolume: soundPrefs.ambient, muted: soundPrefs.muted, inGame: false }); // 잠금 2 는 잠근 채 시작 — startGame 이 열고, 결과 · 나가기가 다시 잠근다
+// 도발 이모티콘: 버튼 · 팝오버 · 양쪽 말풍선 · 3초 쿨타임 (PvP 는 서버를 거치고, AI 연습은 딜러가 가끔 맞받아친다)
+const emotes = createEmoteUi({
+  button: $('btn-emote'),
+  popover: $('emote-pop'),
+  bubbles: { me: $('emote-me'), foe: $('emote-foe') },
+  announce: (text) => { el.srLog.textContent = text; },
+  unlocked: () => shopState()?.unlocked ?? [],
+  canUse: () => Boolean(engine) && onGameScreen() && !isPaused() && !adBusy && !screenState().winner,
+  online: () => online,
+  send: (id) => pvpSendEmote(id),
+  playSound: (kind) => gameSfx(() => sound.playEmote(kind), gameId),
+});
 let engine = null;
 let online = false; // 실시간 PvP 판인가 — true 면 engine 은 pvpSession.js 의 원격 엔진이고 딜러 AI · 로컬 규칙은 돌지 않는다
 let animatedIdx = -1; // PvP: 총 연출(격발)을 이미 보여 준 마지막 SHOT 로그 위치 — 내 격발은 입력 때, 상대 격발은 로그 연출 때 보여 주므로 겹치지 않게
@@ -1608,6 +1622,7 @@ function startTauntCooldown() {
 }
 
 function resetTaunt() { // 새 판: 쿨타임 · 진행 중인 연출 초기화
+  emotes.reset();
   clearTimeout(tauntCooldownTimer);
   clearTimeout(tauntFxTimer);
   tauntReadyAt = 0;
@@ -1618,6 +1633,7 @@ function resetTaunt() { // 새 판: 쿨타임 · 진행 중인 연출 초기화
 
 // 장착한 도발이 있고 판이 진행 중일 때만 도발 버튼을 보인다 (게임 시작 · 종료 · 상점에서 장착을 바꾼 뒤)
 function syncTauntButton() {
+  emotes.sync(Boolean(engine) && !screenState().winner); // 이모티콘 버튼도 판이 진행 중일 때만
   const taunt = getTaunt(profile.equippedTaunt);
   setHidden(el.btnTaunt, !taunt || !engine || Boolean(screenState().winner));
   if (!taunt) return;
@@ -3033,6 +3049,11 @@ el.btnProtect.addEventListener('click', () => guardUi(onProtect()));
 renderOdds();
 syncTauntButton();
 el.btnTaunt.addEventListener('click', onTauntClick);
+document.addEventListener('lastchamber:emote-in', (ev) => emotes.receive(ev.detail?.id)); // 상대의 이모티콘 (pvpSession.js)
+window.addEventListener('lastchamber:emote-preview', (ev) => { // 상점에서 골라 보기 — 소리만
+  const emote = findEmote(ev.detail?.id);
+  if (emote) guardUi(sound.unlock().then(() => sound.playEmote(emote.sound)));
+});
 document.addEventListener(TAUNT_IN, (ev) => { // Step B: 상대가 보낸 도발 — 알려진 도발 id 만 같은 연출로 재생 (너무 촘촘한 도착은 무시)
   const event = validateTauntEvent(ev.detail);
   const now = performance.now();

@@ -3,6 +3,7 @@
 //   Phase 2 (타이머를 줄인 서버): 20초 턴 타임아웃 강제 격발 · 연결 끊김 부전승 · 재접속 · 새 연결의 자리 인수
 //   Phase 3 (계정 · 파일 저장): 회원가입(아이디 · 닉네임 중복 차단 · 규칙) · 로그인 · 토큰 접속 · 손님 제한 · 랭킹전/친선전 전적 · 닉네임 변경 · 저장/복원 · 토큰 위조
 //   Phase 18 (상점 · 골드 불릿): 탄피/골드 구매 검증 · 원자성 · 소유 확인 · 프레임 표시 · 업적 해금 · 결제 자리 · 관리자 지급 · SHOP_SQL 전/후
+//   Phase 19 (도발 이모티콘): 말풍선 중계 · 팩 소유 확인 · 쿨타임 · 팩 구매(골드 250) · DB 저장
 //   Phase 4 (계정 · Supabase 흉내): 기존 계정 로그인 · 가입 행 · 중복 · 전적 갱신 · TOP 10 계정만 · 닉네임 UPDATE · 재시작 뒤 토큰 · 계정 컬럼 없음 · 연결 실패
 //   Phase 5 (실제 supabase-js · 전역 WebSocket 없음): 가입 insert · 로그인 조회 · 닉네임 PATCH · TOP 10 필터
 //   Phase 6 (방 격리): 동시에 도는 방 3개 — 한 방의 이벤트가 다른 방 · 로비 소켓에 가지 않는다 · 모든 인게임 이벤트에 자기 방 코드 · 판이 끝나면 방 채널에서 나간다
@@ -1951,6 +1952,53 @@ async function phase18() {
   eq(['roomManager.js', 'matchmaker.js', 'wallet.js'].filter((f) => /gold_bullets|grantGold|shopBuy|\.gold\b/.test(source(f))), [], '125 대전 · 매칭 · 지갑 코드는 골드 불릿을 모른다');
 }
 
+// ───────── Phase 19: 대전 중 도발 이모티콘 ─────────
+async function phase19() {
+  const server = testServer({ quiet: true, onError, userDataFile: null, authSecret: 'test-secret', adminKey: ADMIN, bubbleGapMs: 150 });
+  const port = await server.start(0, '127.0.0.1');
+  const shop = shopApi(port);
+  const grant = grantApi(port);
+  const A = await player(port, '도발갑');
+  const B = await player(port, '도발을');
+  eq((await A.call('send_emote', { type: 'EMOTE', id: 'sweat' })).error, 'NOT_IN_GAME', '130 판 밖에서는 보낼 수 없다');
+
+  const room = await A.call('create_private_room', { profile: {} });
+  await B.call('join_private_room', { code: room.code, profile: {} });
+  await Promise.all([A.waitFor('match_found'), B.waitFor('match_found')]);
+  const heard = () => B.inbox.filter((m) => m.event === 'receive_emote').map((m) => m.payload);
+  const pause = () => sleep(180);
+
+  const sent = await A.call('send_emote', { type: 'EMOTE', id: 'sweat', html: '<b>x</b>', text: '욕설' });
+  await B.waitFor('receive_emote');
+  eq([sent, heard()], [{ ok: true }, [{ type: 'EMOTE', id: 'sweat', code: room.code }]], '130 기본 이모티콘: 상대에게 id 만 (덧붙인 값은 버린다)');
+  eq((await A.call('send_emote', { type: 'EMOTE', id: 'nod' })).error, 'RATE_LIMITED', '130 쿨타임 안의 연타는 거절');
+  await pause();
+  eq([(await A.call('send_emote', { type: 'EMOTE', id: 'nope' })).error, (await A.call('send_emote', { type: 'EMOTE' })).error], ['BAD_REQUEST', 'BAD_REQUEST'], '130 모르는 id 는 거절');
+  eq([(await A.call('send_emote', { type: 'EMOTE', id: 'devil_mask' })).error, heard().length], ['ITEM_LOCKED', 1], '131 안 산 팩의 이모티콘은 보낼 수 없다 (상대에게도 가지 않는다)');
+
+  await grant({ username: A.account.username, amount: 400 }, ADMIN);
+  const bought = await shop(A, 'buy', { itemId: 'emote_pack_devil' });
+  eq([bought.result.ok, bought.gold, bought.unlocked, bought.wallet.brass], [true, 150, ['emote_pack_devil'], 300], '132 도발 팩 250 골드 → 영구 해금 (탄피 그대로)');
+  eq([(await shop(A, 'buy', { itemId: 'emote_pack_devil' })).result.reason, (await shop(A)).gold], ['owned', 150], '132 다시 사지 않는다');
+  for (const id of ['devil_mask', 'devil_live', 'devil_pull', 'devil_clap']) {
+    await pause();
+    eq((await A.call('send_emote', { type: 'EMOTE', id })).ok, true, `132 산 뒤에는 보낸다 (${id})`);
+  }
+  await B.waitFor('receive_emote', (m) => m.id === 'devil_clap');
+  eq(heard().map((m) => m.id), ['sweat', 'devil_mask', 'devil_live', 'devil_pull', 'devil_clap'], '132 상대가 차례대로 받는다');
+  eq([(await B.call('send_emote', { type: 'EMOTE', id: 'devil_mask' })).error, (await B.call('send_emote', { type: 'TAUNT', id: 'knock' })).ok], ['ITEM_LOCKED', true], '132 상대는 따로 사야 한다 · 예전 도발 액션은 그대로');
+  await server.stop();
+
+  const id = randomUUID();
+  const db = fakeSupabase([{ user_id: id, username: 'emoteuser', password_hash: await hashPassword(PASSWORD), nickname: '디비도발', wins: 0, losses: 0, streak: 0, max_streak: 0, mmr: 1000, shells: 300, unlocked_skins: { gun: ['steel'], table: ['obsidian'] }, equipped_skin: { gun: 'steel', table: 'obsidian' }, attendance_days: 0, last_checkin_date: null, emergency_date: null, emergency_count: 0, wallet_extra: {}, gold_bullets: 300 }]);
+  const dbServer = testServer({ quiet: true, onError, supabaseClient: db, authSecret: 'test-secret' });
+  const dbPort = await dbServer.start(0, '127.0.0.1');
+  const login = await apiOf(dbPort)('login', { username: 'emoteuser', password: PASSWORD });
+  const res = await shopApi(dbPort)({ account: { token: login.token } }, 'buy', { itemId: 'emote_pack_devil' });
+  eq([res.result.ok, db.table.get(id).gold_bullets, db.table.get(id).unlocked_items], [true, 50, ['emote_pack_devil']], '133 DB: unlocked_items 에 팩 · 골드 차감');
+  await dbServer.stop();
+}
+
 try {
   await phase1();
   await phase2();
@@ -1970,6 +2018,7 @@ try {
   await phase16();
   await phase17();
   await phase18();
+  await phase19();
 } catch (err) {
   fails.push(`테스트 중단: ${err.message}`);
   console.log(`  ✗ 테스트 중단: ${err.stack ?? err.message}`);

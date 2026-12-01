@@ -408,5 +408,16 @@ const gunshot = render((s) => s.playGunshot());
   ok(!sound.countdownPlaying, '7 0.6초 넘게 갱신이 없으면 스스로 멈춘다');
 }
 
+// ───────── 8. 도발 이모티콘의 소리 ─────────
+{
+  const kinds = ['sweat', 'nod', 'sneer', 'whisper', 'dare', 'slowclap'];
+  const made = kinds.map((kind) => render((s) => s.playEmote(kind)));
+  ok(made.every((r) => r.voices.length >= 2 && r.length > 0.1 && r.length < 1.6 && r.voices.every((v) => v.allExponential)), `8 이모티콘 소리 6종: 짧게(1.6초 안) 나고 깨끗이 사라진다 (${made.map((r) => r.length.toFixed(2)).join(' ')})`);
+  ok(new Set(made.map((r) => JSON.stringify(r.voices.map((v) => [v.kind, Math.round(v.start * 100)])))).size === kinds.length, '8 종류마다 다른 소리');
+  const claps = made[5].voices.map((v) => Math.round((v.start - made[5].t0) * 10) / 10);
+  ok(claps.some((t) => t >= 0.4) && claps.some((t) => t >= 0.9), '8 느린 박수 세 번');
+  ok(render((s) => s.playEmote('nope')).voices.length === 0, '8 모르는 이름은 무음');
+}
+
 console.log(`\nsound.test.mjs ${pass} 통과 · ${fails.length} 실패 (${(performance.now() - T0).toFixed(0)}ms)`);
 if (fails.length) process.exit(1);

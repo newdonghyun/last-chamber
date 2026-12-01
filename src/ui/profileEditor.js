@@ -1,5 +1,6 @@
 /**
  * ODD ROULETTE - [프로필 꾸미기 · 상점] 창: 아바타 · 프로필 프레임을 고르고(기본 제공 · 업적 해금 · 상점) 한 줄 소개와 함께 저장한다.
+ *   [이모티콘] 탭은 대전 중 말풍선 이모티콘 — 눌러서 미리 보고 듣고, 도발 팩(골드 불릿)을 산다 (장착 없이 산 것은 모두 대전에서 쓴다).
  *
  *   window 'lastchamber:edit-profile' 로 연다. 손님이면 로그인 화면을 부른다 (프로필은 계정에 저장된다).
  *   갖지 않은 것을 누르면 미리보기만 하고, 상점 아이템은 아래 버튼을 두 번 눌러 산다 (첫 번째는 확인). 소유 · 가격 · 잔액은 서버가 다시 검증한다.
@@ -15,6 +16,8 @@ import { shopState, refreshShop, buyItem, SHOP_CHANGED } from './shopClient.js';
 import { sharedWallet, WALLET_CHANGED } from './walletClient.js';
 import { avatarNode, paintAvatar } from './avatarArt.js';
 import { PlayerProfile } from './storeData.js';
+import { emoteNode } from './emoteArt.js';
+import { EMOTES, findEmote, findEmotePack, ownsEmote } from '../engine/emotes.js';
 import { AVATARS, FRAMES, DEFAULT_FRAME_ID, BIO_MAX, BIO_TEXT, checkBio, findCosmetic, goalProgress, isForSale, ownsCosmetic } from '../engine/profileRules.js';
 
 const fmt = (n) => Number(n || 0).toLocaleString('ko-KR');
@@ -24,7 +27,10 @@ const SECTIONS = Object.freeze([ // 파는 것이 맨 위 — 아래에 두면 �
   ['achievement', '업적 해금', '랭킹전 기록 기준'],
   ['free', '기본 제공'],
 ]);
-const KINDS = Object.freeze({ avatar: AVATARS, frame: FRAMES });
+// 이모티콘은 팩 단위로 판다 — 칸의 가격은 팩 가격
+const EMOTE_ITEMS = Object.freeze(EMOTES.map((e) => Object.freeze({ ...e, via: e.pack ? 'gold' : 'free', price: findEmotePack(e.pack)?.price })));
+const KINDS = Object.freeze({ avatar: AVATARS, frame: FRAMES, emote: EMOTE_ITEMS });
+const TABS = Object.freeze(['avatar', 'frame', 'emote']);
 const HINT = '고른 모습은 매칭 화면 · 대전 중 · 랭킹에서 상대에게 보여요';
 const icon = (id) => `<svg class="pe-cur is-${id === 'i-gold' ? 'gold' : 'shells'}" viewBox="0 0 24 24" aria-hidden="true"><use href="#${id}"></use></svg>`;
 
@@ -41,6 +47,7 @@ dialog.innerHTML = `
     <div class="pe-preview">
       <span class="avatar is-lg" data-pe="preview" aria-hidden="true"></span>
       <div><b data-pe="name"></b><p data-pe="preview-bio"></p></div>
+      <span class="pe-emote" data-pe="emote" aria-hidden="true" hidden></span>
     </div>
     <p class="pe-wallet">
       <span>${icon('i-brass')}<small>탄피</small><b data-pe="shells">0</b></span>
@@ -49,6 +56,7 @@ dialog.innerHTML = `
     <div class="pe-tabs" role="tablist" aria-label="꾸미기 종류">
       <button type="button" role="tab" id="pe-tab-avatar" data-tab="avatar" aria-controls="pe-list">아바타</button>
       <button type="button" role="tab" id="pe-tab-frame" data-tab="frame" aria-controls="pe-list">프레임</button>
+      <button type="button" role="tab" id="pe-tab-emote" data-tab="emote" aria-controls="pe-list">이모티콘</button>
     </div>
     <div class="pe-list" id="pe-list" role="tabpanel" data-pe="list"></div>
     <label class="pe-label" for="pe-bio">한 줄 소개 <small data-pe="count">0/${BIO_MAX}</small></label>
@@ -67,7 +75,7 @@ const save = part('save');
 const wallet = new PlayerProfile(); // 탄피 잔액 표시용 (서버 지갑의 거울과 같은 저장소)
 
 let tab = 'avatar';
-let picked = { avatar: null, frame: null };
+let picked = { avatar: null, frame: null, emote: 'sweat' };
 let busy = false;
 let armed = null; // 한 번 눌러 확인을 기다리는 구매 아이템 id
 
@@ -77,8 +85,12 @@ const equipped = () => { const look = myLook(); return { avatar: look.avatarId, 
 const shut = (id) => id !== DEFAULT_FRAME_ID && FRAMES.some((f) => f.id === id) && !shopState()?.ready;
 /** 지금 장착할 수 있는가 (장착 중인 것은 언제나) */
 const owned = (id) => Object.values(equipped()).includes(id) || (!shut(id) && ownsCosmetic(id, { unlocked: shopState()?.unlocked ?? [], stats: stats() }));
-/** 고른 것 중 아직 갖지 않은 아이템 | null (한 번에 하나만 미리 써 본다) */
-const wanted = () => [picked.avatar, picked.frame].filter((id) => !owned(id)).map(findCosmetic)[0] ?? null;
+const emoteOwned = (id) => ownsEmote(id, shopState()?.unlocked ?? []);
+/** 고른 것 중 아직 갖지 않은 아이템 | null (한 번에 하나만 미리 써 본다). 이모티콘 탭이면 고른 이모티콘의 팩 */
+const wanted = () => {
+  if (tab === 'emote') return emoteOwned(picked.emote) ? null : findEmotePack(findEmote(picked.emote).pack);
+  return [picked.avatar, picked.frame].filter((id) => !owned(id)).map(findCosmetic)[0] ?? null;
+};
 
 function say(text, tone = '') {
   msg.textContent = text;
@@ -88,6 +100,11 @@ function say(text, tone = '') {
 
 /** 아이템 밑의 한 줄: 장착 중 · 보유 · 진행도 · 가격 */
 function tagOf(item) {
+  if (tab === 'emote') {
+    if (item.via === 'free') return ['', ''];
+    if (emoteOwned(item.id)) return ['is-owned', '보유'];
+    return ['is-price', `${icon(CURRENCY.gold.icon)}${fmt(item.price)}`];
+  }
   if (equipped()[tab] === item.id) return ['is-on', '장착 중'];
   if (shut(item.id)) return ['is-locked', '준비 중'];
   if (item.via === 'free') return ['', ''];
@@ -102,7 +119,7 @@ function choice(item) {
   button.className = 'pe-choice';
   button.setAttribute('role', 'radio');
   button.dataset.item = item.id;
-  const art = tab === 'avatar' ? avatarNode(item.id) : avatarNode(picked.avatar, '', document, item.id);
+  const art = tab === 'emote' ? emoteNode(item.id) : tab === 'avatar' ? avatarNode(item.id) : avatarNode(picked.avatar, '', document, item.id);
   art.setAttribute('aria-hidden', 'true');
   const name = document.createElement('small');
   name.textContent = item.name;
@@ -113,7 +130,7 @@ function choice(item) {
   const on = picked[tab] === item.id;
   button.setAttribute('aria-checked', String(on));
   button.tabIndex = on ? 0 : -1;
-  button.classList.toggle('is-shut', !owned(item.id));
+  button.classList.toggle('is-shut', !(tab === 'emote' ? emoteOwned(item.id) : owned(item.id)));
   button.append(art, name, tag);
   return button;
 }
@@ -130,6 +147,10 @@ function paintList() {
     const grid = document.createElement('div');
     grid.className = 'pe-grid';
     grid.append(...inside.map(choice));
+    if (tab === 'emote' && key === 'shop') { // 낱개가 아니라 팩으로 판다는 안내
+      const pack = findEmotePack(inside[0].pack);
+      grid.append(Object.assign(document.createElement('p'), { className: 'pe-pack', textContent: `[도발 팩] ${pack.name} — ${fmt(pack.price)} 골드 불릿으로 ${inside.length}종이 한 번에 열려요` }));
+    }
     return [head, grid];
   }).filter(Boolean).flat();
   list.setAttribute('role', 'tabpanel');
@@ -164,6 +185,12 @@ function paint() {
   paintAvatar(preview, picked.avatar, picked.frame);
   part('preview-bio').textContent = bio.value.trim() ? `“${bio.value.trim()}”` : '한 줄 소개가 없어요';
   part('count').textContent = `${[...bio.value].length}/${BIO_MAX}`;
+  const emoteBox = part('emote');
+  emoteBox.hidden = tab !== 'emote';
+  if (tab === 'emote' && emoteBox.dataset.emote !== picked.emote) {
+    emoteBox.dataset.emote = picked.emote;
+    emoteBox.replaceChildren(emoteNode(picked.emote, { big: true }));
+  }
   part('shells').textContent = fmt(wallet.brass);
   part('gold-wrap').hidden = !shop?.ready;
   part('gold').textContent = fmt(shop?.gold);
@@ -182,7 +209,22 @@ function render({ focus = false } = {}) {
   if (focus) list.querySelector(`[data-item="${picked[tab]}"]`)?.focus({ preventScroll: false });
 }
 
+function pickEmote(id, { focus = false } = {}) {
+  picked.emote = id;
+  armed = null;
+  for (const kind of ['avatar', 'frame']) if (!owned(picked[kind])) picked[kind] = equipped()[kind]; // 다른 탭의 잠긴 미리보기는 걷는다
+  window.dispatchEvent(new CustomEvent('lastchamber:emote-preview', { detail: { id } })); // 소리 미리듣기
+  const emote = findEmote(id);
+  if (emoteOwned(id)) say('대전 중 이모티콘 버튼에서 쓸 수 있어요');
+  else {
+    const pack = findEmotePack(emote.pack);
+    say(`미리보기 — 도발 팩 「${pack.name}」 · 골드 불릿 ${fmt(pack.price)}`);
+  }
+  render({ focus });
+}
+
 function pick(id, { focus = false } = {}) {
+  if (tab === 'emote') { pickEmote(id, { focus }); return; }
   const other = tab === 'avatar' ? 'frame' : 'avatar';
   picked[tab] = id;
   armed = null;
@@ -197,6 +239,7 @@ function pick(id, { focus = false } = {}) {
 
 function showTab(which, { focus = false } = {}) {
   tab = which;
+  armed = null;
   list.scrollTop = 0;
   render();
   list.scrollTop = 0;
@@ -209,7 +252,7 @@ function open() {
     return;
   }
   if (dialog.open) return;
-  picked = equipped();
+  picked = { ...equipped(), emote: 'sweat' };
   armed = null;
   bio.value = myLook().bio;
   part('name').textContent = userSession.user.nickname;
@@ -235,7 +278,7 @@ async function purchase(item) {
   const res = await buyItem(item.id);
   busy = false;
   if (!res.ok) say(res.message, 'bad');
-  else if (res.result.ok) say(`${item.name} 구매 완료! [저장]을 누르면 장착돼요`, 'ok');
+  else if (res.result.ok) say(findEmotePack(item.id) ? `도발 팩 「${item.name}」 구매 완료! 대전 중 이모티콘 버튼에서 써 보세요` : `${item.name} 구매 완료! [저장]을 누르면 장착돼요`, 'ok');
   else say({ owned: '이미 가진 아이템이에요', short: '잔액이 부족해요' }[res.result.reason] ?? '구매하지 못했어요. 잠시 뒤에 다시 시도해 주세요', 'bad');
   render();
 }
@@ -293,7 +336,7 @@ dialog.addEventListener('keydown', (ev) => { // 화살표로 고르기 (라디�
   if (ev.target.closest?.('[data-tab]')) {
     if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
       ev.preventDefault();
-      showTab(tab === 'avatar' ? 'frame' : 'avatar', { focus: true });
+      showTab(TABS[(TABS.indexOf(tab) + (ev.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length], { focus: true });
     }
     return;
   }

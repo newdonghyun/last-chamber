@@ -82,6 +82,11 @@ sock.fire('receive_emote', { type: 'TAUNT', id: 'knock' });
 eq(taunts.length, 0, '3 다른 방 · 코드 없는 도발 → 연출 · 소리 없음');
 sock.fire('receive_emote', { type: 'TAUNT', id: 'knock', code: MY });
 eq(taunts, [{ type: 'TAUNT', id: 'knock' }], '3 내 방 도발 → 방 코드를 뗀 도발만 전달');
+const bubbles = [];
+document.addEventListener('lastchamber:emote-in', (e) => bubbles.push(e.detail));
+sock.fire('receive_emote', { type: 'EMOTE', id: 'sweat', code: OTHER });
+sock.fire('receive_emote', { type: 'EMOTE', id: 'sweat', code: MY });
+eq([bubbles, taunts.length], [[{ type: 'EMOTE', id: 'sweat' }], 1], '3 내 방 이모티콘만 말풍선으로 (도발 액션과 섞이지 않는다)');
 
 sock.fire('opponent_status', { code: OTHER, connected: false, graceMs: 15000 });
 sock.fire('room_closed', { code: OTHER });

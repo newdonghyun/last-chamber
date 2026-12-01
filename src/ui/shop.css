@@ -87,7 +87,7 @@
 .pe-wallet small { font: 600 10.5px/1 var(--font-ui); color: var(--ink-dim); }
 .pe-wallet b { font: 700 15px/1 var(--font-tech); font-variant-numeric: tabular-nums; color: var(--ink); }
 .pe-cur { width: 16px; height: 16px; }
-.pe-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.pe-tabs { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
 .pe-tabs button { min-height: 34px; border: 0; border-radius: 10px; cursor: pointer; font: 800 13px/1 var(--font-ui); color: var(--ink-dim); background: rgba(255, 255, 255, .05); }
 .pe-tabs button[aria-selected="true"] { color: #15110a; background: linear-gradient(180deg, var(--brass-hi), var(--brass)); }
 .pe-tabs button:focus-visible { outline: 2px solid var(--brass-hi); outline-offset: 2px; }

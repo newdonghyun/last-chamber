@@ -41,6 +41,7 @@
   <link rel="stylesheet" href="./src/ui/profile.css" /> <!-- 프로필 아바타 · 꾸미기 창 · 매칭 성사(VS) 연출 · 이름표의 아바타 · 전적 -->
   <link rel="stylesheet" href="./src/ui/loginGate.css" /> <!-- 시작 화면 로그인 · 회원가입 · 둘러보기 · 계정 창 · 타이틀 우상단 계정 버튼 -->
   <link rel="stylesheet" href="./src/ui/shop.css" /> <!-- 골드 불릿 · 충전소 · 꾸미기 상점 · 순위표 프로필 창 -->
+  <link rel="stylesheet" href="./src/ui/emotes.css" /> <!-- 도발 이모티콘: 버튼 · 팝오버 · 말풍선 -->
 </head>
 <body>
   <!--
@@ -135,6 +136,8 @@
       </div>
 
       <div class="dealer-row">
+        <!-- 상대의 도발 이모티콘 말풍선: 초상 바로 아래 (이름 · 체력은 가리지 않는다) -->
+        <div class="emote-bubble is-foe" id="emote-foe" hidden></div>
         <figure class="dealer-portrait" aria-hidden="true">
           <svg viewBox="0 0 80 80">
             <defs>
@@ -395,6 +398,13 @@
         </div>
         <span class="badge badge-guillotine">단두대 · 한 발이면 끝</span>
         <span class="badge badge-stunned"><svg aria-hidden="true"><use href="#i-flash"></use></svg>기절</span>
+        <!-- 도발 이모티콘: 판이 진행 중일 때만 (src/ui/emoteUi.js). 팝오버는 이 줄에서 아래로 열려 총 · 아이템을 가리지 않는다 -->
+        <button class="emote-btn" id="btn-emote" type="button" hidden aria-haspopup="menu" aria-expanded="false" aria-controls="emote-pop" aria-label="이모티콘 · 도발" title="이모티콘 · 도발">
+          <svg class="emote-face" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.2"/><path d="M8.4 9.8h.1M15.5 9.8h.1M7.8 14q4.2 4.4 8.4 0"/></svg>
+          <svg class="emote-cd" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" pathLength="100"/></svg>
+        </button>
+        <div class="emote-pop" id="emote-pop" role="menu" aria-label="이모티콘" hidden></div>
+        <div class="emote-bubble is-me" id="emote-me" hidden></div>
       </div>
 
       <div class="trigger-panel" id="trigger-panel">

@@ -55,6 +55,7 @@
  *   leave_queue()                                 대기열에서 나가기
  *   game_action({ type: 'shoot', target: 'self'|'opponent' } | { type: 'use_item', index })   → { ok: true } | { ok: false, error }  (엔진 오류 코드 그대로)
  *   send_emote({ type: 'TAUNT', id, ... })        상대에게 그대로 중계 — 값이 문자열(32자)·숫자·불리언인 작은 평면 객체만, 0.5초에 1번
+ *   send_emote({ type: 'EMOTE', id })             말풍선 이모티콘 (src/engine/emotes.js) — 팩의 것은 산 계정만(ITEM_LOCKED) · 2.5초에 1번 · 상대에게 receive_emote { type, id, code }
  *   rejoin_room({ code, token })                  연결이 끊겼다 돌아올 때 (match_found 로 받은 좌석 token 필요, 끊긴 뒤 15초 안에)
  *   rematch({ code, token })                      끝난 친선전의 재대결 신청 → { ok, status: 'waiting' | 'started' } — 둘 다 신청하면 새 비밀방으로 바로 시작   ⟵ 로그인 필요
  *                                                 OPPONENT_LEFT · ROOM_NOT_FOUND(2분이 지남)
@@ -118,6 +119,7 @@ import { checkNewNickname } from '../src/engine/nicknameRules.js';
 import { checkBio, findCosmetic, isAvatarId, isForSale, isFrameId, ownsCosmetic } from '../src/engine/profileRules.js';
 import { createPayments } from './payments.js';
 import { findGoldSkin } from '../src/engine/goldSkins.js';
+import { findEmotePack } from '../src/engine/emotes.js';
 import { runStoreAction, checkIn, claimEmergency, claimPractice, walletView, walletStatus, grantBrass, spendBrass } from './wallet.js';
 
 // 테스트 · 이후 단계가 server/index.js 하나만 import 해도 되도록 규칙 상수와 프로필 검사기를 그대로 다시 내보낸다
@@ -454,7 +456,7 @@ export function createGameServer(options = {}) {
     if (action !== 'get' && action !== 'buy') return fail('BAD_REQUEST');
     let result = { ok: true };
     if (action === 'buy') {
-      const item = findCosmetic(req.body?.itemId) ?? findGoldSkin(req.body?.itemId); // 아바타 · 프레임 · 골드 전용 스킨
+      const item = findCosmetic(req.body?.itemId) ?? findGoldSkin(req.body?.itemId) ?? findEmotePack(req.body?.itemId); // 아바타 · 프레임 · 골드 전용 스킨 · 도발 팩
       if (!isForSale(item)) return fail('BAD_REQUEST');
       result = await users.shopBuy(rec.id, item);
       if (result.error) return fail(result.error);
@@ -678,7 +680,7 @@ export function createGameServer(options = {}) {
   });
 
   io.on('connection', (socket) => {
-    socket.data = { ip: socket.data.ip, where: null, back: null, win: { start: 0, n: 0 }, lastEmote: 0, user: null, authReady: Promise.resolve() };
+    socket.data = { ip: socket.data.ip, where: null, back: null, win: { start: 0, n: 0 }, lastEmote: 0, lastBubble: 0, user: null, authReady: Promise.resolve() };
     const auth = socket.handshake.auth;
     if (auth && typeof auth === 'object' && typeof auth.token === 'string') {
       socket.data.authReady = authSocket(socket, auth.token).catch((err) => { cfg.onError(err); }); // 틀린 토큰이면 손님 소켓 (연결은 끊지 않는다)

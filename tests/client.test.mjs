@@ -22,6 +22,8 @@ import { checkNewNickname, nicknameKey } from '../src/engine/nicknameRules.js';
 import { AVATARS, AVATAR_IDS, DEFAULT_AVATAR_ID, BIO_MAX, checkBio, cleanBio, cleanAvatarId, FRAMES, FRAME_IDS, cleanFrameId, cleanUnlocked, findCosmetic, goalProgress, ownsCosmetic } from '../src/engine/profileRules.js';
 import { GOLD_PACKS } from '../src/engine/goldPacks.js';
 import { GOLD_SKINS } from '../src/engine/goldSkins.js';
+import { EMOTES, EMOTE_PACKS, EMOTE_SHOW_MS, EMOTE_COOLDOWN_MS, findEmote, ownsEmote } from '../src/engine/emotes.js';
+import { emoteMarkup, EMOTE_DEFS } from '../src/ui/emoteArt.js';
 import { GUN_ART, GUN_ART_DEFS } from '../src/ui/gunArt.js';
 import { AVATAR_DEFS, avatarMarkup } from '../src/ui/avatarArt.js';
 import { myLook, rememberLook } from '../src/ui/myCard.js';
@@ -908,6 +910,34 @@ function memoryStorage(initial = {}) {
   const gold = read('../src/ui/goldShop.js');
   ok(gold.includes('탄피로 바꿀 수 없어요') && /preparePayment\(packId\)/.test(gold) && !/grant|adoptWallet|localStorage/.test(gold), '17 충전소는 결제 준비 요청만 (이 기기에서 늘리지 않는다)');
   eq(['../src/ui/storeData.js', '../src/ui/walletClient.js', '../src/ui/shopClient.js', '../src/ui/goldShop.js'].filter((f) => /localStorage\.setItem\([^)]*gold|goldBullets\s*\+=/i.test(read(f))), [], '17 골드 불릿은 이 기기에 저장하지 않는다');
+}
+
+// ───────── 18. 대전 중 도발 이모티콘 ─────────
+{
+  const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  eq(EMOTES.filter((e) => !e.pack).map((e) => e.name), ['식은땀', '고개 끄덕임'], '18 기본 2종');
+  eq(EMOTES.filter((e) => e.pack === 'emote_pack_devil').map((e) => e.name), ['비웃는 가면', '"실탄일걸?"', '"그냥 당겨"', '박수 치는 해골'], '18 도발 팩 4종');
+  eq(EMOTE_PACKS.map((p) => [p.id, p.name, p.price, p.via]), [['emote_pack_devil', '악마의 속삭임', 250, 'gold']], '18 도발 팩 250 골드 불릿');
+  eq([EMOTE_SHOW_MS, EMOTE_COOLDOWN_MS], [2500, 3000], '18 말풍선 2.5초 · 쿨타임 3초');
+  eq([ownsEmote('sweat'), ownsEmote('devil_clap'), ownsEmote('devil_clap', ['emote_pack_devil']), ownsEmote('x', ['emote_pack_devil'])], [true, false, true, false], '18 소유 확인');
+  eq(cleanUnlocked(['emote_pack_devil', 'sweat']), ['emote_pack_devil'], '18 해금 목록에 팩 id');
+  const art = EMOTES.map((e) => emoteMarkup(e.id));
+  eq([new Set(art).size, art.every((a) => a.length > 300 && !/undefined|<filter/.test(a))], [6, true], '18 이모티콘마다 다른 그림');
+  eq([...new Set(art.join('').match(/url\(#em-[a-z]+\)/g))].map((u) => u.slice(5, -1)).filter((id) => !EMOTE_DEFS.includes(`id="${id}"`)), [], '18 그림의 그라데이션이 모두 정의돼 있다');
+  const engineSrc = read('../src/ui/soundEngine.js');
+  eq(EMOTES.filter((e) => !engineSrc.includes(`  ${e.sound}: () =>`)).map((e) => e.id), [], '18 이모티콘마다 소리가 있다');
+
+  const html = read('../index.html');
+  ok(['id="btn-emote"', 'id="emote-pop"', 'id="emote-me"', 'id="emote-foe"', 'href="./src/ui/emotes.css"'].every((s) => html.includes(s)) && html.indexOf('id="btn-emote"') > html.indexOf('class="player-status"') && html.indexOf('id="btn-emote"') < html.indexOf('id="trigger-panel"'), '18 내 이름표 줄의 버튼 · 팝오버 · 양쪽 말풍선');
+  const app = read('../src/ui/app.js');
+  ok(/canUse: \(\) => [^\n]*onGameScreen\(\)[^\n]*!isPaused\(\)[^\n]*!screenState\(\)\.winner/.test(app) && /emotes\.sync\(/.test(app) && /emotes\.reset\(\);/.test(app) && app.includes("'lastchamber:emote-in'"), '18 판이 진행 중일 때만 · 새 판마다 초기화 · 상대 것 받기');
+  const ui = read('../src/ui/emoteUi.js');
+  ok(/if \(!online\(\)\) \{\s*show\('me', emote\);\s*aiReply\(\);/.test(ui) && /const res = await send\(id\);\s*if \(res\?\.ok/.test(ui) && ui.includes('rng() >= AI_REPLY_CHANCE'), '18 AI 연습은 가끔 맞받아침 · PvP 는 서버가 받은 뒤에 내 말풍선');
+  const css = read('../src/ui/emotes.css');
+  ok(/\.emote-bubble \{[^}]*pointer-events: none;/.test(css) && /\.emote-pop \{[^}]*top: -3px;/.test(css) && !/filter\s*:/.test(css.replace(/\/\*[\s\S]*?\*\//g, '')), '18 말풍선은 터치 통과 · 팝오버는 아래로 · 필터 없음');
+  ok(html.indexOf('id="emote-foe"') > html.indexOf('class="dealer-row"') && html.indexOf('id="emote-foe"') < html.indexOf('class="dealer-portrait"') && /\.emote-bubble\.is-foe \{ left: 0; top: calc\(100% \+ 6px\);/.test(css), '18 상대 말풍선은 초상 아래 (체력 · 이름을 가리지 않는다)');
+  const editor = read('../src/ui/profileEditor.js');
+  ok(editor.includes('id="pe-tab-emote"') && /const KINDS = Object\.freeze\(\{ avatar: AVATARS, frame: FRAMES, emote: EMOTE_ITEMS \}\);/.test(editor) && editor.includes('findEmotePack(findEmote(picked.emote).pack)'), '18 상점의 이모티콘 탭 · 팩 단위 구매');
 }
 
 const ms = Math.round(performance.now() - T0);

@@ -128,6 +128,20 @@ const AMBIENT = { room: 0.2, air: 0.03, drone: 0.05, hum: 0.014, tension: 0.07, 
 const AMBIENT_FADE_IN = 3; // 초
 const DRONE_PARTIALS = [['sine', 55, 0.5], ['sawtooth', 55.35, 0.16], ['sine', 82.4, 0.16], ['triangle', 110.1, 0.1], ['sine', 36.7, 0.2]]; // A1 + 약간 어긋난 톱니파(맥놀이) + 완전5도 + 서브
 const SILENT = 0.0001; // 지수 램프는 0으로 갈 수 없어 -80dB를 무음으로 사용
+// 도발 이모티콘의 소리 (playEmote) — 부를 때마다 새로 만든다 (미세한 흔들림)
+const emoteDrop = (at, from, to, peak) => ({ at, osc: 'sine', freq: from, to, glide: 0.12, peak, attack: 0.004, decay: 0.14 });
+const emoteKnock = (at, peak) => [{ at, osc: 'triangle', freq: 240, to: 150, glide: 0.06, peak, attack: 0.002, decay: 0.07 }, { at, filters: [['lowpass', 900]], peak: peak * 0.8, attack: 0.001, decay: 0.03 }];
+const emoteLaugh = (at, pitch, peak) => ({ at, osc: 'square', freq: pitch, to: pitch * 0.82, glide: 0.08, filters: [['bandpass', 920, 4]], peak, attack: 0.012, decay: 0.085 });
+const emoteClap = (at, peak) => [{ at, filters: [['bandpass', vary(1500, 0.1), 1.2]], peak, attack: 0.0006, decay: 0.045 }, { at: at + 0.008, filters: [['highpass', 2600]], peak: peak * 0.4, attack: 0.0005, decay: 0.02 }];
+const EMOTE_SOUNDS = Object.freeze({
+  sweat: () => [emoteDrop(0, 1100, 420, 0.32), emoteDrop(0.2, 1350, 620, 0.2)],
+  nod: () => [...emoteKnock(0, 0.55), ...emoteKnock(0.17, 0.42)],
+  sneer: () => [emoteLaugh(0, 265, 0.55), emoteLaugh(0.13, 248, 0.5), emoteLaugh(0.26, 232, 0.45), emoteLaugh(0.41, 205, 0.5)],
+  whisper: () => [{ filters: [['bandpass', 2100, 1.4, 800, 0.4]], peak: 0.5, attack: 0.12, decay: 0.34 }, { at: 0.26, filters: [['bandpass', 1600, 2, 700, 0.3]], peak: 0.36, attack: 0.08, decay: 0.26 }, { osc: 'sine', freq: 82, to: 70, glide: 0.5, peak: 0.22, attack: 0.08, decay: 0.45 }],
+  dare: () => [...clank(0, 2400, 180, 0.7), ...clank(0.11, 1600, 140, 0.8), { at: 0.2, osc: 'sine', freq: 190, to: 66, glide: 0.35, peak: 0.45, attack: 0.01, decay: 0.38 }],
+  slowclap: () => [...emoteClap(0, 1.5), ...emoteClap(0.44, 1.35), ...emoteClap(0.9, 1.6)],
+});
+
 const BAR_MODES = [1, 2.756]; // 금속 막대 고유 진동 비율(비정수배) → 황동/쇠 질감. 더 높은 배음은 유리잔 '띠딩'처럼 들려 두지 않는다
 const curveOf = (fn, n = 1024) => Float32Array.from({ length: n }, (_, i) => fn((i / (n - 1)) * 2 - 1)); // 입력 −1~1 → 출력 (WaveShaper 곡선)
 const softClipCurve = () => curveOf((x) => Math.tanh(GUN_CLIP_DRIVE * x) / Math.tanh(GUN_CLIP_DRIVE));
@@ -743,6 +757,15 @@ export class SoundEngine {
     }
     layers.push(...clank(at + 0.04, 2200, 170, 0.7)); // 실린더 고정
     return this.#play(layers);
+  }
+
+  /**
+   * 도발 이모티콘의 짧은 소리 (src/engine/emotes.js 의 sound). 대전 중과 상점 미리듣기에서 같이 쓰므로 잠금 1 만 건다 (게임 화면 확인은 부르는 쪽).
+   *   sweat 물방울 두 번 · nod 나무를 두드리듯 두 번 · sneer '헤헤헤' · whisper 속삭이는 숨소리 · dare 공이치기 + 가라앉는 저음 · slowclap 느린 박수 세 번
+   */
+  playEmote(kind) {
+    const layers = EMOTE_SOUNDS[kind];
+    return layers ? this.#play(layers()) : 0;
   }
 
   /** 4) 격발 직전 정적(0.4초) 안에 끝나는 낮고 묵직한 '두-근' */

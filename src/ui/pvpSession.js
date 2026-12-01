@@ -26,6 +26,7 @@ const ME = 'player'; // app.js 의 PLAYER / AI 와 같은 값
 const FOE = 'ai';
 const TAUNT_OUT = 'lastchamber:taunt-out'; // app.js 와 같은 이름 — 내 도발(detail = { type: 'TAUNT', id })
 const TAUNT_IN = 'lastchamber:taunt-in'; // 상대의 도발 도착
+const EMOTE_IN = 'lastchamber:emote-in'; // 상대의 말풍선 이모티콘 도착 (detail = { type: 'EMOTE', id })
 const ACK_MS = 8000;
 const UPDATE_WAIT_MS = 2500; // ack 는 왔는데 그 행동의 state_update 가 아직이면 기다리는 시간
 const OVER_WAIT_MS = 2500; // 승패는 갈렸는데 game_over(상금)가 아직이면 기다리는 시간
@@ -108,7 +109,7 @@ function bind(s) {
   }));
   on('rematch_state', (m) => { s.rematch = REMATCH_STATE[m?.status] ?? s.rematch; }); // 내 화면이 마지막 연출 중일 때 상대가 먼저 신청 · 이탈한 경우
   on('opponent_status', (m) => onOpponent(s, m));
-  on('receive_emote', ({ code: _room, ...emote }) => document.dispatchEvent(new CustomEvent(TAUNT_IN, { detail: emote }))); // 방 코드는 떼고 도발 모양만
+  on('receive_emote', ({ code: _room, ...emote }) => document.dispatchEvent(new CustomEvent(emote.type === 'EMOTE' ? EMOTE_IN : TAUNT_IN, { detail: emote }))); // 방 코드는 떼고 도발 · 이모티콘 모양만
   on('match_found', (m) => { if (m?.token) s.token = m.token; }); // 재접속 때 다시 오는 match_found
   on('room_closed', () => { if (!s.over) hooks.onNotice?.('방이 닫혔습니다.', 'danger'); });
   on('session_replaced', () => finish(s, { youWon: false, payout: 0, reason: 'replaced' })); // 다른 화면이 이 좌석을 넘겨받았다
@@ -221,6 +222,15 @@ function onTauntOut(e) {
   const s = S;
   if (!s || s.closed || s.over || !s.started || !s.socket.connected || !e.detail) return;
   s.socket.emit('send_emote', e.detail); // 서버가 모양을 다시 검사해서 상대에게 그대로 중계한다
+}
+
+/** 말풍선 이모티콘을 상대에게 → { ok } | { ok: false, error } (서버가 소유 · 쿨타임을 확인한다) */
+export function pvpSendEmote(id) {
+  const s = S;
+  if (!s || s.closed || s.over || !s.started || !s.socket.connected) return Promise.resolve({ ok: false, error: 'NOT_IN_GAME' });
+  return new Promise((resolve) => {
+    s.socket.timeout(ACK_MS).emit('send_emote', { type: 'EMOTE', id }, (err, res) => resolve(err ? { ok: false, error: 'TIMEOUT' } : (res ?? { ok: false, error: 'SERVER_ERROR' })));
+  });
 }
 
 function wake(s) {

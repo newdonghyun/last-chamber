@@ -32,6 +32,7 @@ import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { GameEngine } from '../src/engine/gameEngine.js';
 import { rewardFor } from '../src/ui/storeData.js';
 import { cleanAvatarId, cleanBio, cleanFrameId, DEFAULT_AVATAR_ID, DEFAULT_FRAME_ID } from '../src/engine/profileRules.js';
+import { findEmote } from '../src/engine/emotes.js';
 import { kstDate } from './wallet.js';
 
 // ───────── 규칙 · 설정 ─────────
@@ -50,6 +51,7 @@ export const ROOM_DEFAULTS = Object.freeze({
   rematchMs: REMATCH_MS, // 끝난 친선 비밀방은 결과 보관 대신 이만큼 남는다
   maxRooms: 5000,
   emoteGapMs: 500, // 이모트 최소 간격
+  bubbleGapMs: 2500, // 말풍선 이모티콘 최소 간격 (화면 쿨타임 3초 — 전송 지연의 흔들림만큼 여유)
   hostAwayMs: 5 * 60_000, // 친선 비밀방의 방장이 자리를 비워도(초대 링크를 보내러 다른 앱으로 · 연결 끊김) 방을 남겨 두는 시간
   pairDailyLimit: 3, // 같은 두 계정의 랭킹 정산(MMR · 보상)이 하루(한국 시간)에 반영되는 최대 판 수
   clock: () => Date.now(), // 한국 시간 날짜 계산용 시계 (테스트에서 바꾼다)
@@ -700,12 +702,37 @@ export function createRoomManager({ io, cfg, log, guard, tiers, users = null, wa
   function sendEmote(socket, payload) {
     const seated = seatOfSocket(socket);
     if (!seated || seated.room.status !== 'playing') return fail('NOT_IN_GAME');
+    if (payload?.type === 'EMOTE') return sendBubble(socket, seated, payload);
     if (!validEmote(payload)) return fail('BAD_REQUEST');
     const now = Date.now();
     if (now - socket.data.lastEmote < cfg.emoteGapMs) return fail('RATE_LIMITED');
     socket.data.lastEmote = now;
     emitTo(seated.room, otherSeat(seated.room, seated.seat), 'receive_emote', { ...payload, code: seated.room.code });
     return { ok: true };
+  }
+
+  /** 이 계정이 그 도발 팩을 샀는가 (이미 읽어 둔 목록에 없으면 한 번 새로 읽는다) */
+  async function ownsPack(userId, packId) {
+    if (!userId || !users) return false;
+    if (users.get(userId)?.unlocked?.includes(packId)) return true;
+    const state = await users.shopState(userId).catch(() => null);
+    return Boolean(state?.unlocked.includes(packId));
+  }
+
+  /** 말풍선 이모티콘: 알려진 id 만 · 팩의 것은 산 계정만 · 쿨타임 — 상대에게는 { type, id, code } 만 보낸다 */
+  function sendBubble(socket, seated, payload) {
+    const emote = findEmote(payload.id);
+    if (!emote) return fail('BAD_REQUEST');
+    const now = Date.now();
+    if (now - (socket.data.lastBubble ?? 0) < cfg.bubbleGapMs) return fail('RATE_LIMITED');
+    socket.data.lastBubble = now; // 소유 확인(DB 읽기)도 쿨타임 안에서 한 번만
+    const relay = () => {
+      if (seatOfSocket(socket)?.room !== seated.room || seated.room.status !== 'playing') return fail('NOT_IN_GAME'); // 확인하는 사이 판이 끝났다
+      emitTo(seated.room, otherSeat(seated.room, seated.seat), 'receive_emote', { type: 'EMOTE', id: emote.id, code: seated.room.code });
+      return { ok: true };
+    };
+    if (!emote.pack) return relay();
+    return ownsPack(socket.data.user?.id, emote.pack).then((owns) => (owns ? relay() : fail('ITEM_LOCKED')));
   }
 
   function rejoinRoom(socket, payload) {
