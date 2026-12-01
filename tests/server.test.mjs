@@ -2,6 +2,7 @@
 //   Phase 1 (기본 서버, 계정 2개): 로그인해야 방 생성 → 입장 → 격발 1회 · 치트 시도 거절 · 이모트 중계 · 항복 · 빠른 매칭(pro) · 정적 파일
 //   Phase 2 (타이머를 줄인 서버): 20초 턴 타임아웃 강제 격발 · 연결 끊김 부전승 · 재접속 · 새 연결의 자리 인수
 //   Phase 3 (계정 · 파일 저장): 회원가입(아이디 · 닉네임 중복 차단 · 규칙) · 로그인 · 토큰 접속 · 손님 제한 · 랭킹전/친선전 전적 · 닉네임 변경 · 저장/복원 · 토큰 위조
+//   Phase 18 (상점 · 골드 불릿): 탄피/골드 구매 검증 · 원자성 · 소유 확인 · 프레임 표시 · 업적 해금 · 결제 자리 · 관리자 지급 · SHOP_SQL 전/후
 //   Phase 4 (계정 · Supabase 흉내): 기존 계정 로그인 · 가입 행 · 중복 · 전적 갱신 · TOP 10 계정만 · 닉네임 UPDATE · 재시작 뒤 토큰 · 계정 컬럼 없음 · 연결 실패
 //   Phase 5 (실제 supabase-js · 전역 WebSocket 없음): 가입 insert · 로그인 조회 · 닉네임 PATCH · TOP 10 필터
 //   Phase 6 (방 격리): 동시에 도는 방 3개 — 한 방의 이벤트가 다른 방 · 로비 소켓에 가지 않는다 · 모든 인게임 이벤트에 자기 방 코드 · 판이 끝나면 방 채널에서 나간다
@@ -19,7 +20,7 @@ import { join } from 'node:path';
 import { io as connect } from 'socket.io-client';
 import { createGameServer, QUEUE_TIERS, clientAddress } from '../server/index.js';
 import { roomChannel, ROOM_DEFAULTS } from '../server/roomManager.js';
-import { ACCOUNT_SQL, PROFILE_SQL } from '../server/userStore.js';
+import { ACCOUNT_SQL, PROFILE_SQL, SHOP_SQL } from '../server/userStore.js';
 import { hashPassword, issueToken, TOKEN_TTL_SEC } from '../server/auth.js';
 
 const T0 = performance.now();
@@ -149,7 +150,7 @@ async function phase3() {
 
   // 14. 회원가입: 아이디(소문자로 맞춤) · 닉네임 중복 차단 · 규칙
   const a = await signupVia(port, '총잡이', { username: 'Gunner01' });
-  eq([a.username, a.nickname, a.me], ['gunner01', '총잡이', { nickname: '총잡이', avatarId: 'revolver', bio: '', wins: 0, losses: 0, games: 0, streak: 0, maxStreak: 0, mmr: 1000, rank: null }], '14 회원가입 → 계정 · 기본 전적 (아이디는 소문자로)');
+  eq([a.username, a.nickname, a.me], ['gunner01', '총잡이', { nickname: '총잡이', avatarId: 'revolver', frameId: 'default', bio: '', wins: 0, losses: 0, games: 0, streak: 0, maxStreak: 0, mmr: 1000, rank: null }], '14 회원가입 → 계정 · 기본 전적 (아이디는 소문자로)');
   ok(/^t1\.[0-9a-f-]{36}\.\d+\.[A-Za-z0-9_-]{43}$/.test(a.token) && /^[0-9a-f-]{36}$/.test(a.user_id), '14 로그인 토큰 · 서버가 만든 user_id');
   eq([(await api('signup', { username: 'GUNNER01', password: PASSWORD, nickname: '다른이름' })).error, (await api('signup', { username: 'other01', password: PASSWORD, nickname: '총잡이' })).error],
     ['USERNAME_TAKEN', 'NICKNAME_TAKEN'], '14 같은 아이디(대소문자 무관) · 같은 닉네임은 가입할 수 없다');
@@ -240,7 +241,9 @@ async function phase3() {
 
 // ───────── Phase 4: 계정 · Supabase 흉내 ─────────
 // accountColumns: false 면 username · password_hash 컬럼이 아직 없는 테이블 (ACCOUNT_SQL 실행 전)
-function fakeSupabase(rows = [], { accountColumns = true, walletColumns = true, profileColumns = true, countError = false } = {}) {
+function fakeSupabase(rows = [], { accountColumns = true, walletColumns = true, profileColumns = true, shopColumns = true, countError = false } = {}) {
+  const SHOP = /gold_bullets|unlocked_items|frame_id/; // 상점 컬럼 (SHOP_SQL)
+  let failBuy = false; // 다음 구매 한 번을 실패시킨다
   const PROFILE = /avatar_id|\bbio\b/; // 프로필 컬럼 (PROFILE_SQL)
   const table = new Map(rows.map((r) => [r.user_id, { ...r }]));
   const calls = [];
@@ -295,8 +298,28 @@ function fakeSupabase(rows = [], { accountColumns = true, walletColumns = true, 
     calls,
     addAccountColumns: () => { accountColumns = true; }, // ACCOUNT_SQL 을 실행한 것처럼
     addProfileColumns: () => { profileColumns = true; }, // PROFILE_SQL 을 실행한 것처럼
+    addShopSql: () => { shopColumns = true; }, // SHOP_SQL 을 실행한 것처럼
+    failNextBuy: () => { failBuy = true; },
+    rpc: async (name, args) => { // SHOP_SQL 의 함수 두 개와 같은 조건
+      calls.push(`rpc:${name}`);
+      if (!shopColumns) return { data: null, error: { code: 'PGRST202', message: `Could not find the function public.${name}` } };
+      const row = [...table.values()].find((r) => r.user_id === args.p_user_id);
+      if (name === 'grant_gold_bullets') {
+        if (!row || !(args.p_amount > 0)) return { data: null, error: null };
+        row.gold_bullets = (row.gold_bullets ?? 0) + args.p_amount;
+        return { data: row.gold_bullets, error: null };
+      }
+      if (failBuy && row) { failBuy = false; return { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } }; }
+      const gold = row?.gold_bullets ?? 0;
+      const items = row?.unlocked_items ?? [];
+      if (!row || args.p_gold_price < 0 || gold < args.p_gold_price || items.includes(args.p_item_id)) return { data: [], error: null };
+      row.gold_bullets = gold - args.p_gold_price;
+      if (args.p_shells !== null) row.shells = args.p_shells;
+      row.unlocked_items = [...items, args.p_item_id];
+      return { data: [{ shells: row.shells, gold_bullets: row.gold_bullets, unlocked_items: row.unlocked_items }], error: null };
+    },
     from: () => ({
-      select: (cols = '*', options = {}) => { calls.push('select'); return query([], [], Infinity, (!accountColumns && ACCOUNT.test(cols)) || (!walletColumns && WALLET.test(cols)) || (!profileColumns && PROFILE.test(cols)), options.head === true); },
+      select: (cols = '*', options = {}) => { calls.push('select'); return query([], [], Infinity, (!accountColumns && ACCOUNT.test(cols)) || (!walletColumns && WALLET.test(cols)) || (!profileColumns && PROFILE.test(cols)) || (!shopColumns && SHOP.test(cols)), options.head === true); },
       insert: async (row) => {
         calls.push('insert');
         if (!accountColumns && Object.keys(row).some((k) => ACCOUNT.test(k))) return noColumn;
@@ -322,6 +345,7 @@ function fakeSupabase(rows = [], { accountColumns = true, walletColumns = true, 
           calls.push('update');
           if (!walletColumns && Object.keys(patch).some((k) => WALLET.test(k))) return noColumn;
           if (!profileColumns && Object.keys(patch).some((k) => PROFILE.test(k))) return noColumn;
+          if (!shopColumns && Object.keys(patch).some((k) => SHOP.test(k))) return noColumn;
           for (const r of table.values()) {
             if (r[col] !== val) continue;
             const c = clash({ ...r, ...patch });
@@ -390,7 +414,7 @@ async function phase4() {
   const again = testServer({ quiet: true, onError, supabaseClient: db, authSecret: 'test-secret' });
   const port2 = await again.start(0, '127.0.0.1');
   const R2 = await client(port2, { token: r.token });
-  eq((await R2.call('register_player', {})).me, { nickname: '중수', avatarId: 'revolver', bio: '', wins: 1, losses: 0, games: 1, streak: 1, maxStreak: 1, mmr: 1025, rank: 2 }, '24 재시작 뒤 토큰 → DB 계정 · 전적');
+  eq((await R2.call('register_player', {})).me, { nickname: '중수', avatarId: 'revolver', frameId: 'default', bio: '', wins: 1, losses: 0, games: 1, streak: 1, maxStreak: 1, mmr: 1025, rank: 2 }, '24 재시작 뒤 토큰 → DB 계정 · 전적');
   await again.stop();
 
   // 25. 계정 컬럼이 없는 테이블 (ACCOUNT_SQL 실행 전): 서버는 돌고 가입 · 로그인만 안내와 함께 막는다 → SQL 실행 뒤 다시 켜지 않아도 된다
@@ -437,6 +461,7 @@ async function phase5() {
       const url = new URL(req.url, 'http://x');
       requests.push(`${req.method} ${url.pathname}?${[...url.searchParams.keys()].join(',')}`);
       res.setHeader('Content-Type', 'application/json');
+      if (url.pathname.includes('/rpc/')) { res.end('[]'); return; }
       if (req.method === 'POST') {
         for (const row of [].concat(JSON.parse(body))) rows.set(row.user_id, { ...rows.get(row.user_id), ...row });
         res.statusCode = 201;
@@ -1433,7 +1458,7 @@ async function phase1() {
   eq([mA.opponent.id, mB.opponent.id], [mB.you, mA.you], '2 상대 좌석 id');
   eq([mA.opponent.profile.nickname, mA.opponent.profile.mmr], ['Bravo7', 1000], '2 A 가 보는 상대 프로필(B) — 이름 · MMR 은 서버 계정 값 (보낸 900 이 아니라)');
   eq(mA.opponent.profile.cosmetics, { gun: 'steel', table: 'obsidian', flame: 'native', taunt: null }, '2 상대에게 보이는 스킨은 서버 지갑의 장착값 — 클라이언트가 보낸 이상한 id 는 무시');
-  eq(mB.opponent.profile, { nickname: '알파', mmr: 1000, tier: 'silver', cosmetics: { gun: 'steel', table: 'obsidian', flame: 'native', taunt: null }, avatarId: 'revolver', bio: '', wins: 0, losses: 0 }, '2 B 가 보는 상대 프로필(A) — 가진 적 없는 gold 를 보냈어도 서버 지갑의 기본 스킨');
+  eq(mB.opponent.profile, { nickname: '알파', mmr: 1000, tier: 'silver', cosmetics: { gun: 'steel', table: 'obsidian', flame: 'native', taunt: null }, avatarId: 'revolver', frameId: 'default', bio: '', wins: 0, losses: 0 }, '2 B 가 보는 상대 프로필(A) — 가진 적 없는 gold 를 보냈어도 서버 지갑의 기본 스킨');
   ok(mA.token.length === 32 && mB.token.length === 32 && mA.token !== mB.token, '2 재접속 토큰은 각자 따로');
   eq(await B.call('join_private_room', created.code), { ok: false, error: 'ALREADY_IN_ROOM' }, '2 이미 시작된 방에 또 들어갈 수 없다');
 
@@ -1736,6 +1761,167 @@ async function phase17() {
   await short.stop();
 }
 
+// ───────── Phase 18: 상점 · 골드 불릿 (유료 재화는 치장 전용) ─────────
+const ADMIN = 'test-admin-key-0123456789';
+const shopApi = (port) => (who, action = 'get', more = {}) => apiOf(port)('shop', { token: who.account.token, action, ...more });
+const grantApi = (port) => async (body, key) => {
+  const res = await httpCall(port, 'POST', '/api/admin/grant-gold', { body: JSON.stringify(body), headers: key ? { 'x-admin-key': key } : {} });
+  return { status: res.status, ...JSON.parse(res.text) };
+};
+
+async function phase18() {
+  const server = testServer({ quiet: true, onError, userDataFile: null, authSecret: 'test-secret', adminKey: ADMIN, adminFailsPerMinute: 4, profileEditsPerMinute: 1000 });
+  const port = await server.start(0, '127.0.0.1');
+  const api = apiOf(port);
+  const shop = shopApi(port);
+  const grant = grantApi(port);
+  const A = await player(port, '상점갑');
+  const B = await player(port, '상점을');
+  const idOf = (who) => who.account.user_id;
+  const buy = (who, itemId, more) => shop(who, 'buy', { itemId, ...more });
+  const save = (who, body) => api('profile', { token: who.account.token, bio: '', ...body });
+
+  const first = await shop(A);
+  eq([first.ok, first.gold, first.unlocked, first.wallet.brass], [true, 0, [], 300], '104 새 계정: 골드 불릿 0 · 해금 없음 · 탄피 300');
+  const short = await buy(A, 'frame_crimson');
+  eq([short.result, short.wallet.brass, short.unlocked], [{ ok: false, reason: 'short' }, 300, []], '105 탄피가 모자라면 아무것도 바뀌지 않는다');
+  server.users.walletNow(idOf(A)).brass = 1000;
+  const bought = await buy(A, 'frame_crimson');
+  eq([bought.result.ok, bought.wallet.brass, bought.unlocked, bought.gold], [true, 500, ['frame_crimson'], 0], '106 탄피 구매: 500 차감 + 영구 해금');
+  const twice = await buy(A, 'frame_crimson');
+  eq([twice.result.reason, twice.wallet.brass], ['owned', 500], '106 이미 가진 것은 다시 내지 않는다');
+  const cheat = await buy(A, 'frame_emerald', { price: 0, currency: 'gold', gold: 9999 });
+  eq([cheat.result.reason, cheat.wallet.brass, cheat.gold], ['short', 500, 0], '107 클라이언트가 보낸 가격 · 화폐 · 잔액은 읽지 않는다');
+  eq([(await buy(A, 'cat')).error, (await buy(A, 'reaper')).error, (await buy(A, 'nope')).error, (await shop(A, 'grant', { amount: 100 })).error, (await shop(A)).gold], ['BAD_REQUEST', 'BAD_REQUEST', 'BAD_REQUEST', 'BAD_REQUEST', 0], '108 파는 것만 살 수 있고, 상점에는 지급 동작이 없다');
+  eq((await buy(A, 'phantom')).result.reason, 'short', '108 골드 불릿 0 으로는 유료 아이템을 못 산다');
+
+  const prepare = await api('payments/prepare', { token: A.account.token, packId: 'gold_1200' });
+  const verify = await api('payments/verify', { token: A.account.token, paymentKey: 'fake', orderId: 'fake', amount: 1 });
+  eq([prepare.status, prepare.error, prepare.message, verify.status, verify.error], [503, 'PAYMENT_NOT_READY', '결제 모듈 준비 중입니다', 503, 'PAYMENT_NOT_READY'], '109 결제 prepare · verify 는 준비 중');
+  eq([(await api('payments/prepare', { token: A.account.token, packId: 'gold_9' })).error, (await api('payments/verify', { token: 'x' })).status, (await shop(A)).gold], ['BAD_REQUEST', 401, 0], '109 없는 패키지 · 손님은 거절 · 아무것도 지급되지 않는다');
+
+  eq([(await grant({ username: A.account.username, amount: 500 })).status, (await grant({ username: A.account.username, amount: 500 }, 'wrong-admin-key-000000')).status, (await shop(A)).gold], [403, 403, 0], '110 관리자 키 없이 · 틀린 키로는 지급되지 않는다');
+  const amounts = [];
+  for (const amount of [0, -5, 1.5, 100001, '10']) amounts.push((await grant({ username: A.account.username, amount }, ADMIN)).error);
+  eq([amounts, (await grant({ username: 'nobody999', amount: 5 }, ADMIN)).error], [Array(5).fill('INVALID_AMOUNT'), 'USER_NOT_FOUND'], '110 금액은 1~100000 정수 · 없는 아이디');
+  const granted = await grant({ username: A.account.username, amount: 500 }, ADMIN);
+  eq([granted.ok, granted.gold, granted.nickname, (await shop(A)).gold], [true, 500, '상점갑', 500], '111 관리자 지급');
+
+  const phantom = await buy(A, 'phantom');
+  eq([phantom.result.ok, phantom.gold, phantom.wallet.brass], [true, 300, 500], '112 골드 구매: 골드만 차감 (탄피 그대로)');
+  const [r1, r2] = await Promise.all([buy(A, 'frame_royal'), buy(A, 'frame_royal')]);
+  eq([[r1.result.ok, r2.result.ok].sort(), (await shop(A)).gold], [[false, true], 100], '112 같은 아이템을 동시에 두 번 눌러도 한 번만 낸다');
+  eq([(await buy(A, 'frame_champion')).result.reason, (await shop(A)).gold], ['short', 100], '112 잔액보다 비싼 것은 거절');
+
+  const locked = [await save(B, { avatarId: 'widow' }), await save(B, { avatarId: 'gold_revolver' }), await save(B, { avatarId: 'revolver', frameId: 'frame_royal' })];
+  eq(locked.map((r) => `${r.status} ${r.error}`), Array(3).fill('403 ITEM_LOCKED'), '113 갖지 않은 아바타 · 업적 · 프레임은 장착할 수 없다');
+  const worn = await save(A, { avatarId: 'phantom', frameId: 'frame_royal' });
+  eq([worn.ok, worn.me.avatarId, worn.me.frameId], [true, 'phantom', 'frame_royal'], '113 산 것은 장착');
+  eq([(await save(A, { avatarId: 'cat', frameId: 'nope' })).error, (await save(A, { avatarId: 'cat' })).me.frameId], ['INVALID_FRAME', 'frame_royal'], '113 모르는 프레임은 거절 · 보내지 않으면 그대로');
+  await save(A, { avatarId: 'phantom' });
+
+  const room = await A.call('create_private_room', { profile: { frameId: 'frame_champion' } });
+  await B.call('join_private_room', { code: room.code, profile: { frameId: 'frame_champion' } });
+  const [mA, mB] = await Promise.all([A.waitFor('match_found'), B.waitFor('match_found')]);
+  eq([mB.opponent.profile.frameId, mA.opponent.profile.frameId, mB.opponent.profile.avatarId], ['frame_royal', 'default', 'phantom'], '114 상대에게는 서버에 저장된 프레임 (보낸 값 무시)');
+  await A.call('surrender');
+  await B.waitFor('game_over', (m) => m.code === room.code);
+
+  // 판돈 · 보상은 탄피만: 유료 테이블 한 판 뒤에도 골드 불릿은 그대로
+  server.users.walletNow(idOf(B)).brass = 1000;
+  await A.call('join_queue', { tier: 'pro', profile: {} });
+  await B.call('join_queue', { tier: 'pro', profile: {} });
+  const paid = await B.waitFor('match_found', (m) => m.mode === 'queue');
+  await finishRound1(A, B, paid.code);
+  await B.call('surrender');
+  await A.waitFor('game_over', (m) => m.code === paid.code);
+  const after = [await shop(A), await shop(B)];
+  eq([after[0].gold, after[1].gold, after[0].wallet.brass > 300], [100, 0, true], '115 대전 참가비 · 상금은 탄피에서만 — 골드 불릿은 움직이지 않는다');
+
+  // 업적: 랭킹전 기록
+  const C = await player(port, '업적병');
+  const D = await player(port, '업적정');
+  const record = (win, n) => { for (let i = 0; i < n; i += 1) server.users.recordMatch(idOf(win), idOf(win === C ? D : C)); };
+  record(C, 4);
+  eq((await save(C, { avatarId: 'gold_revolver' })).error, 'ITEM_LOCKED', '116 4승으로는 황금 리볼버를 못 쓴다');
+  record(C, 1);
+  const earned = await save(C, { avatarId: 'gold_revolver', frameId: 'frame_ember' });
+  eq([earned.ok, earned.me.avatarId, earned.me.frameId], [true, 'gold_revolver', 'frame_ember'], '116 5승 → 황금 리볼버 · 3연승 → 불꽃 프레임');
+  eq([(await save(C, { avatarId: 'blood_crown' })).error, (await shop(C)).unlocked], ['ITEM_LOCKED', []], '117 승률 100% 라도 10판 전에는 잠김');
+  record(C, 2);
+  record(D, 3); // C 7승 3패
+  await sleep(20);
+  record(D, 4); // C 7승 7패 — 승률이 다시 떨어졌다
+  const kept = await shop(C);
+  eq([kept.unlocked, kept.stats.wins, kept.stats.losses, (await save(C, { avatarId: 'blood_crown' })).ok], [['blood_crown'], 7, 7, true], '117 한 번 달성한 승률 업적은 영구 해금');
+
+  const board = await C.call('get_leaderboard', {});
+  const mine = board.top.find((r) => r.isMe);
+  eq([mine.avatarId, mine.frameId, board.top.some((r) => 'gold' in r || 'unlocked' in r || 'id' in r)], ['blood_crown', 'frame_ember', false], '118 순위표에는 프레임까지 — 잔액 · 보유 목록 · ID 는 싣지 않는다');
+
+  const blocked = [];
+  for (let i = 0; i < 5; i += 1) blocked.push((await grant({ username: A.account.username, amount: 5 }, 'wrong-admin-key-000000')).status);
+  eq([blocked.at(-1), (await grant({ username: A.account.username, amount: 5 }, ADMIN)).status], [429, 429], '119 틀린 관리자 키가 쌓이면 잠시 막는다');
+  await server.stop();
+
+  for (const adminKey of ['', 'short-key']) {
+    const closed = testServer({ quiet: true, onError, userDataFile: null, authSecret: 'test-secret', adminKey });
+    const closedPort = await closed.start(0, '127.0.0.1');
+    eq((await grantApi(closedPort)({ username: 'whoever1', amount: 5 }, adminKey || undefined)).status, 404, `119 ADMIN_KEY 가 ${adminKey ? '짧으면' : '없으면'} 지급 API 는 없다`);
+    await closed.stop();
+  }
+
+  // ── DB: SHOP_SQL 실행 전 → 상점만 꺼진다 ──
+  const id = randomUUID();
+  const db = fakeSupabase([{ user_id: id, username: 'shopuser', password_hash: await hashPassword(PASSWORD), nickname: '디비손님', wins: 2, losses: 1, streak: 0, max_streak: 2, mmr: 1030, shells: 900, unlocked_skins: { gun: ['steel'], table: ['obsidian'] }, equipped_skin: { gun: 'steel', table: 'obsidian' }, attendance_days: 0, last_checkin_date: null, emergency_date: null, emergency_count: 0, wallet_extra: {} }], { shopColumns: false });
+  const errors = [];
+  const dbServer = testServer({ quiet: true, onError: (err) => errors.push(err), supabaseClient: db, authSecret: 'test-secret', accountRecheckMs: 0, adminKey: ADMIN });
+  const dbPort = await dbServer.start(0, '127.0.0.1');
+  const oapi = apiOf(dbPort);
+  const login = await oapi('login', { username: 'shopuser', password: PASSWORD });
+  const who = { account: { token: login.token } };
+  eq([login.ok, login.me.frameId, dbServer.stats().shopReady, (await oapi('standing', {})).top.map((r) => r.nickname)], [true, 'default', false, ['디비손님']], '120 SHOP_SQL 전: 로그인 · 순위표는 그대로');
+  const off = [await shopApi(dbPort)(who), await grantApi(dbPort)({ username: 'shopuser', amount: 5 }, ADMIN), await oapi('profile', { token: login.token, avatarId: 'cat', frameId: 'frame_crimson', bio: '' })];
+  eq(off.map((r) => `${r.status} ${r.error}`), Array(3).fill('503 SHOP_SETUP_REQUIRED'), '120 상점 · 지급 · 프레임만 SHOP_SETUP_REQUIRED');
+  eq((await oapi('profile', { token: login.token, avatarId: 'cat', frameId: 'default', bio: '' })).ok, true, '120 기본 아바타 저장은 된다');
+  ok(errors.some((e) => e.message.includes(SHOP_SQL)), '120 서버 로그에 실행할 SQL(SHOP_SQL)');
+
+  db.addShopSql();
+  const on = await shopApi(dbPort)(who);
+  eq([on.ok, on.gold, on.unlocked, dbServer.stats().shopReady], [true, 0, [], true], '121 SQL 을 실행하면 재시작 없이 켜진다');
+  const row = () => db.table.get(id);
+  const dbBuy = (itemId) => shopApi(dbPort)(who, 'buy', { itemId });
+  const shells = await dbBuy('frame_crimson');
+  eq([shells.result.ok, shells.wallet.brass, row().shells, row().unlocked_items], [true, 400, 400, ['frame_crimson']], '122 DB: 탄피 차감과 해금이 한 번에');
+  await grantApi(dbPort)({ username: 'shopuser', amount: 250 }, ADMIN);
+  row().gold_bullets += 50; // 대시보드에서 직접 고친 값
+  eq([(await shopApi(dbPort)(who)).gold, row().gold_bullets], [300, 300], '122 DB 가 골드 불릿의 원본 (밖에서 고친 값도 덮어쓰지 않는다)');
+  const gold = await dbBuy('gold_skull');
+  eq([gold.result.ok, gold.gold, row().gold_bullets, row().shells, row().unlocked_items], [true, 50, 50, 400, ['frame_crimson', 'gold_skull']], '122 DB: 골드 차감 + 해금');
+
+  row().shells = 400;
+  dbServer.users.walletNow(id).brass = 900;
+  db.failNextBuy();
+  const failed = await dbBuy('poker_chip');
+  await dbServer.users.ready(id);
+  eq([failed.status, dbServer.users.walletNow(id).brass, row().shells, row().unlocked_items.includes('poker_chip')], [500, 900, 900, false], '123 DB 구매가 실패하면 탄피를 되돌린다');
+  errors.length = 0;
+
+  await oapi('profile', { token: login.token, avatarId: 'gold_skull', frameId: 'frame_crimson', bio: '' });
+  eq([row().avatar_id, row().frame_id], ['gold_skull', 'frame_crimson'], '124 DB: avatar_id · frame_id 저장');
+  await dbServer.stop();
+  const again = testServer({ quiet: true, onError, supabaseClient: db, authSecret: 'test-secret' });
+  const againPort = await again.start(0, '127.0.0.1');
+  const back = await apiOf(againPort)('login', { username: 'shopuser', password: PASSWORD });
+  eq([back.me.avatarId, back.me.frameId, (await apiOf(againPort)('standing', {})).top[0].frameId], ['gold_skull', 'frame_crimson', 'frame_crimson'], '124 재시작 뒤에도 그대로');
+  await again.stop();
+
+  const sql = readFileSync(new URL('../sql/shop.sql', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  ok(sql.includes(SHOP_SQL) && /check \(gold_bullets >= 0\)/.test(SHOP_SQL) && (SHOP_SQL.match(/revoke execute on function [^;]+ from public, anon, authenticated;/g) ?? []).length === 2 && !/security definer/i.test(SHOP_SQL), '125 SHOP_SQL = sql/shop.sql · 잔액 0 미만 금지 · 함수는 service_role 만');
+  const source = (f) => readFileSync(new URL(`../server/${f}`, import.meta.url), 'utf8');
+  eq(['roomManager.js', 'matchmaker.js', 'wallet.js'].filter((f) => /gold_bullets|grantGold|shopBuy|\.gold\b/.test(source(f))), [], '125 대전 · 매칭 · 지갑 코드는 골드 불릿을 모른다');
+}
+
 try {
   await phase1();
   await phase2();
@@ -1754,6 +1940,7 @@ try {
   await phase15();
   await phase16();
   await phase17();
+  await phase18();
 } catch (err) {
   fails.push(`테스트 중단: ${err.message}`);
   console.log(`  ✗ 테스트 중단: ${err.stack ?? err.message}`);

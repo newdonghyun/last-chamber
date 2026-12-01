@@ -44,6 +44,7 @@
 import { PlayerProfile, MMR as RANKED_MMR } from './storeData.js';
 import { myLook, rememberLook, LOOK_CHANGED } from './myCard.js';
 import { avatarNode, paintAvatar } from './avatarArt.js';
+import { openOnTap } from './rankerCard.js';
 import { myStanding, rememberStanding, rankText, rateText, topRank, STANDING_CHANGED } from './myStanding.js';
 import { userSession } from './session.js';
 import { requireLogin } from './accountApi.js';
@@ -174,9 +175,13 @@ dialog.innerHTML = `
         <div class="mp-stat"><dt>승률</dt><dd data-ui="me-rate">-</dd></div>
       </dl>
       <small data-ui="me-record"></small>
-      <button class="mp-me-edit" type="button" data-act="edit-profile">프로필 꾸미기</button>
+      <button class="mp-me-edit" type="button" data-act="edit-profile">프로필 꾸미기 · 상점</button>
     </section>
-    <p class="mp-wallet"><span>보유 탄피</span><b data-ui="brass">0</b></p>
+    <p class="mp-wallet">
+      <span class="mp-cash">보유 탄피<b data-ui="brass">0</b></span>
+      <!-- 유료 재화는 치장 전용 (src/ui/goldShop.js 가 서버 값으로 그린다) -->
+      <span class="mp-cash is-gold" data-ui="gold-wrap" hidden>골드 불릿<b data-ui="gold">0</b><button class="gold-plus" type="button" data-act="gold-charge" aria-label="골드 불릿 충전소">+</button></span>
+    </p>
 
     <div class="mp-view" data-ui="menu">
       <!-- 모드: AI 딜러 대전(연습 · 손님도) · 온라인 랭킹전(공개 방 · 빠른 매칭 — MMR) · 친선 비밀방(방 코드 — MMR 미반영) -->
@@ -247,7 +252,7 @@ dialog.innerHTML = `
         <p class="mp-hint">온라인 랭킹전을 1판 이상 둔 계정만 순위에 올라요</p>
       </section>
 
-      <p class="mp-disclaimer" data-ui="disclaimer">본 게임 내 탄피는 무상 재화이며 현금 결제·환전 및 유저 간 거래가 불가능합니다</p>
+      <p class="mp-disclaimer" data-ui="disclaimer">본 게임 내 탄피는 무상 재화이며 현금 결제·환전 및 유저 간 거래가 불가능합니다<br />골드 불릿은 치장 아이템 전용이며 대전 참가비 · 보상에 쓰거나 탄피로 바꿀 수 없습니다</p>
     </div>
 
     <div class="mp-view mp-wait" data-ui="public" hidden>
@@ -386,7 +391,7 @@ function paintMe() {
   const r = user ? (standing ?? serverRecord) : null;
   const tier = r ? rankTier(r.mmr) : null;
   const look = myLook();
-  paintAvatar(ui.meAvatar, look.avatarId);
+  paintAvatar(ui.meAvatar, look.avatarId, look.frameId);
   ui.meTier.textContent = tier ?? '—';
   ui.meTier.dataset.tier = tier?.toLowerCase() ?? '';
   ui.meName.textContent = user?.nickname ?? '손님';
@@ -429,11 +434,12 @@ function paintBoard(top) {
     const pill = cell('span', 'mp-tier', tier);
     pill.dataset.tier = tier.toLowerCase();
     const who = cell('span', 'mp-row-who', '');
-    who.append(avatarNode(r.avatarId, 'is-sm'), cell('span', 'mp-row-name', String(r.nickname ?? '')));
+    who.append(avatarNode(r.avatarId, 'is-sm', document, r.frameId), cell('span', 'mp-row-name', String(r.nickname ?? '')));
     const rank = cell('span', 'mp-row-rank rank-no', String(r.rank));
     rank.dataset.top = topRank(r.rank);
     li.append(rank, pill, who, cell('span', 'mp-row-mmr', fmt(r.mmr)),
       cell('span', 'mp-row-wl', `${fmt(r.wins)}승 ${fmt(r.losses)}패 · ${fmt(r.streak ?? 0)}연승`));
+    openOnTap(li, r);
     return li;
   }));
   ui.boardNote.textContent = top.length ? '' : '아직 랭킹전 기록이 없어요 — 첫 승리의 주인공이 되어 보세요';
@@ -1246,6 +1252,9 @@ dialog.addEventListener('click', (e) => {
     case 'create': createFriendlyRoom(); break;
     case 'copy': onCopy(); break;
     case 'copy-invite': onCopyInvite(); break;
+    case 'gold-charge':
+      window.dispatchEvent(new CustomEvent('lastchamber:gold-charge'));
+      break;
     case 'edit-profile': // 손님이면 편집 창이 로그인 화면을 부른다
       window.dispatchEvent(new CustomEvent('lastchamber:edit-profile'));
       break;

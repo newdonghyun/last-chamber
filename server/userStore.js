@@ -6,6 +6,9 @@
  *   · 회원가입 signup({ username, password, nickname }) — 아이디 · 닉네임(대소문자 구분 없음)이 다른 계정과 겹치면 USERNAME_TAKEN / NICKNAME_TAKEN. 비밀번호는 해시만(server/auth.js)
  *   · 프로필 setProfile(id, { avatarId, bio }) — 아바타 · 한 줄 소개 (규칙 src/engine/profileRules.js). players 의 avatar_id · bio 컬럼(PROFILE_SQL)이 없으면
  *     저장만 PROFILE_SETUP_REQUIRED 이고, 모두 기본 아바타 · 빈 소개로 보인다 (값이 null 이어도 같다)
+ *   · 상점(치장): 골드 불릿(유료) · 영구 해금 아이템 · 프레임 — players 의 gold_bullets · unlocked_items · frame_id (SHOP_SQL). 없으면 상점만 SHOP_SETUP_REQUIRED
+ *     구매 shopBuy(id, item) · 상태 shopState(id) · 관리자 지급 grantGold(username, amount). 잔액 확인 · 차감 · 해금은 DB 함수 shop_buy 한 문장이 처리한다(원자적).
+ *     탄피는 서버 지갑(메모리)이 원본이라 구매 뒤 잔액을 함께 적고, 골드 불릿은 DB 값이 원본이라 DB 안에서 확인 · 차감한다.
  *   · 중복 확인 checkNickname(nickname) — 가입 화면이 입력하는 동안 묻는다 → { ok, available }
  *   · 로그인 login({ username, password }) — 맞으면 그 계정(전적 그대로) · 틀리면 BAD_CREDENTIALS (아이디가 없는지 비밀번호가 틀렸는지는 알려 주지 않는다)
  *   · 자동 로그인 authenticate(token) — server/auth.js 의 로그인 토큰을 그 계정의 비밀번호 해시로 확인 → 계정 | null
@@ -31,7 +34,7 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { hashPassword, verifyPassword, isPasswordHash, readToken, verifyToken, cleanUsername } from './auth.js';
 import { nicknameKey } from '../src/engine/nicknameRules.js';
-import { cleanAvatarId, cleanBio, DEFAULT_AVATAR_ID } from '../src/engine/profileRules.js';
+import { cleanAvatarId, cleanBio, cleanFrameId, cleanUnlocked, goalProgress, DEFAULT_AVATAR_ID, DEFAULT_FRAME_ID, LASTING_ACHIEVEMENTS } from '../src/engine/profileRules.js';
 import { WALLET_COLUMNS, walletToRow, walletFromRow, normalizeWallet, defaultWallet } from './wallet.js';
 
 // ── Supabase 접속 정보: 환경 변수가 없으면 기본값 ──
@@ -105,6 +108,48 @@ export const PROFILE_SQL = [
   'alter table public.players drop constraint if exists players_bio_length;',
   'alter table public.players add constraint players_bio_length check (bio is null or char_length(bio) <= 24);',
 ].join('\n');
+export const SHOP_COLUMNS = 'gold_bullets, unlocked_items, frame_id';
+/**
+ * 상점 컬럼 + 원자적 구매 · 지급 함수 — Supabase SQL Editor 에서 한 번 실행한다 (여러 번 실행해도 된다). 같은 내용이 sql/shop.sql 에 있다.
+ *   shop_buy: 골드 잔액이 모자라거나 이미 가진 아이템이면 아무 행도 바꾸지 않는다. p_shells 는 서버가 계산한 구매 뒤 탄피 (탄피 구매가 아니면 null).
+ *   함수는 서버(service_role)만 실행할 수 있다 — Supabase 는 새 함수를 누구에게나 열어 두므로 반드시 revoke 한다.
+ */
+export const SHOP_SQL = [
+  'alter table public.players add column if not exists gold_bullets integer not null default 0;',
+  "alter table public.players add column if not exists unlocked_items jsonb not null default '[]'::jsonb;",
+  `alter table public.players add column if not exists frame_id text default '${DEFAULT_FRAME_ID}';`,
+  'alter table public.players drop constraint if exists players_gold_nonnegative;',
+  'alter table public.players add constraint players_gold_nonnegative check (gold_bullets >= 0);',
+  '',
+  'create or replace function public.shop_buy(p_user_id text, p_item_id text, p_gold_price integer, p_shells integer default null)',
+  'returns table (shells integer, gold_bullets integer, unlocked_items jsonb)',
+  'language sql security invoker set search_path = public as $$',
+  '  update public.players as p',
+  '     set gold_bullets = p.gold_bullets - p_gold_price,',
+  '         shells = coalesce(p_shells, p.shells),',
+  '         unlocked_items = p.unlocked_items || jsonb_build_array(p_item_id)',
+  '   where p.user_id::text = p_user_id',
+  '     and p_gold_price >= 0 and p.gold_bullets >= p_gold_price',
+  '     and (p_shells is null or p_shells >= 0)',
+  '     and not (p.unlocked_items ? p_item_id)',
+  '  returning p.shells, p.gold_bullets, p.unlocked_items;',
+  '$$;',
+  '',
+  'create or replace function public.grant_gold_bullets(p_user_id text, p_amount integer)',
+  'returns integer',
+  'language sql security invoker set search_path = public as $$',
+  '  update public.players as p set gold_bullets = p.gold_bullets + p_amount',
+  '   where p.user_id::text = p_user_id and p_amount > 0',
+  '  returning p.gold_bullets;',
+  '$$;',
+  '',
+  'revoke execute on function public.shop_buy(text, text, integer, integer) from public, anon, authenticated;',
+  'revoke execute on function public.grant_gold_bullets(text, integer) from public, anon, authenticated;',
+  'grant execute on function public.shop_buy(text, text, integer, integer) to service_role;',
+  'grant execute on function public.grant_gold_bullets(text, integer) to service_role;',
+  "notify pgrst, 'reload schema';",
+].join('\n');
+const NOBODY = '00000000-0000-0000-0000-000000000000'; // 함수가 있는지 확인할 때 쓰는, 아무 행도 없는 id
 const BOARD_CACHE_MS = 3000; // get_leaderboard 연타가 그대로 DB 로 가지 않게
 const ACCOUNT_RECHECK_MS = 30_000; // 계정 컬럼이 없을 때 가입 · 로그인 시도에서 다시 확인하는 최소 간격
 
@@ -139,6 +184,9 @@ function readRecord(raw, now) {
     mmr: Number.isFinite(raw.mmr) ? count(raw.mmr) : MMR_RULE.start,
     avatarId: cleanAvatarId(raw.avatarId),
     bio: cleanBio(raw.bio),
+    frameId: cleanFrameId(raw.frameId),
+    gold: count(raw.gold),
+    unlocked: cleanUnlocked(raw.unlocked),
     createdAt,
     updatedAt: time(raw.updatedAt, createdAt),
     lastSeenAt: time(raw.lastSeenAt, createdAt),
@@ -149,13 +197,13 @@ function readRecord(raw, now) {
 /** 지갑(닉네임)이 보는 랭킹 전적 */
 const statsOf = (rec) => ({ wins: count(rec.wins), losses: count(rec.losses), streak: count(rec.streak), maxStreak: count(rec.maxStreak), mmr: Number.isFinite(rec.mmr) ? count(rec.mmr) : MMR_RULE.start, nickname: rec.nickname });
 
-/** 화면에 보여 줄 공개 부분 (ID · 아이디 · 비밀번호 해시 · 시각은 빼고) → { nickname, avatarId, bio, wins, losses, games, streak, maxStreak, mmr } | null */
+/** 화면에 보여 줄 공개 부분 (ID · 아이디 · 비밀번호 해시 · 잔액 · 시각은 빼고) → { nickname, avatarId, frameId, bio, wins, losses, games, streak, maxStreak, mmr } | null */
 export const publicRecord = (rec) => (rec
-  ? { nickname: rec.nickname, avatarId: cleanAvatarId(rec.avatarId), bio: cleanBio(rec.bio), wins: rec.wins, losses: rec.losses, games: rec.wins + rec.losses, streak: rec.streak, maxStreak: rec.maxStreak, mmr: rec.mmr }
+  ? { nickname: rec.nickname, avatarId: cleanAvatarId(rec.avatarId), frameId: cleanFrameId(rec.frameId), bio: cleanBio(rec.bio), wins: rec.wins, losses: rec.losses, games: rec.wins + rec.losses, streak: rec.streak, maxStreak: rec.maxStreak, mmr: rec.mmr }
   : null);
 
-/** players 행의 프로필 컬럼 → { avatarId, bio } (null · 모르는 값은 기본값으로) */
-const profileFromRow = (row) => ({ avatarId: cleanAvatarId(row.avatar_id), bio: cleanBio(row.bio) });
+/** players 행의 프로필 컬럼 → { avatarId, bio, frameId } (null · 모르는 값 · 읽지 않은 컬럼은 기본값으로) */
+const profileFromRow = (row) => ({ avatarId: cleanAvatarId(row.avatar_id), bio: cleanBio(row.bio), frameId: cleanFrameId(row.frame_id) });
 
 /** 판 결과 한 번을 기록에 반영 (MMR_RULE) */
 function applyResult(rec, won) {
@@ -198,7 +246,7 @@ const duplicateOf = (err) => {
  *   saveDelayMs 바뀐 뒤 파일에 쓰기까지 모으는 시간
  *   authSecret  로그인 토큰 서명에 섞는 서버 비밀 (환경 변수 AUTH_SECRET)
  *   now         시계 (테스트용)        onError(err)  읽기 · 쓰기 실패를 알린다 (서버는 계속 돈다)        log(...)  상태 로그
- * → { signup, checkNickname, login, authenticate, rename, setProfile, rankOf, ready, get, recordResult, recordMatch, getWallet, commitWallet, walletNow, leaderboard, health, publicView, size, flush, close }
+ * → { signup, checkNickname, login, authenticate, rename, setProfile, shopState, shopBuy, grantGold, rankOf, ready, get, recordResult, recordMatch, getWallet, commitWallet, walletNow, leaderboard, health, publicView, size, flush, close }
  */
 export function createUserStore({
   file = null, db = null, maxUsers = USER_DEFAULTS.maxUsers, saveDelayMs = USER_DEFAULTS.saveDelayMs, authSecret = '',
@@ -251,7 +299,7 @@ export function createUserStore({
   const HINTS = [
     [/row-level security|permission denied/i, 'SUPABASE_KEY 에 service_role(secret) 키를 넣으세요 (anon 키는 RLS 에 막힌다)'],
     [/ON CONFLICT|exclusion constraint/i, 'players.user_id 에 primary key(또는 unique)가 필요합니다'],
-    [/column|relation|does not exist|schema cache/i, 'players 테이블 · 컬럼을 확인하세요 (계정 컬럼은 ACCOUNT_SQL · 프로필 컬럼은 PROFILE_SQL)'],
+    [/column|relation|does not exist|schema cache/i, 'players 테이블 · 컬럼을 확인하세요 (계정 컬럼은 ACCOUNT_SQL · 프로필 컬럼은 PROFILE_SQL · 상점은 SHOP_SQL)'],
     [/fetch failed|ENOTFOUND|Invalid API key|JWT/i, 'SUPABASE_URL · SUPABASE_KEY 값을 확인하세요'],
   ];
   /** Supabase 응답 { data, error } → 오류면 code · details · hint 까지 담아 던진다 (원본은 err.cause) */
@@ -269,6 +317,8 @@ export function createUserStore({
   let accountsProbedAt = -Infinity;
   let profileReady = !db; // 아바타 · 한 줄 소개: DB 는 프로필 컬럼(PROFILE_SQL)이 있어야 저장된다 — 없어도 게임 · 계정은 그대로 (모두 기본 아바타)
   let profileProbedAt = -Infinity;
+  let shopReady = !db; // 상점(골드 불릿 · 해금 · 프레임): DB 는 SHOP_SQL 이 있어야 한다 — 없으면 상점만 꺼진다
+  let shopProbedAt = -Infinity;
   const schemaReady = db
     ? dbReady.then(async () => {
       log('[DB] Supabase initialized:', Boolean(client));
@@ -285,6 +335,7 @@ export function createUserStore({
       await probeAccounts();
       await probeWallet();
       await probeProfile();
+      await probeShop();
     })
     : Promise.resolve();
   if (!db) log('[DB] Supabase initialized:', false, `— SUPABASE_URL · SUPABASE_KEY 가 없어 ${file ? '파일' : '메모리'}에 저장합니다`);
@@ -330,6 +381,25 @@ export function createUserStore({
       profileReady = false;
       onError(new Error(`players 에 프로필 컬럼(avatar_id · bio)이 없어 아바타 · 한 줄 소개를 저장할 수 없습니다 (모두 기본 아바타로 보입니다). Supabase SQL Editor 에서 실행하세요:\n${PROFILE_SQL}`, { cause: err }));
     }
+  }
+  /** 상점 컬럼 · 함수 확인 → shopReady. 서버가 뜬 뒤 SHOP_SQL 을 실행해도 다음 로그인 · 상점 요청 때 다시 확인한다 */
+  async function probeShop() {
+    shopProbedAt = now();
+    try {
+      check(await client.from(TABLE).select(`user_id, ${SHOP_COLUMNS}`).limit(1), 'players 상점 컬럼 확인');
+      check(await client.rpc('shop_buy', { p_user_id: NOBODY, p_item_id: 'probe', p_gold_price: 0, p_shells: null }), '구매 함수 확인');
+      check(await client.rpc('grant_gold_bullets', { p_user_id: NOBODY, p_amount: 0 }), '지급 함수 확인');
+      shopReady = true;
+      log('[DB] 상점 컬럼 · 함수 확인 — 상점 · 골드 불릿 사용 가능');
+    } catch (err) {
+      shopReady = false;
+      onError(new Error(`상점 컬럼(gold_bullets · unlocked_items · frame_id)이나 구매 함수가 없어 상점을 쓸 수 없습니다 (게임 · 계정은 그대로). Supabase SQL Editor 에서 실행하세요:\n${SHOP_SQL}`, { cause: err }));
+    }
+  }
+  async function ensureShop() {
+    await schemaReady;
+    if (!shopReady && client && now() - shopProbedAt >= accountRecheckMs) await probeShop();
+    return shopReady;
   }
   async function ensureProfile() {
     await schemaReady;
@@ -421,13 +491,14 @@ export function createUserStore({
         rec.avatarId = row.avatarId;
         rec.bio = row.bio;
       }
+      if (shopReady) rec.frameId = row.frameId;
       if (row.wallet && !rec.wallet) rec.wallet = row.wallet;
     }
     index(rec);
     return rec;
   }
 
-  const accountSelect = () => [ACCOUNT_COLUMNS, walletReady && WALLET_COLUMNS, profileReady && PROFILE_COLUMNS].filter(Boolean).join(', ');
+  const accountSelect = () => [ACCOUNT_COLUMNS, walletReady && WALLET_COLUMNS, profileReady && PROFILE_COLUMNS, shopReady && 'frame_id'].filter(Boolean).join(', ');
 
   async function usernameTaken(username) {
     if (!client) return byUsername.has(username);
@@ -521,7 +592,7 @@ export function createUserStore({
       const t = now();
       const rec = {
         id: randomUUID(), username, nickname, passwordHash: await hashPassword(password),
-        wins: 0, losses: 0, streak: 0, maxStreak: 0, mmr: MMR_RULE.start, avatarId: DEFAULT_AVATAR_ID, bio: '', createdAt: t, updatedAt: t, lastSeenAt: t,
+        wins: 0, losses: 0, streak: 0, maxStreak: 0, mmr: MMR_RULE.start, avatarId: DEFAULT_AVATAR_ID, bio: '', frameId: DEFAULT_FRAME_ID, gold: 0, unlocked: [], createdAt: t, updatedAt: t, lastSeenAt: t,
       };
       if (walletReady) rec.wallet = defaultWallet(statsOf(rec)); // 첫 지급 탄피 · 기본 스킨
       if (client) {
@@ -548,6 +619,7 @@ export function createUserStore({
   async function login({ username, password }) {
     if (!(await ensureAccounts())) return { ok: false, error: 'ACCOUNT_SETUP_REQUIRED' };
     await ensureProfile();
+    await ensureShop();
     let row = null;
     if (client) {
       const res = check(await client.from(TABLE).select(accountSelect()).eq('username', username).maybeSingle(), `로그인(${username})`);
@@ -575,6 +647,7 @@ export function createUserStore({
     const parsed = readToken(token);
     if (!parsed) return null;
     await ensureProfile();
+    await ensureShop();
     let rec = users.get(parsed.id);
     if (!rec?.passwordHash && client) {
       if ((unknownIds.get(parsed.id) ?? 0) > now()) return null;
@@ -627,24 +700,180 @@ export function createUserStore({
     });
   }
 
-  /** 아바타 · 한 줄 소개 저장 (검사한 값) → { ok: true, user } | { ok: false, error: 'AUTH_REQUIRED' | 'PROFILE_SETUP_REQUIRED' } */
-  async function setProfile(id, { avatarId, bio }) {
+  /** 아바타 · 한 줄 소개 · 프레임 저장 (검사한 값 · 소유 확인은 부르는 쪽) → { ok: true, user } | { ok: false, error: 'AUTH_REQUIRED' | 'PROFILE_SETUP_REQUIRED' | 'SHOP_SETUP_REQUIRED' } */
+  async function setProfile(id, { avatarId, bio, frameId }) {
     const rec = users.get(id);
     if (!rec?.username) return { ok: false, error: 'AUTH_REQUIRED' };
     if (!(await ensureProfile())) return { ok: false, error: 'PROFILE_SETUP_REQUIRED' };
+    const shop = await ensureShop();
+    if (!shop && frameId !== undefined && frameId !== DEFAULT_FRAME_ID) return { ok: false, error: 'SHOP_SETUP_REQUIRED' };
     return serial(async () => {
       if (client) {
         const m = meta.get(id);
         if (m) await m.chain; // 이 계정의 앞선 쓰기 뒤에
-        check(await client.from(TABLE).update({ avatar_id: avatarId, bio }).eq('user_id', id), `프로필 저장(${rec.nickname})`);
+        const patch = { avatar_id: avatarId, bio, ...(shop && frameId !== undefined ? { frame_id: frameId } : {}) };
+        check(await client.from(TABLE).update(patch).eq('user_id', id), `프로필 저장(${rec.nickname})`);
         markDb(null);
       }
       rec.avatarId = avatarId;
       rec.bio = bio;
+      if (frameId !== undefined) rec.frameId = frameId;
       rec.updatedAt = now();
       board.at = -Infinity; // 랭킹의 아바타가 바로 바뀌게
       markDirty();
       return { ok: true, user: rec };
+    });
+  }
+
+  // ── 상점 (골드 불릿 · 영구 해금) ──
+  const shopChains = new Map(); // id → 상점 변경 줄 (한 계정의 구매 · 해금은 한 번에 하나씩 — 연타로 두 번 내지 않게)
+  function shopSerial(id, task) {
+    const run = (shopChains.get(id) ?? Promise.resolve()).then(task);
+    const tail = run.then(() => {}, () => {});
+    shopChains.set(id, tail);
+    tail.then(() => { if (shopChains.get(id) === tail) shopChains.delete(id); });
+    return run;
+  }
+  /** 이 계정의 DB 쓰기 줄에 세우고 결과(오류 포함)를 받는다 */
+  function chained(id, task) {
+    const m = meta.get(id);
+    const run = (m?.chain ?? Promise.resolve()).then(task);
+    const tail = run.then(() => {}, () => {});
+    if (m) m.chain = tail;
+    inflight.add(tail);
+    tail.finally(() => inflight.delete(tail));
+    return run;
+  }
+  const buyCall = async (args, label) => {
+    const res = check(await client.rpc('shop_buy', args), label);
+    markDb(null);
+    return Array.isArray(res.data) ? res.data[0] ?? null : res.data ?? null; // 바뀐 행이 없으면 null
+  };
+
+  /** 지금 골드 불릿 · 해금 목록 (DB 면 항상 새로 읽는다 — 대시보드에서 고친 값도 바로 보이게) → { gold, unlocked } | null */
+  async function readShop(id) {
+    const rec = users.get(id);
+    if (!rec?.username) return null;
+    if (client) {
+      await meta.get(id)?.chain;
+      const res = check(await client.from(TABLE).select(`user_id, ${SHOP_COLUMNS}`).eq('user_id', id).maybeSingle(), '상점 불러오기');
+      markDb(null);
+      if (!res.data) return null;
+      rec.gold = count(res.data.gold_bullets);
+      rec.unlocked = cleanUnlocked(res.data.unlocked_items);
+      rec.frameId = cleanFrameId(res.data.frame_id);
+    }
+    rec.gold ??= 0;
+    rec.unlocked ??= [];
+    return { gold: rec.gold, unlocked: [...rec.unlocked] };
+  }
+
+  /** 떨어질 수 있는 업적(승률)은 처음 달성할 때 영구 해금으로 남긴다 */
+  function keepEarned(rec) {
+    if (!shopReady) return Promise.resolve();
+    const earned = LASTING_ACHIEVEMENTS.filter((item) => !rec.unlocked?.includes(item.id) && goalProgress(item, rec).done);
+    return Promise.all(earned.map((item) => shopSerial(rec.id, async () => {
+      if (rec.unlocked?.includes(item.id)) return;
+      try {
+        if (client) {
+          const row = await chained(rec.id, () => buyCall({ p_user_id: rec.id, p_item_id: item.id, p_gold_price: 0, p_shells: null }, `업적 해금(${item.id})`));
+          rec.unlocked = row ? cleanUnlocked(row.unlocked_items) : [...(rec.unlocked ?? []), item.id]; // 행이 없으면 이미 남아 있던 것
+        } else {
+          rec.unlocked = [...(rec.unlocked ?? []), item.id];
+          markDirty();
+        }
+      } catch (err) {
+        markDb(err);
+        onError(err);
+      }
+    })));
+  }
+
+  /** 상점 화면의 상태 → { gold, unlocked } | null(상점을 쓸 수 없음) */
+  async function shopState(id) {
+    if (!(await ensureShop())) return null;
+    const state = await readShop(id);
+    if (!state) return null;
+    const rec = users.get(id);
+    await keepEarned(rec);
+    return { gold: rec.gold, unlocked: [...rec.unlocked] };
+  }
+
+  /**
+   * 상점 구매. item 은 서버의 목록(profileRules)에서 꺼낸 것 — 가격 · 화폐를 클라이언트가 정하지 못한다.
+   * → { ok: true } | { ok: false, reason: 'owned' | 'short' | 'rejected' } | { ok: false, error: 'SHOP_SETUP_REQUIRED' }
+   */
+  async function shopBuy(id, item) {
+    if (!(await ensureShop())) return { ok: false, error: 'SHOP_SETUP_REQUIRED' };
+    const wallet = await getWallet(id);
+    if (!wallet) return { ok: false, error: 'SHOP_SETUP_REQUIRED' };
+    return shopSerial(id, async () => {
+      const state = await readShop(id);
+      if (!state) return { ok: false, error: 'SHOP_SETUP_REQUIRED' };
+      const rec = users.get(id);
+      const gold = item.via === 'gold' ? item.price : 0;
+      const shells = item.via === 'shells' ? item.price : 0;
+      if (state.unlocked.includes(item.id)) return { ok: false, reason: 'owned' };
+      if (state.gold < gold || wallet.brass < shells) return { ok: false, reason: 'short' };
+      wallet.brass -= shells; // 확인과 차감 사이에 기다림이 없다 — 참가비와 겹쳐 두 번 쓰지 못한다
+      const refund = () => {
+        wallet.brass += shells;
+        if (shells) commitWallet(id);
+      };
+      if (client) {
+        let row = null;
+        try {
+          row = await chained(id, () => buyCall({ p_user_id: id, p_item_id: item.id, p_gold_price: gold, p_shells: shells ? wallet.brass : null }, `구매(${item.id})`));
+        } catch (err) {
+          refund();
+          markDb(err);
+          throw err;
+        }
+        if (!row) {
+          refund();
+          return { ok: false, reason: 'rejected' };
+        }
+        rec.gold = count(row.gold_bullets);
+        rec.unlocked = cleanUnlocked(row.unlocked_items);
+      } else {
+        rec.gold -= gold;
+        rec.unlocked = [...rec.unlocked, item.id];
+      }
+      rec.updatedAt = now();
+      markDirty();
+      return { ok: true };
+    });
+  }
+
+  /** 관리자 지급: 아이디의 계정에 골드 불릿을 더한다 → { ok: true, username, nickname, gold } | { ok: false, error: 'SHOP_SETUP_REQUIRED' | 'USER_NOT_FOUND' } */
+  async function grantGold(username, amount) {
+    if (!(await ensureShop())) return { ok: false, error: 'SHOP_SETUP_REQUIRED' };
+    let id = byUsername.get(username) ?? null;
+    let nickname = users.get(id)?.nickname ?? null;
+    if (client) {
+      const res = check(await client.from(TABLE).select('user_id, username, nickname').eq('username', username).maybeSingle(), `지급 대상 확인(${username})`);
+      markDb(null);
+      id = res.data?.user_id ?? null;
+      nickname = res.data?.nickname ?? null;
+    }
+    if (!id) return { ok: false, error: 'USER_NOT_FOUND' };
+    return shopSerial(id, async () => {
+      const rec = users.get(id);
+      let gold;
+      if (client) {
+        gold = await chained(id, async () => {
+          const res = check(await client.rpc('grant_gold_bullets', { p_user_id: id, p_amount: amount }), `골드 지급(${username})`);
+          markDb(null);
+          return res.data;
+        });
+        if (!Number.isFinite(gold)) return { ok: false, error: 'USER_NOT_FOUND' };
+      } else {
+        if (!rec) return { ok: false, error: 'USER_NOT_FOUND' };
+        gold = count((rec.gold ?? 0) + amount);
+        markDirty();
+      }
+      if (rec) rec.gold = gold;
+      return { ok: true, username, nickname, gold };
     });
   }
 
@@ -658,6 +887,7 @@ export function createUserStore({
     const m = meta.get(id);
     if (m) queue(m, () => upsert(rec));
     markDirty();
+    keepEarned(rec);
     return rec;
   }
 
@@ -690,6 +920,8 @@ export function createUserStore({
       for (const [m, rec] of [[mw, win], [ml, lose]]) if (m) queue(m, () => upsert(rec));
     }
     markDirty();
+    keepEarned(win);
+    keepEarned(lose);
     return { winner: win, loser: lose };
   }
 
@@ -702,7 +934,7 @@ export function createUserStore({
     if (client) {
       if (board.rows && now() - board.at < BOARD_CACHE_MS) return board.rows;
       try {
-        let query = client.from(TABLE).select(profileReady ? `${COLUMNS}, ${PROFILE_COLUMNS}` : COLUMNS).or('wins.gt.0,losses.gt.0'); // wins + losses > 0 (둘 다 0 이상이라 같은 뜻)
+        let query = client.from(TABLE).select([COLUMNS, profileReady && PROFILE_COLUMNS, shopReady && 'frame_id'].filter(Boolean).join(', ')).or('wins.gt.0,losses.gt.0'); // wins + losses > 0 (둘 다 0 이상이라 같은 뜻)
         if (accountReady) query = query.not('username', 'is', null); // 계정만
         const res = check(await query.order('mmr', { ascending: false }).order('wins', { ascending: false }).limit(limit), 'players leaderboard');
         markDb(null);
@@ -763,6 +995,9 @@ export function createUserStore({
     authenticate,
     rename: renameAccount,
     setProfile,
+    shopState,
+    shopBuy,
+    grantGold,
     rankOf,
     ready: (id) => meta.get(id)?.chain ?? Promise.resolve(), // 그 유저의 DB 쓰기가 지금까지 줄 선 것까지 다 끝날 때 (메모리 모드면 바로)
     get: (id) => users.get(id) ?? null,
@@ -781,6 +1016,7 @@ export function createUserStore({
       accountReady, // 회원가입 · 로그인 가능 (DB 면 계정 컬럼 · 인덱스가 있어야 true)
       walletReady, // 서버 지갑 가능 (DB 면 지갑 컬럼(WALLET_SQL)이 있어야 true — false 면 탄피 · 스킨은 이 기기에 저장)
       profileReady, // 아바타 · 한 줄 소개 저장 가능 (DB 면 프로필 컬럼(PROFILE_SQL)이 있어야 true)
+      shopReady, // 상점 · 골드 불릿 가능 (DB 면 SHOP_SQL 이 있어야 true)
       authSecret: Boolean(authSecret), // AUTH_SECRET 설정 여부 (값은 내보내지 않는다)
     }),
     publicView: publicRecord,

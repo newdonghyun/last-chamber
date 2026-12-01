@@ -20,7 +20,7 @@
  */
 
 import { KIND, DEFAULT_ID, DEFAULT_FLAME_ID, getItem, getFlame, tierOf, readServerRecord } from './storeData.js';
-import { cleanAvatarId, cleanBio } from '../engine/profileRules.js';
+import { cleanAvatarId, cleanBio, cleanFrameId } from '../engine/profileRules.js';
 
 const ME = 'player'; // app.js 의 PLAYER / AI 와 같은 값
 const FOE = 'ai';
@@ -155,6 +155,7 @@ function readPlayer(raw, fallbackName) {
     mmr,
     tier: tierOf(mmr),
     avatarId: cleanAvatarId(p.avatarId),
+    frameId: cleanFrameId(p.frameId),
     bio: cleanBio(p.bio),
     wins: count(p.wins),
     losses: count(p.losses),
@@ -277,7 +278,7 @@ const remote = {
 };
 
 export const pvpEngine = () => remote;
-export const pvpOpponent = () => S?.foe ?? null; // { name, mmr, tier, avatarId, bio, wins, losses, cosmetics }
+export const pvpOpponent = () => S?.foe ?? null; // { name, mmr, tier, avatarId, frameId, bio, wins, losses, cosmetics }
 export const pvpSelf = () => S?.me ?? null; // 서버가 아는 내 모습 (pvpOpponent 와 같은 모양)
 export const pvpResumed = () => S?.resumed === true; // 하던 판에 다시 들어왔다 (VS 연출 없이)
 export const pvpOver = () => S?.over ?? null;

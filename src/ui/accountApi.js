@@ -5,14 +5,16 @@
  *   checkNickname(nickname)                   가입 화면의 중복 확인 → { ok: true, available }
  *   logIn({ username, password })             로그인 → 같은 계정의 전적 · MMR 을 이어서 (다른 기기 · 브라우저에서도)
  *   fetchStanding()                           랭킹 TOP 10 + 내 전적 · 순위 (POST /api/standing) → 이 기기의 거울(myStanding.js)도
- *   updateProfile({ avatarId, bio })          아바타 · 한 줄 소개 저장 (POST /api/profile) → 이 기기의 거울(myCard.js)도
+ *   updateProfile({ avatarId, frameId?, bio }) 아바타 · 프레임 · 한 줄 소개 저장 (POST /api/profile) → 이 기기의 거울(myCard.js)도
+ *   shopCall('get' | 'buy', { itemId })       치장 상점 (POST /api/shop) — src/ui/shopClient.js 가 쓴다
+ *   preparePayment(packId)                    골드 불릿 결제 준비 (POST /api/payments/prepare) — 지금은 '결제 모듈 준비 중입니다'
  *   changeNickname(nickname)                  닉네임 변경 — 서버가 players 를 바로 UPDATE (다른 계정이 쓰는 닉네임이면 거절) → 이 기기 세션도
  *   토큰이 틀리거나 만료되면(AUTH_REQUIRED) 로그아웃하고 로그인 화면을 다시 연다 (window 'lastchamber:need-login').
  *   서버 주소는 multiplayer.js 와 같다: window.LAST_CHAMBER_SERVER → 페이지를 서빙한 서버 → 클라우드 기본 주소. 비밀번호는 이 기기에 저장하지 않는다.
  */
 import { userSession, validateUsername, validatePassword, nicknameErrorText } from './session.js';
 import { checkNewNickname, NEW_NICK_TEXT } from '../engine/nicknameRules.js';
-import { checkBio, isAvatarId, BIO_TEXT } from '../engine/profileRules.js';
+import { checkBio, isAvatarId, isFrameId, BIO_TEXT } from '../engine/profileRules.js';
 import { rememberLook } from './myCard.js';
 import { rememberStanding } from './myStanding.js';
 
@@ -30,6 +32,10 @@ export const ACCOUNT_ERROR_TEXT = Object.freeze({
   INVALID_AVATAR: '고를 수 없는 아바타예요.',
   INVALID_BIO: BIO_TEXT.invalid,
   PROFILE_SETUP_REQUIRED: '프로필 저장을 준비하고 있어요. 잠시 뒤에 다시 시도해 주세요.',
+  INVALID_FRAME: '고를 수 없는 프레임이에요.',
+  ITEM_LOCKED: '아직 가지지 않은 아이템이에요.',
+  SHOP_SETUP_REQUIRED: '상점을 준비하고 있어요. 잠시 뒤에 다시 시도해 주세요.',
+  PAYMENT_NOT_READY: '결제 모듈 준비 중입니다',
   AUTH_REQUIRED: '로그인이 풀렸어요. 다시 로그인해 주세요.',
   RATE_LIMITED: '시도가 너무 많아요. 잠시 뒤에 다시 시도해 주세요.',
   ACCOUNT_SETUP_REQUIRED: '서버 계정 설정이 아직 끝나지 않았어요. 잠시 뒤에 다시 시도해 주세요.',
@@ -162,19 +168,39 @@ export async function fetchStanding({ session = userSession, ...opts } = {}) {
   return res;
 }
 
-/** 아바타 · 한 줄 소개 저장 (로그인 중) → { ok: true, me } | { ok: false, error, message } */
-export async function updateProfile({ avatarId, bio }, { session = userSession, ...opts } = {}) {
+/** 아바타 · 프레임 · 한 줄 소개 저장 (로그인 중 · frameId 를 빼면 프레임은 그대로) → { ok: true, me } | { ok: false, error, message } */
+export async function updateProfile({ avatarId, frameId, bio }, { session = userSession, ...opts } = {}) {
   if (!session.isLoggedIn) return failed('NOT_LOGGED_IN');
   if (!isAvatarId(avatarId)) return failed('INVALID_AVATAR');
+  if (frameId !== undefined && !isFrameId(frameId)) return failed('INVALID_FRAME');
   const checked = checkBio(bio);
   if (!checked.ok) return failed('INVALID_BIO', BIO_TEXT[checked.reason]);
-  const res = await post('profile', { token: session.token, avatarId, bio: checked.bio }, opts);
+  const res = await post('profile', { token: session.token, avatarId, ...(frameId === undefined ? {} : { frameId }), bio: checked.bio }, opts);
   if (!res.ok) {
     if (res.error === 'AUTH_REQUIRED') requireLogin(session);
     return { ...res, message: BIO_TEXT[res.reason] ?? accountErrorText(res.error, res) };
   }
   rememberLook(res.me, { session });
   return { ok: true, me: res.me ?? null };
+}
+
+/** 치장 상점 → { ok, result, gold, unlocked, stats, wallet, state } | { ok: false, error, message }. 화면 갱신용 'get' 은 토큰이 거절돼도 로그아웃시키지 않는다 */
+export async function shopCall(action, args = {}, { session = userSession, ...opts } = {}) {
+  if (!session.isLoggedIn) return failed('NOT_LOGGED_IN');
+  const res = await post('shop', { ...args, action, token: session.token }, { timeoutMs: 20_000, ...opts });
+  if (!res.ok) {
+    if (res.error === 'AUTH_REQUIRED' && action !== 'get') requireLogin(session);
+    return { ...res, message: accountErrorText(res.error, res) };
+  }
+  return res;
+}
+
+/** 골드 불릿 결제 준비 → 지금은 항상 { ok: false, error: 'PAYMENT_NOT_READY', message } */
+export async function preparePayment(packId, { session = userSession, ...opts } = {}) {
+  if (!session.isLoggedIn) return failed('NOT_LOGGED_IN');
+  const res = await post('payments/prepare', { token: session.token, packId }, { timeoutMs: 20_000, ...opts });
+  if (res.error === 'AUTH_REQUIRED') requireLogin(session);
+  return res.ok ? res : { ...res, message: res.message ?? accountErrorText(res.error, res) };
 }
 
 /** 닉네임 변경 (로그인 중) → { ok: true, user, unchanged? } | { ok: false, error, message } */

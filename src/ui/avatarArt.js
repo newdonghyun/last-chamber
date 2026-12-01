@@ -1,12 +1,12 @@
 /**
- * ODD ROULETTE - 프로필 아바타 그림 (64×64 SVG). 아바타 목록 · 이름은 src/engine/profileRules.js
+ * ODD ROULETTE - 프로필 아바타 그림 (64×64 SVG). 아바타 · 프레임 목록은 src/engine/profileRules.js, 프레임 모양은 profile.css
  *
- *   paintAvatar(node, id)   node(<span class="avatar">) 안에 그 아바타를 그린다 (모르는 id 는 기본 아바타)
- *   avatarNode(id, extra)   새 <span class="avatar"> (extra: 'is-sm' | 'is-lg' …)
+ *   paintAvatar(node, id, frameId?)            node(<span class="avatar">) 안에 그 아바타를 그린다 (모르는 id 는 기본 아바타). frameId 를 주면 data-frame 도
+ *   avatarNode(id, extra, doc, frameId?)       새 <span class="avatar"> (extra: 'is-sm' | 'is-lg' …)
  *   그라데이션(AVATAR_DEFS)은 문서에 한 번만 심고 url(#av-…) 로 같이 쓴다. 그림은 이 파일의 고정 문자열뿐 — 사용자 입력은 들어가지 않는다.
  */
 
-import { cleanAvatarId, avatarName } from '../engine/profileRules.js';
+import { cleanAvatarId, cleanFrameId, avatarName } from '../engine/profileRules.js';
 
 const stops = (list) => list.map(([offset, color, opacity]) => `<stop offset="${offset}" stop-color="${color}"${opacity === undefined ? '' : ` stop-opacity="${opacity}"`}/>`).join('');
 const radial = (id, list, attrs = 'cx=".5" cy=".32" r=".75"') => `<radialGradient id="av-${id}" ${attrs}>${stops(list)}</radialGradient>`;
@@ -41,6 +41,12 @@ export const AVATAR_DEFS = [
   radial('lens', [[0, '#d8fff1'], [0.35, '#4fae8f'], [1, '#07251d']], 'cx=".35" cy=".3" r=".8"'),
   linear('fur', [[0, '#2f3036'], [0.5, '#15161a'], [1, '#050506']]),
   radial('eye-gold', [[0, '#fff6a8'], [0.5, '#ffc62e'], [1, '#a86a00']], 'cx=".5" cy=".4" r=".6"'),
+  // 해금 · 상점 아바타
+  radial('bg-gold', [[0, '#a67a1c'], [0.55, '#3d2a06'], [1, '#0f0a01']]),
+  radial('bg-void', [[0, '#3b2a63'], [0.55, '#160f2a'], [1, '#04030a']]),
+  linear('gold', [[0, '#fff6c2'], [0.45, '#f2c14e'], [1, '#7a5210']]),
+  linear('crimson', [[0, '#ff8a8a'], [0.45, '#d92626'], [1, '#5c0a0d']], 'x1="0" y1="0" x2="0" y2="1"'),
+  linear('ghost', [[0, '#e9fdff'], [0.5, '#8fd8e8'], [1, '#2b6577']], 'x1="0" y1="0" x2="0" y2="1"'),
 ].join('');
 
 const bg = (name) => `<rect width="64" height="64" fill="url(#av-bg-${name})"/>`;
@@ -162,6 +168,95 @@ const ART = Object.freeze({
     <path d="M24 42L8 40M24 44.500L9 47M40 42l16-2M40 44.500L55 47" stroke="#cfd4dc" stroke-opacity=".6" stroke-width=".7" stroke-linecap="round"/>
     <path d="M18 51c8 4.500 20 4.5 28 0" fill="none" stroke="#8a1216" stroke-width="3" stroke-linecap="round"/>
     <path d="M30 53.500h4v6.500c0 1.6-4 1.6-4 0z" fill="url(#av-brass-tube)"/>`,
+
+  // ── 업적 해금 ──
+  // 황금 리볼버 (누적 5승)
+  gold_revolver: `${bg('gold')}
+    <path d="M30 21h28v8H30z" fill="url(#av-gold)" stroke="#4a340f" stroke-width=".8"/>
+    <path d="M52 17.500h5V21h-5z" fill="url(#av-gold)"/>
+    <path d="M30 29h22v4.500H34z" fill="url(#av-brass-tube)"/>
+    <path d="M12 22l6-5 3 3-2 3h13v14H20l-5 15c-.7 2-2.2 3-4.200 3H7.500c-2 0-3-1.700-2.4-3.600L11 36z" fill="url(#av-gold)" stroke="#4a340f" stroke-width="1"/>
+    <rect x="17" y="21" width="15" height="14" rx="3.500" fill="url(#av-brass)" stroke="#4a340f" stroke-width="1"/>
+    <path d="M18 25.500h13M18 30.500h13" stroke="#4a340f" stroke-width="1"/>
+    <path d="M28 36q1 9 9 7 4-1 3-8" fill="none" stroke="url(#av-gold)" stroke-width="2.4"/>
+    <path d="M33 36q2 3 0 6" fill="none" stroke="#fff2c0" stroke-width="1.4"/>
+    <path d="M47 41l1.6 4.4 4.4 1.6-4.4 1.6L47 53l-1.6-4.4L41 47l4.4-1.600zM14 8l1 3 3 1-3 1-1 3-1-3-3-1 3-1z" fill="#fff9de"/>
+    <path d="M32 23h25" stroke="#fff" stroke-opacity=".7" stroke-width="1.200"/>`,
+
+  // 사신의 낫 (누적 15승)
+  reaper: `${bg('void')}
+    <path d="M47 8L22 62" stroke="url(#av-leaf)" stroke-width="3.600" stroke-linecap="round"/>
+    <path d="M48 7C33 1 15 6 6 22c11-8 25-9 37-3z" fill="url(#av-steel)" stroke="#e7edf7" stroke-width=".9"/>
+    <path d="M42 12.500C30 9 19 11 11 18" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="1.100"/>
+    <path d="M17 64c0-12 3-17 6-21-2-14 4-24 13-24s17 10 14 25c4 4 8 10 8 20z" fill="url(#av-feather)" stroke="#7a68b8" stroke-opacity=".55" stroke-width=".9"/>
+    <path d="M27 37c0-7 4-11 9.500-11S46 30 45.500 37c-.4 6-4 11-9 11s-9.500-5-9.5-11z" fill="#050308"/>
+    <ellipse cx="32.500" cy="36" rx="2" ry="1.500" fill="#ff4d4d"/><ellipse cx="40.500" cy="36" rx="2" ry="1.5" fill="#ff4d4d"/>
+    <circle cx="27" cy="52" r="3.4" fill="url(#av-bone)"/>`,
+
+  // 블러드 크라운 (승률 60%)
+  blood_crown: `${bg('blood')}
+    <path d="M10 22l11 10 11-18 11 18 11-10-5 26H15z" fill="url(#av-gold)" stroke="#4a340f" stroke-width="1.200" stroke-linejoin="round"/>
+    <circle cx="10" cy="21" r="3.400" fill="url(#av-live)"/><circle cx="32" cy="13" r="3.8" fill="url(#av-live)"/><circle cx="54" cy="21" r="3.4" fill="url(#av-live)"/>
+    <path d="M15 42h34v8c0 1.500-1.200 2.500-2.500 2.500h-29c-1.300 0-2.5-1-2.500-2.500z" fill="url(#av-brass)"/>
+    <path d="M32 31l5 7-5 7-5-7z" fill="url(#av-crimson)" stroke="#fff" stroke-opacity=".5" stroke-width=".8"/>
+    <circle cx="21" cy="47.500" r="2.4" fill="url(#av-live)"/><circle cx="43" cy="47.500" r="2.4" fill="url(#av-live)"/>
+    <path d="M19 52.500v4.500a2 2 0 0 0 4 0v-4.500M30 52.500V60a2.200 2.200 0 0 0 4.400 0v-7.500M42 52.500v3a1.800 1.800 0 0 0 3.6 0v-3" fill="url(#av-crimson)"/>`,
+
+  // 포커 조커 (누적 10판)
+  joker: `${bg('plum')}
+    <path d="M18 32C12 24 6 24 4 30c2-14 14-18 22-9 0-10 4-16 8-18 6 4 8 10 7 18 8-9 18-5 19 9-3-6-9-6-14 2z" fill="url(#av-crimson)" stroke="#2a0408" stroke-width=".9"/>
+    <path d="M26 21c0-10 4-16 8-18-2 8 0 16 7 18z" fill="url(#av-gold)"/>
+    <circle cx="4.500" cy="31.500" r="3" fill="url(#av-gold)"/><circle cx="34" cy="3.500" r="2.800" fill="url(#av-gold)"/><circle cx="59.500" cy="31.500" r="3" fill="url(#av-gold)"/>
+    <path d="M17 33c0-6 6.5-9 15-9s15 3 15 9c0 14-7 25-15 25s-15-11-15-25z" fill="url(#av-porcelain)"/>
+    <path d="M24 31l3 5-3 5-3-5zM40 31l3 5-3 5-3-5z" fill="#16091c"/>
+    <circle cx="32" cy="42" r="3" fill="url(#av-live)"/>
+    <path d="M22 46c4 9 16 9 20 0-6 3.500-14 3.5-20 0z" fill="#8a1216"/>
+    <path d="M24 47.500c5 2.5 11 2.5 16 0" fill="none" stroke="#fff" stroke-width="1.200"/>`,
+
+  // ── 상점 ──
+  // 카지노 칩 (탄피)
+  poker_chip: `${bg('felt')}
+    <circle cx="32" cy="32" r="25" fill="url(#av-crimson)" stroke="#2a0408" stroke-width="1"/>
+    <g stroke="url(#av-paper)" stroke-width="7" fill="none">
+      <path d="M32 7v8M32 49v8M7 32h8M49 32h8M14.500 14.500l5.600 5.600M43.900 43.900l5.600 5.600M49.500 14.500l-5.600 5.600M20.100 43.900l-5.600 5.600"/>
+    </g>
+    <circle cx="32" cy="32" r="15.500" fill="url(#av-paper)" stroke="url(#av-brass)" stroke-width="2"/>
+    <path d="M32 21.500c3.500 4.300 8.500 6.800 8.500 11.300a4.600 4.600 0 0 1-7.4 3.600c.2 2.3 1 4.100 2.2 5.600h-6.600c1.2-1.500 2-3.3 2.2-5.600a4.6 4.6 0 0 1-7.4-3.600c0-4.500 5-7 8.500-11.300z" fill="#15110d"/>`,
+
+  // 블랙 위도우
+  widow: `${bg('rose')}
+    <g stroke="#ffd7df" stroke-opacity=".4" stroke-width=".8" fill="none">
+      <path d="M32 0v64M0 32h64M9 9l46 46M55 9L9 55"/>
+      <path d="M32 14q8 8 18 18-10 10-18 18-10-8-18-18 8-10 18-18zM32 3q14 15 29 29-15 14-29 29Q18 47 3 32 17 18 32 3z"/>
+    </g>
+    <g stroke="#0b0508" stroke-width="2.600" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M27 31L17 24l-3-11M26 35l-13-2-8-8M26 40l-11 5-3 11M29 43l-5 8 1 9M37 31l10-7 3-11M38 35l13-2 8-8M38 40l11 5 3 11M35 43l5 8-1 9"/>
+    </g>
+    <circle cx="32" cy="28" r="6.500" fill="url(#av-fur)"/>
+    <ellipse cx="32" cy="42" rx="11" ry="12.500" fill="url(#av-fur)" stroke="#ff6b81" stroke-opacity=".5" stroke-width=".9"/>
+    <path d="M27 35h10l-5 7 5 7H27l5-7z" fill="url(#av-live)"/>
+    <circle cx="29.500" cy="26.500" r="1.300" fill="#ff4d4d"/><circle cx="34.500" cy="26.500" r="1.3" fill="#ff4d4d"/>`,
+
+  // 팬텀 딜러
+  phantom: `${bg('slate')}
+    <path d="M12 64c0-8 4-12 8-14-4-5-6-10-6-18 0-12 8-20 18-20s18 8 18 20c0 8-2 13-6 18 4 2 8 6 8 14-4-4-7-1-9 0s-6-5-11-2-9 4-11 2-5-4-9 0z" fill="url(#av-ghost)" opacity=".85"/>
+    <path d="M22 33c3-3 8-2 9 1.500-3 3-7.500 2.5-9-1.500zM42 33c-3-3-8-2-9 1.500 3 3 7.500 2.5 9-1.500z" fill="#041216"/>
+    <circle cx="27" cy="33.500" r="1.400" fill="#bffcff"/><circle cx="37" cy="33.500" r="1.4" fill="#bffcff"/>
+    <path d="M26 43c4 2 8 2 12 0" fill="none" stroke="#0a2a33" stroke-width="1.600" stroke-linecap="round"/>
+    <path d="M18 22c-.8-9 4-15 14-15s14.8 6 14 15c-8 2-20 2-28 0z" fill="#0c0f16"/>
+    <path d="M8 23.500c8-4 40-4 48 0 1 .8.4 2-1 2.200-11 2-35 2-46 0-1.4-.2-2-1.4-1-2.2z" fill="#07090e"/>
+    <path d="M18.500 19c7.500 2 19.500 2 27 0l.3 3.200c-8 2-19.600 2-27.600 0z" fill="url(#av-ghost)"/>
+    <g transform="rotate(14 48 50)"><rect x="43" y="43" width="11" height="15" rx="1.800" fill="url(#av-paper)"/><path d="M48.500 46.500l2.600 4-2.600 4-2.600-4z" fill="#8a1216"/></g>`,
+
+  // 황금 해골
+  gold_skull: `${bg('void')}
+    <g stroke="url(#av-gold)" stroke-opacity=".5" stroke-width="1.200"><path d="M32 2v10M8 10l8 8M56 10l-8 8M2 34h10M62 34H52"/></g>
+    <path d="M14 30c0-12 8-19 18-19s18 7 18 19c0 6-2.200 10-6 12.500V51c0 2.400-2 4-4 4H24c-2 0-4-1.600-4-4v-8.500C16.200 40 14 36 14 30z" fill="url(#av-gold)" stroke="#4a340f" stroke-width="1.200"/>
+    <ellipse cx="24" cy="31.500" rx="5.500" ry="6" fill="#1a0f02"/><ellipse cx="40" cy="31.500" rx="5.5" ry="6" fill="#1a0f02"/>
+    <path d="M24 27.500l3.5 4-3.5 4-3.5-4zM40 27.500l3.5 4-3.5 4-3.5-4z" fill="url(#av-live)"/>
+    <path d="M32 37.500l-3 5.500h6z" fill="#3a2705"/>
+    <path d="M25 48h14M28 46v6M32 46v6M36 46v6" stroke="#5e4416" stroke-width="1.300" fill="none"/>
+    <path d="M20 22c2-4.500 6-7 11-7.5" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="2" stroke-linecap="round"/>`,
 });
 
 export const avatarMarkup = (id) => `<svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">${ART[cleanAvatarId(id)]}</svg>`;
@@ -172,9 +267,10 @@ export function ensureAvatarDefs(doc = globalThis.document) {
   doc.body.insertAdjacentHTML('beforeend', `<svg class="av-defs" aria-hidden="true" focusable="false" width="0" height="0"><defs>${AVATAR_DEFS}</defs></svg>`);
 }
 
-export function paintAvatar(node, id) {
+export function paintAvatar(node, id, frameId) {
   if (!node) return node;
   ensureAvatarDefs(node.ownerDocument);
+  if (frameId !== undefined) node.dataset.frame = cleanFrameId(frameId);
   const next = cleanAvatarId(id);
   if (node.dataset.avatar === next) return node; // 같은 그림이면 다시 그리지 않는다
   node.dataset.avatar = next;
@@ -182,10 +278,10 @@ export function paintAvatar(node, id) {
   return node;
 }
 
-export function avatarNode(id, extra = '', doc = globalThis.document) {
+export function avatarNode(id, extra = '', doc = globalThis.document, frameId) {
   const node = doc.createElement('span');
   node.className = extra ? `avatar ${extra}` : 'avatar';
   node.setAttribute('role', 'img');
   node.setAttribute('aria-label', `${avatarName(id)} 아바타`);
-  return paintAvatar(node, id);
+  return paintAvatar(node, id, frameId);
 }

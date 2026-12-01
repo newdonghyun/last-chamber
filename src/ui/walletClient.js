@@ -62,6 +62,11 @@ export class WalletClient {
     return changed;
   }
 
+  /** 지갑을 함께 돌려주는 다른 서버 응답(상점)도 거울에 반영한다 */
+  receive(res) {
+    if (res?.wallet && this.remote) this.#take(res);
+  }
+
   async #op(action, args, local) {
     if (!this.remote) return local();
     const res = await this.#call(action, args);

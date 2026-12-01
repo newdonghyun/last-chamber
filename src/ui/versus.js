@@ -30,7 +30,7 @@ function card(doc, side, who) {
     line('p', 'vs-bio', who.bio ? `“${who.bio}”` : ''),
     line('p', 'vs-record', versusRecord(who.wins, who.losses)),
   );
-  node.append(avatarNode(who.avatarId, 'is-xl', doc), text);
+  node.append(avatarNode(who.avatarId, 'is-xl', doc, who.frameId), text);
   return node;
 }
 

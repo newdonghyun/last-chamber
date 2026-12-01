@@ -1,0 +1,138 @@
+/*
+ * ODD ROULETTE - 골드 불릿(유료 재화) 표시 · [골드 불릿 충전소] · [프로필 꾸미기 · 상점] · 순위표 프로필 창
+ *   색 · 글꼴은 style.css :root 토큰. backdrop-filter · 큰 블러 · 무한 애니메이션은 쓰지 않는다 (모바일 WebView 깜빡임 방지).
+ */
+
+/* ── 재화 표시 ── */
+.gold-ico, .pe-cur.is-gold, .gold-pack-ico { flex: none; fill: #f2c14e; stroke: #fff1bd; stroke-width: .6; }
+.pe-cur.is-shells { flex: none; fill: none; stroke: var(--brass-hi); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.gold-ico { width: 20px; height: 20px; }
+.wallet[hidden] { display: none; }
+.wallet.is-gold { gap: 7px; padding-right: 7px; color: #ffe59a; box-shadow: inset 0 0 0 1px rgba(242, 193, 78, .7), 0 0 0 1px #000, 0 6px 16px rgba(0, 0, 0, .65); }
+.gold-plus {
+  position: relative;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  font: 800 16px/1 var(--font-ui);
+  color: #241802;
+  background: linear-gradient(180deg, #fff0b8, #e0a92e);
+  box-shadow: 0 0 0 1px #000;
+}
+.gold-plus::before { content: ''; position: absolute; inset: -9px; } /* 작은 버튼의 누르는 범위 */
+.gold-plus:focus-visible { outline: 2px solid var(--brass-hi); outline-offset: 2px; }
+/* 타이틀 우상단: 골드 칸이 보이면(.has-gold) 좁은 화면에서 한 줄에 들어가게 줄인다 — 연승 배지는 접는다 (연승은 로비 카드 · 프로필에 그대로) */
+.hud-right { flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
+@media (max-width: 520px) {
+  .hud-right.has-gold .wallet-streak { display: none; }
+}
+@media (max-width: 420px) {
+  .hud-right.has-gold { gap: 4px; }
+  .hud-right.has-gold .wallet { gap: 4px; min-height: 34px; padding: 0 8px 0 6px; }
+  .hud-right.has-gold .wallet.is-gold { padding-right: 5px; }
+  .hud-right.has-gold .wallet-text small { display: none; }
+  .hud-right.has-gold .wallet-text b { font-size: 14px; }
+  .hud-right.has-gold .wallet-icon, .hud-right.has-gold .gold-ico { width: 16px; height: 16px; }
+  .hud-right.has-gold .gold-plus { width: 19px; height: 19px; font-size: 14px; }
+  .hud-right.has-gold .daily-btn { width: 34px; height: 34px; }
+}
+.mp-wallet { flex-wrap: wrap; gap: 6px 14px; }
+.mp-cash.is-gold b { color: #ffd86a; }
+
+/* ── [프로필 꾸미기 · 상점] ── */
+.profile-editor .acct-card { display: flex; flex-direction: column; gap: 9px; height: min(700px, calc(100vh - 24px)); height: min(700px, calc(100dvh - 24px)); }
+.profile-editor .acct-card > * { flex: none; }
+.profile-editor .pe-preview .avatar { margin: 3px; }
+.pe-wallet { display: flex; flex-wrap: wrap; gap: 6px; }
+.pe-wallet > span { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; border-radius: 999px; background: rgba(0, 0, 0, .45); box-shadow: inset 0 0 0 1px rgba(201, 163, 91, .35); }
+.pe-wallet > span[hidden] { display: none; }
+.pe-wallet small { font: 600 10.5px/1 var(--font-ui); color: var(--ink-dim); }
+.pe-wallet b { font: 700 15px/1 var(--font-tech); font-variant-numeric: tabular-nums; color: var(--ink); }
+.pe-cur { width: 16px; height: 16px; }
+.pe-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.pe-tabs button { min-height: 34px; border: 0; border-radius: 10px; cursor: pointer; font: 800 13px/1 var(--font-ui); color: var(--ink-dim); background: rgba(255, 255, 255, .05); }
+.pe-tabs button[aria-selected="true"] { color: #15110a; background: linear-gradient(180deg, var(--brass-hi), var(--brass)); }
+.pe-tabs button:focus-visible { outline: 2px solid var(--brass-hi); outline-offset: 2px; }
+.profile-editor .pe-list { flex: 1 1 0; min-height: 150px; display: grid; align-content: start; gap: 8px; padding: 4px; overflow-y: auto; overscroll-behavior: contain; }
+.pe-section { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 4px; font: 800 12px/1 var(--font-ui); color: var(--brass-hi); }
+.pe-section small { font: 600 10px/1 var(--font-ui); color: var(--ink-faint); }
+.profile-editor .pe-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.profile-editor .pe-choice { align-content: start; padding: 8px 2px 6px; }
+.profile-editor .pe-choice .avatar { width: 100%; max-width: 50px; }
+.pe-choice.is-shut .avatar { opacity: .62; }
+.pe-choice.is-shut[aria-checked="true"] .avatar { opacity: 1; }
+.pe-tag { display: inline-flex; align-items: center; justify-content: center; gap: 3px; font: 700 10px/1.2 var(--font-ui); font-style: normal; font-variant-numeric: tabular-nums; text-align: center; word-break: keep-all; color: var(--ink-faint); }
+.pe-tag:empty { display: none; }
+.pe-tag .pe-cur { width: 12px; height: 12px; }
+.pe-tag.is-on { color: var(--amber-hi); }
+.pe-tag.is-owned { color: #6fdc8c; }
+.pe-tag.is-price { color: var(--brass-hi); }
+.pe-tag.is-locked { color: var(--ink-dim); }
+.profile-editor .pe-msg { min-height: 1.4em; }
+.profile-editor .pe-save { align-content: center; justify-content: center; }
+.profile-editor .pe-save:disabled { cursor: not-allowed; }
+.profile-editor .acct-title { font-size: 18px; letter-spacing: .1em; white-space: nowrap; }
+@media (max-width: 359px) { .profile-editor .acct-title { font-size: 16px; letter-spacing: .02em; } }
+/* 짧은 화면: 저장 · 구매 버튼이 스크롤 없이 보이게 위쪽을 줄인다 */
+@media (max-height: 700px) {
+  .profile-editor .acct-card { gap: 6px; padding: 12px 12px 10px; }
+  .profile-editor .acct-kicker { display: none; }
+  .profile-editor .pe-preview { padding: 5px 10px; }
+  .profile-editor .pe-preview .avatar { width: 44px; }
+  .profile-editor .pe-wallet > span { min-height: 28px; }
+  .profile-editor .pe-tabs button { min-height: 30px; }
+  .profile-editor .pe-list { min-height: 112px; }
+  .profile-editor .pe-bio { height: 40px; }
+  .profile-editor .pe-msg { font-size: 11px; }
+  .profile-editor .pe-save { min-height: 44px; padding-top: 8px; padding-bottom: 8px; }
+}
+
+/* ── [골드 불릿 충전소] ── */
+.gold-balance { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; background: rgba(0, 0, 0, .45); box-shadow: inset 0 0 0 1px rgba(242, 193, 78, .4); font: 600 12px/1 var(--font-ui); color: var(--ink-dim); }
+.gold-balance b { margin-left: auto; font: 700 20px/1 var(--font-tech); font-variant-numeric: tabular-nums; color: #ffd86a; }
+.gold-packs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.gold-packs li { display: grid; }
+.gold-pack {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 6px;
+  padding: 18px 8px 10px;
+  border: 0;
+  border-radius: 14px;
+  cursor: pointer;
+  color: var(--ink);
+  background: radial-gradient(ellipse 90% 55% at 50% 0%, rgba(242, 193, 78, .2), transparent 70%), linear-gradient(180deg, #1c1a15, #0c0b09);
+  box-shadow: inset 0 0 0 1px rgba(242, 193, 78, .4), inset 0 0 0 4px rgba(0, 0, 0, .55), inset 0 0 0 5px rgba(242, 193, 78, .18);
+}
+.gold-pack:focus-visible { outline: 2px solid var(--brass-hi); outline-offset: 2px; }
+.gold-pack:active { transform: scale(.98); }
+.gold-pack-ico { width: 30px; height: 30px; }
+.gold-pack b { font: 700 24px/1 var(--font-tech); font-variant-numeric: tabular-nums; color: #ffe59a; }
+.gold-pack small { font: 600 10.5px/1 var(--font-ui); font-variant-numeric: tabular-nums; color: var(--ink-dim); }
+.gold-price { margin-top: 2px; padding: 6px 10px; border-radius: 999px; font: 800 11px/1 var(--font-ui); color: var(--brass-hi); box-shadow: inset 0 0 0 1px rgba(201, 163, 91, .45); }
+.gold-bonus { position: absolute; top: -6px; right: -4px; padding: 4px 8px; border-radius: 999px; font: 800 10px/1 var(--font-ui); font-style: normal; color: #fff; background: linear-gradient(180deg, #e0393f, #8d0f14); box-shadow: 0 0 0 1px #000; }
+.gold-msg { text-align: center; color: var(--amber-hi); }
+.gold-note { font: 600 11px/1.55 var(--font-ui); text-align: center; word-break: keep-all; color: var(--ink-faint); }
+
+/* ── 순위표: 누를 수 있는 행 + 프로필 창 ── */
+.lb-row.is-tappable, .mp-row.is-tappable { cursor: pointer; }
+.lb-row.is-tappable:focus-visible, .mp-row.is-tappable:focus-visible { outline: 2px solid var(--brass-hi); outline-offset: 1px; }
+@media (hover: hover) { .lb-row.is-tappable:hover, .mp-row.is-tappable:hover { filter: brightness(1.2); } }
+.ranker-card { width: min(calc(100vw - 24px), 330px); }
+.ranker-card .acct-card { position: relative; justify-items: center; gap: 10px; padding: 24px 16px 16px; text-align: center; }
+.rk-close { position: absolute; top: 8px; right: 8px; }
+.ranker-card .avatar.is-xl { width: 104px; margin: 6px 0 4px; }
+.rk-name { max-width: 100%; overflow-wrap: anywhere; font: 800 20px/1.25 var(--font-ui); color: var(--ink); }
+.rk-line { display: flex; align-items: baseline; gap: 10px; font: 700 12px/1 var(--font-ui); color: var(--brass-hi); }
+.rk-line b { font: 700 22px/1 var(--font-tech); color: var(--ink); }
+.rk-bio { overflow-wrap: anywhere; font: 600 13px/1.5 var(--font-quote); color: var(--amber-hi); }
+.rk-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; justify-self: stretch; margin: 4px 0 0; }
+.rk-stat { display: grid; gap: 5px; min-width: 0; padding: 10px 8px; border-radius: 12px; background: rgba(0, 0, 0, .4); box-shadow: inset 0 0 0 1px rgba(201, 163, 91, .22); }
+.rk-stat dt { margin: 0; font: 600 10px/1 var(--font-tech); letter-spacing: .2em; color: var(--brass); }
+.rk-stat dd { margin: 0; font: 800 15px/1.2 var(--font-ui); font-variant-numeric: tabular-nums; color: var(--ink); }

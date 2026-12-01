@@ -46,7 +46,8 @@ import { initPvp, pvpEngine, pvpOpponent, pvpLoadoutFor, pvpRemainingMs, pvpSett
 import { userSession, attachNicknameFilter, NICK_HINT } from './session.js';
 import { sharedWallet, WALLET_CHANGED } from './walletClient.js'; // 탄피 · 스킨 · 출석 · 긴급 보급의 원본은 서버 지갑 (이 기기는 거울)
 import { avatarNode, paintAvatar } from './avatarArt.js'; // 프로필 아바타
-import { myLook, LOOK_CHANGED } from './myCard.js'; // 내 아바타 · 한 줄 소개
+import { myLook, LOOK_CHANGED } from './myCard.js'; // 내 아바타 · 프레임 · 한 줄 소개
+import { openOnTap } from './rankerCard.js'; // 순위표에서 누른 유저의 프로필 창
 import { showVersus } from './versus.js'; // 매칭 성사(VS) 연출
 import { myStanding, rankText, rateText, topRank, STANDING_CHANGED } from './myStanding.js'; // 서버가 알려 준 내 순위
 import { changeNickname, fetchStanding } from './accountApi.js'; // 닉네임 변경은 서버가 players 를 바로 UPDATE (다른 계정이 쓰는 닉네임이면 거절)
@@ -808,7 +809,8 @@ function syncPlayerCard() {
   const tier = profile.tier;
   paintTier(el.playerCard, tier);
   setAttr(el.playerCard, 'data-tier', tier.id);
-  paintAvatar(el.pcAvatar, myLook().avatarId);
+  const look = myLook();
+  paintAvatar(el.pcAvatar, look.avatarId, look.frameId);
   setText(el.pcTier, tier.ko);
   setText(el.pcName, profile.nickname);
   const standing = userSession.isLoggedIn ? myStanding() : null;
@@ -829,7 +831,8 @@ function paintMe() {
   if (!node) return;
   const self = online ? pvpSelf() : null;
   const name = self?.name ?? userSession.user?.nickname ?? profile.nickname;
-  paintAvatar(el.myAvatar, (self ?? myLook()).avatarId);
+  const look = self ?? myLook();
+  paintAvatar(el.myAvatar, look.avatarId, look.frameId);
   const practice = profile.practice;
   setText(el.myRecord, self ? recordLine(self.wins, self.losses) : `연습 ${recordLine(practice.wins, practice.losses)}`);
   if (node.dataset.name === name) return;
@@ -876,10 +879,10 @@ function renderMyProfile() {
   const look = myLook();
   const text = h('div', 'pf-profile-text');
   text.append(h('b', '', profile.nickname), h('p', '', look.bio ? `“${look.bio}”` : '한 줄 소개가 없어요'));
-  const edit = h('button', 'sk-btn sk-equip', '프로필 꾸미기');
+  const edit = h('button', 'sk-btn sk-equip', '프로필 꾸미기 · 상점');
   edit.type = 'button';
   edit.dataset.act = 'edit-profile';
-  el.pfProfile.replaceChildren(avatarNode(look.avatarId, 'is-lg'), text, edit);
+  el.pfProfile.replaceChildren(avatarNode(look.avatarId, 'is-lg', document, look.frameId), text, edit);
 }
 
 // [내 기록]: 프로필 카드 · 티어 카드 · 전적 (닉네임 입력창은 건드리지 않는다 — 입력 중인 글자를 지우지 않게)
@@ -923,7 +926,8 @@ function lbRow(entry) {
   rank.dataset.top = topRank(entry.rank);
   const name = h('span', 'lb-name');
   name.append(h('span', '', entry.isMe ? `${entry.nickname} (나)` : entry.nickname));
-  li.append(rank, tierBadge(entry.tier, 'is-sm'), avatarNode(entry.avatarId, 'is-sm'), name, h('b', 'lb-mmr', fmt(entry.mmr)));
+  li.append(rank, tierBadge(entry.tier, 'is-sm'), avatarNode(entry.avatarId, 'is-sm', document, entry.frameId), name, h('b', 'lb-mmr', fmt(entry.mmr)));
+  openOnTap(li, entry.player);
   return li;
 }
 
@@ -940,7 +944,10 @@ async function renderBoard() {
     return;
   }
   const me = userSession.isLoggedIn ? res.me : null;
-  const entry = (r, rank = r.rank) => ({ rank, nickname: r.nickname, avatarId: r.avatarId, mmr: r.mmr, tier: tierOf(r.mmr), isMe: r === me || r.isMe === true });
+  const entry = (r, rank = r.rank) => {
+    const isMe = r === me || r.isMe === true;
+    return { rank, nickname: r.nickname, avatarId: r.avatarId, frameId: r.frameId, mmr: r.mmr, tier: tierOf(r.mmr), isMe, player: { ...r, rank, isMe } };
+  };
   const rows = res.top.map((r) => lbRow(entry(r)));
   if (me?.rank && !res.top.some((r) => r.isMe)) { // TOP 10 밖이면 구분선 아래에 내 줄
     const gap = h('li', 'lb-gap', '· · ·');
@@ -1601,7 +1608,7 @@ function paintFoe() {
     setText(el.foeRecord, 'AI 연습 상대');
     return;
   }
-  paintAvatar(el.foeAvatar, foe.avatarId);
+  paintAvatar(el.foeAvatar, foe.avatarId, foe.frameId);
   foeNameNode.textContent = foe.name;
   el.foeRecord.style.color = foe.tier.hi;
   setText(el.foeRecord, recordLine(foe.wins, foe.losses));

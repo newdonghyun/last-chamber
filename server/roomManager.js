@@ -31,7 +31,7 @@
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { GameEngine } from '../src/engine/gameEngine.js';
 import { rewardFor } from '../src/ui/storeData.js';
-import { cleanAvatarId, cleanBio, DEFAULT_AVATAR_ID } from '../src/engine/profileRules.js';
+import { cleanAvatarId, cleanBio, cleanFrameId, DEFAULT_AVATAR_ID, DEFAULT_FRAME_ID } from '../src/engine/profileRules.js';
 import { kstDate } from './wallet.js';
 
 // ───────── 규칙 · 설정 ─────────
@@ -96,8 +96,8 @@ const clampInt = (raw, min, max, fallback) => (Number.isFinite(raw) ? Math.min(m
 
 /**
  * 상대 화면에 그려질 프로필: 알려진 필드만, 모양이 맞는 것만 통과 (나머지는 기본값/null).
- * { nickname, mmr, tier, cosmetics: { gun, table, flame, taunt }, avatarId, bio, wins, losses } — cosmetics 는 loadout 이라는 이름으로 보내도 받는다.
- * 아바타 · 한 줄 소개 · 전적은 클라이언트가 보낸 값을 받지 않는다 (기본값) — 로그인한 계정의 서버 기록으로만 채운다 (identityOf).
+ * { nickname, mmr, tier, cosmetics: { gun, table, flame, taunt }, avatarId, frameId, bio, wins, losses } — cosmetics 는 loadout 이라는 이름으로 보내도 받는다.
+ * 아바타 · 프레임 · 한 줄 소개 · 전적은 클라이언트가 보낸 값을 받지 않는다 (기본값) — 로그인한 계정의 서버 기록으로만 채운다 (identityOf).
  */
 export function cleanProfile(raw) {
   const p = isRecord(raw) ? raw : {};
@@ -108,6 +108,7 @@ export function cleanProfile(raw) {
     tier: cleanId(isRecord(p.tier) ? p.tier.id : p.tier),
     cosmetics: { gun: cleanId(c.gun), table: cleanId(c.table), flame: cleanId(c.flame), taunt: cleanId(c.taunt) },
     avatarId: DEFAULT_AVATAR_ID,
+    frameId: DEFAULT_FRAME_ID,
     bio: '',
     wins: 0,
     losses: 0,
@@ -116,7 +117,7 @@ export function cleanProfile(raw) {
 
 /** 계정의 지금 모습: 아바타 · 한 줄 소개 · 랭킹 전적 (서버 기록이 원본) */
 export const identityOf = (rec) => (rec
-  ? { avatarId: cleanAvatarId(rec.avatarId), bio: cleanBio(rec.bio), wins: rec.wins ?? 0, losses: rec.losses ?? 0 }
+  ? { avatarId: cleanAvatarId(rec.avatarId), frameId: cleanFrameId(rec.frameId), bio: cleanBio(rec.bio), wins: rec.wins ?? 0, losses: rec.losses ?? 0 }
   : {});
 
 /**

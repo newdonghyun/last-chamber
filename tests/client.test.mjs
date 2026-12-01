@@ -19,10 +19,11 @@ import { UserSession, validateNickname, validateUsername, validatePassword, isUs
 import { signUp, logIn, changeNickname, checkNickname, serverBase } from '../src/ui/accountApi.js';
 import { cleanUsername as serverUsername, cleanPassword as serverPassword } from '../server/auth.js';
 import { checkNewNickname, nicknameKey } from '../src/engine/nicknameRules.js';
-import { AVATARS, AVATAR_IDS, DEFAULT_AVATAR_ID, BIO_MAX, checkBio, cleanBio, cleanAvatarId } from '../src/engine/profileRules.js';
+import { AVATARS, AVATAR_IDS, DEFAULT_AVATAR_ID, BIO_MAX, checkBio, cleanBio, cleanAvatarId, FRAMES, FRAME_IDS, cleanFrameId, cleanUnlocked, findCosmetic, goalProgress, ownsCosmetic } from '../src/engine/profileRules.js';
+import { GOLD_PACKS } from '../src/engine/goldPacks.js';
 import { AVATAR_DEFS, avatarMarkup } from '../src/ui/avatarArt.js';
 import { myLook, rememberLook } from '../src/ui/myCard.js';
-import { updateProfile } from '../src/ui/accountApi.js';
+import { updateProfile, shopCall, preparePayment } from '../src/ui/accountApi.js';
 import { VERSUS_MS, versusRecord } from '../src/ui/versus.js';
 import { myStanding, rememberStanding, rankText, rateText, topRank } from '../src/ui/myStanding.js';
 import { fetchStanding } from '../src/ui/accountApi.js';
@@ -713,10 +714,10 @@ function memoryStorage(initial = {}) {
 
 // ───────── 14. 커스텀 프로필: 아바타 · 한 줄 소개 · VS 연출 (칭호는 없앴다) ─────────
 {
-  eq([AVATARS.length, new Set(AVATAR_IDS).size, DEFAULT_AVATAR_ID, AVATAR_IDS.includes(DEFAULT_AVATAR_ID)], [10, 10, 'revolver', true], '14 아바타 10종 · 기본은 리볼버');
+  eq([AVATARS.length, new Set(AVATAR_IDS).size, DEFAULT_AVATAR_ID, AVATARS.filter((a) => a.via === 'free').length], [18, 18, 'revolver', 10], '14 아바타 18종 · 기본 제공 10종 · 기본은 리볼버');
   eq([cleanAvatarId(null), cleanAvatarId('dragon'), cleanAvatarId('cat'), cleanAvatarId(undefined)], ['revolver', 'revolver', 'cat', 'revolver'], '14 null · 모르는 값은 기본 아바타');
   const drawings = AVATAR_IDS.map(avatarMarkup);
-  eq([new Set(drawings).size, drawings.every((s) => s.startsWith('<svg viewBox="0 0 64 64"'))], [10, true], '14 아바타마다 다른 SVG 그림');
+  eq([new Set(drawings).size, drawings.every((s) => s.startsWith('<svg viewBox="0 0 64 64"'))], [18, true], '14 아바타마다 다른 SVG 그림');
   const used = [...new Set(drawings.join('').match(/url\(#av-[a-z-]+\)/g))].map((u) => u.slice(5, -1));
   eq(used.filter((id) => !AVATAR_DEFS.includes(`id="${id}"`)), [], '14 그림이 쓰는 그라데이션이 모두 정의돼 있다');
 
@@ -728,9 +729,9 @@ function memoryStorage(initial = {}) {
   const mem = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)) }; };
   const storage = mem();
   const alice = { userId: 'a', isLoggedIn: true };
-  eq(myLook({ session: alice, storage }), { avatarId: 'revolver', bio: '' }, '14 아직 모르면 기본 모습');
+  eq(myLook({ session: alice, storage }), { avatarId: 'revolver', frameId: 'default', bio: '' }, '14 아직 모르면 기본 모습');
   eq([rememberLook({ avatarId: 'skull', bio: '안녕' }, { session: alice, storage }), rememberLook({ avatarId: 'skull', bio: '안녕' }, { session: alice, storage }), rememberLook({ nickname: 'x' }, { session: alice, storage })], [true, false, false], '14 서버 값이 바뀔 때만 · 프로필 없는 응답은 무시');
-  eq([myLook({ session: alice, storage }), myLook({ session: { userId: 'b' }, storage }), myLook({ session: { userId: null }, storage })], [{ avatarId: 'skull', bio: '안녕' }, { avatarId: 'revolver', bio: '' }, { avatarId: 'revolver', bio: '' }], '14 다른 계정 · 손님에게는 보이지 않는다');
+  eq([myLook({ session: alice, storage }), myLook({ session: { userId: 'b' }, storage }), myLook({ session: { userId: null }, storage })], [{ avatarId: 'skull', frameId: 'default', bio: '안녕' }, { avatarId: 'revolver', frameId: 'default', bio: '' }, { avatarId: 'revolver', frameId: 'default', bio: '' }], '14 다른 계정 · 손님에게는 보이지 않는다');
 
   const calls = [];
   const fetchOk = async (url, init) => { calls.push([url, JSON.parse(init.body)]); return { status: 200, json: async () => ({ ok: true, me: { avatarId: 'ace', bio: '승부' } }) }; };
@@ -750,7 +751,7 @@ function memoryStorage(initial = {}) {
   const app = read('../src/ui/app.js');
   const lobby = read('../src/ui/multiplayer.js');
   ok(/class="mp-me"[\s\S]*?data-ui="me-avatar"[\s\S]*?data-ui="me-bio"[\s\S]*?data-ui="me-rank"[\s\S]*?data-ui="me-rate"[\s\S]*?data-act="edit-profile">프로필 꾸미기/.test(lobby), '14 로비: 내 프로필 카드(아바타 · 닉네임 · 소개 · 전적 · 승률) + [프로필 꾸미기]');
-  ok(/avatarNode\(r\.avatarId, 'is-sm'\)/.test(lobby) && /avatarNode\(entry\.avatarId, 'is-sm'\)/.test(app), '14 랭킹 · 순위표 닉네임 옆에 아바타');
+  ok(/avatarNode\(r\.avatarId, 'is-sm', document, r\.frameId\)/.test(lobby) && /avatarNode\(entry\.avatarId, 'is-sm', document, entry\.frameId\)/.test(app), '14 랭킹 · 순위표 닉네임 옆에 아바타 + 프레임');
   ok(['foe-avatar', 'foe-record', 'me-avatar', 'me-record', 'pc-avatar', 'pf-profile'].every((id) => html.includes(`id="${id}"`)) && html.includes('src="./src/ui/profileEditor.js"') && html.includes('href="./src/ui/profile.css"'), '14 인게임 양쪽 아바타 · 전적 자리 · 편집 창 · 스타일 연결');
   ok(/showVersus\([\s\S]{0,200}?\.then\(\(\) => \{ if \(pvpOpponent\(\) === foe\) startGame\(true\); \}\)/.test(app) && /pvpResumed\(\) \|\| !me \|\| !foe/.test(app), '14 매칭이 성사되면 VS 연출 뒤에 판 (다시 들어온 판은 바로)');
   ok(/setText\(el\.foeRecord, 'AI 연습 상대'\)/.test(app), '14 AI 연습전에도 딜러 프로필');
@@ -837,6 +838,53 @@ function memoryStorage(initial = {}) {
   eq([why({ voided: 'PAIR_LIMIT', ranked: false }), why({ voided: 'PAIR_LIMIT', ranked: true }), why({ voided: 'EARLY_END', refunded: 0 }), why({ voided: 'EARLY_END', refunded: 200 }), why({ limited: true }), why({ total: 150, limited: false })],
     ['같은 상대와의 보상은 하루 3판까지예요', '같은 상대와는 하루 3판까지만 반영돼요', '1라운드 전에 끝난 판은 보상이 없어요', '1라운드 전에 끝나 무효 · 참가비는 돌려받았어요', '오늘 연습 보상(하루 5판)을 모두 받았어요', ''], '16 보상이 없는 판만 이유 한 줄');
   ok(result.includes('id="result-reason"') && /el\.resultReason\.textContent = noRewardReason\(outcome\);/.test(fn('showReward')) && /el\.resultReason\.textContent = '';/.test(fn('closeResult')) && /\.result-reason:empty \{ display: none; \}/.test(css), '16 이유는 탄피 줄 아래 · 다음 판에는 지운다');
+}
+
+// ───────── 17. 골드 불릿 · 꾸미기 상점 · 순위표 프로필 ─────────
+{
+  const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const all = [...AVATARS, ...FRAMES];
+  const premium = all.filter((it) => it.via === 'gold');
+  eq([new Set(all.map((it) => it.id)).size === all.length, premium.length, premium.every((it) => it.price >= 100 && it.price <= 300)], [true, 6, true], '17 id 는 겹치지 않고 · 골드 전용 6종 100~300');
+  eq(['gold_revolver', 'reaper', 'blood_crown', 'joker'].map((id) => [findCosmetic(id).name, findCosmetic(id).goal.stat, findCosmetic(id).goal.need]),
+    [['황금 리볼버', 'wins', 5], ['사신의 낫', 'wins', 15], ['블러드 크라운', 'rate', 60], ['포커 조커', 'games', 10]], '17 업적 아바타 4종의 조건');
+  eq([findCosmetic('frame_crimson').via, findCosmetic('frame_crimson').price], ['shells', 500], '17 크림슨 네온 프레임 500 탄피');
+  const at = (id, stats) => goalProgress(findCosmetic(id), stats);
+  eq([at('gold_revolver', { wins: 3 }), at('gold_revolver', { wins: 9 }), at('joker', { wins: 4, losses: 3 }), at('blood_crown', { wins: 1, losses: 0 }), at('blood_crown', { wins: 6, losses: 4 }), at('blood_crown', { wins: 5, losses: 6 })],
+    [{ done: false, text: '3/5승' }, { done: true, text: '5/5승' }, { done: false, text: '7/10판' }, { done: false, text: '1/10판 · 승률 60%' }, { done: true, text: '승률 60/60%' }, { done: false, text: '승률 45/60%' }], '17 진행도 표시 (3/5승 …)');
+  eq([ownsCosmetic('cat'), ownsCosmetic('phantom'), ownsCosmetic('phantom', { unlocked: ['phantom'] }), ownsCosmetic('reaper', { stats: { wins: 15 } }), ownsCosmetic('nope')], [true, false, true, true, false], '17 소유: 기본 · 구매 · 업적');
+  eq(cleanUnlocked(['phantom', 'phantom', 'cat', 'x', 5]), ['phantom'], '17 해금 목록은 알려진 유료 · 업적 id 만');
+  eq([cleanFrameId('frame_royal'), cleanFrameId('x'), cleanFrameId(null)], ['frame_royal', 'default', 'default'], '17 모르는 프레임은 기본');
+  const profileCss = read('../src/ui/profile.css');
+  eq(FRAME_IDS.filter((id) => id !== 'default' && !profileCss.includes(`.avatar[data-frame="${id}"]`)), [], '17 모든 프레임에 모양이 있다');
+  eq([GOLD_PACKS.map((g) => g.total), GOLD_PACKS.map((g) => g.bonus)], [[100, 330, 600, 1200], [0, 30, 100, 300]], '17 충전 패키지 · 보너스');
+
+  const calls = [];
+  const reply = (status, body) => async (url, init) => { calls.push([url, JSON.parse(init.body)]); return { status, json: async () => body }; };
+  const session = { userId: 'c', isLoggedIn: true, token: 't1.x' };
+  await updateProfile({ avatarId: 'phantom', frameId: 'frame_royal', bio: '' }, { session, base: 'http://srv', fetchImpl: reply(200, { ok: true, me: { avatarId: 'phantom', frameId: 'frame_royal', bio: '' } }) });
+  eq([calls[0][1], (await updateProfile({ avatarId: 'ace', frameId: 'x', bio: '' }, { session })).error], [{ token: 't1.x', avatarId: 'phantom', frameId: 'frame_royal', bio: '' }, 'INVALID_FRAME'], '17 프레임 저장 · 모르는 프레임은 보내지 않는다');
+  await shopCall('buy', { itemId: 'phantom' }, { session, base: 'http://srv', fetchImpl: reply(200, { ok: true }) });
+  eq(calls[1], ['http://srv/api/shop', { itemId: 'phantom', action: 'buy', token: 't1.x' }], '17 구매 요청에는 아이템 id 만 (가격은 서버)');
+  const pay = await preparePayment('gold_330', { session, base: 'http://srv', fetchImpl: reply(503, { ok: false, error: 'PAYMENT_NOT_READY', message: '결제 모듈 준비 중입니다' }) });
+  eq([calls[2][0], pay.ok, pay.message], ['http://srv/api/payments/prepare', false, '결제 모듈 준비 중입니다'], '17 결제 준비 중 안내');
+
+  const html = read('../index.html');
+  ok(['id="gold-wallet"', 'id="gold-amount"', 'id="btn-gold-charge"', 'id="i-gold"', 'src="./src/ui/goldShop.js"', 'href="./src/ui/shop.css"'].every((s) => html.includes(s)), '17 상단 골드 불릿 칸 · [+] · 스크립트 · 스타일');
+  ok(html.indexOf('id="wallet"') < html.indexOf('id="gold-wallet"') && /\.wallet\[hidden\] \{ display: none; \}/.test(read('../src/ui/shop.css')), '17 탄피 옆에 골드 · 준비 전에는 숨긴다');
+  const lobby = read('../src/ui/multiplayer.js');
+  const app = read('../src/ui/app.js');
+  ok(lobby.includes('data-ui="gold-wrap"') && lobby.includes("case 'gold-charge':") && /openOnTap\(li, r\);/.test(lobby) && /openOnTap\(li, entry\.player\);/.test(app), '17 로비 골드 칸 · 순위표 두 곳 모두 눌러서 프로필');
+  const card = read('../src/ui/rankerCard.js');
+  ok(!/innerHTML/.test(card) && /'승률'/.test(card) && /'전적'/.test(card) && /entry\.bio/.test(card) && /document, entry\.frameId\)/.test(card), '17 프로필 창: 아바타 + 프레임 · 소개 · 승률 · 전적 (글자는 textContent)');
+  const editor = read('../src/ui/profileEditor.js');
+  ok(/if \(armed !== next\.item\.id\)/.test(editor) && /save\.dataset\.kind === 'save'\) submit\(\)/.test(editor), '17 구매는 두 번 눌러야 · 소개 칸의 Enter 로는 사지 않는다');
+  ok(editor.includes("ev.target.closest?.('button[data-pe]')?.dataset.pe"), '17 버튼 안의 글자를 눌러도 버튼 동작 (구매 · 저장)');
+  ok(editor.includes("if (shut(item.id)) return { kind: 'none', label: '상점 준비 중' };") && editor.includes('(!shut(id) && ownsCosmetic('), '17 상점 준비 전에는 프레임을 장착하는 척하지 않는다');
+  ok(editor.includes('if (!owned(picked[other])) picked[other] = equipped()[other];'), '17 다른 칸의 잠긴 미리보기는 새로 고르면 걷는다');
+  const gold = read('../src/ui/goldShop.js');
+  ok(gold.includes('탄피로 바꿀 수 없어요') && /preparePayment\(packId\)/.test(gold) && !/grant|adoptWallet|localStorage/.test(gold), '17 충전소는 결제 준비 요청만 (이 기기에서 늘리지 않는다)');
+  eq(['../src/ui/storeData.js', '../src/ui/walletClient.js', '../src/ui/shopClient.js', '../src/ui/goldShop.js'].filter((f) => /localStorage\.setItem\([^)]*gold|goldBullets\s*\+=/i.test(read(f))), [], '17 골드 불릿은 이 기기에 저장하지 않는다');
 }
 
 const ms = Math.round(performance.now() - T0);
