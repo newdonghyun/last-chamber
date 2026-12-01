@@ -132,6 +132,9 @@
   --gun-laser-opacity: 0;
   /* 총 그림 고르기 (display 값): 기본 총 또는 골드 전용 그림 (src/ui/gunArt.js) · 미리보기의 화염 진하기 */
   --art-base: inline;
+  --art-chrome: none;
+  --art-peacemaker: none;
+  --art-reaper: none;
   --art-inferno: none;
   --art-nebula: none;
   --art-dragon: none;
@@ -851,6 +854,36 @@ ul, ol { list-style: none; }
   will-change: opacity; /* 격발마다 켜졌다 꺼진다 — 레이어를 미리 만들어 둬서 그때마다 생겼다 사라지며 깜빡이지 않게 */
 }
 
+/* 총기 스킨 이름표: 테이블 테두리에 걸친 작은 명패 (총 · 탄 · 자막을 가리지 않는다) */
+.gunplate {
+  position: absolute;
+  left: 50%;
+  z-index: 8; /* 자막의 깜빡 커서(7)가 이름을 덮지 않게 · 장전 창(9)보다는 아래 */
+  translate: -50% 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: calc(100% - 70px);
+  height: 17px;
+  margin: 0;
+  padding: 0 9px 0 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+  pointer-events: none;
+  background: linear-gradient(180deg, #26221b, #0d0b08);
+  box-shadow: inset 0 0 0 1px rgba(201, 163, 91, .4), 0 0 0 1px #000, 0 2px 6px rgba(0, 0, 0, .65);
+  font: 700 10px/1 var(--font-ui);
+}
+.gunplate.is-foe { top: -3px; }
+.gunplate.is-me { bottom: -3px; }
+.gunplate i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--plate, #9aa3b2); box-shadow: 0 0 5px var(--plate, transparent); }
+.gunplate small { flex: none; font-size: 8.5px; font-weight: 600; color: var(--ink-dim); }
+.gunplate b { overflow: hidden; text-overflow: ellipsis; color: var(--ink-dim); }
+.gunplate.is-premium b { color: #ffe59a; }
+.gunplate.is-active { box-shadow: inset 0 0 0 1px var(--brass-hi), 0 0 0 1px #000, 0 0 11px rgba(255, 181, 71, .5); }
+.gunplate.is-active b { color: var(--ink); }
+.gunplate.is-active.is-premium b { color: #fff0b8; }
+
 /* 테이블 위 HUD: 탄 랙 + 턴 미터 */
 .table-hud {
   position: relative;
@@ -987,6 +1020,9 @@ ul, ol { list-style: none; }
 @keyframes neon-pulse { 50% { opacity: .62; } }
 /* 골드 전용 총 (src/ui/gunArt.js): 스킨 변수가 보일 그림을 고른다. 움직임은 transform · opacity · 점선 흐름만, 필터 없음 */
 .gun-base { display: var(--art-base); }
+.gun-art-chrome { display: var(--art-chrome); }
+.gun-art-peacemaker { display: var(--art-peacemaker); }
+.gun-art-reaper { display: var(--art-reaper); }
 .gun-art-inferno { display: var(--art-inferno); }
 .gun-art-nebula { display: var(--art-nebula); }
 .gun-art-dragon { display: var(--art-dragon); }

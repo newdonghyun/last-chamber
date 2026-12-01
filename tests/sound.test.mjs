@@ -419,5 +419,52 @@ const gunshot = render((s) => s.playGunshot());
   ok(render((s) => s.playEmote('nope')).voices.length === 0, '8 모르는 이름은 무음');
 }
 
+// ───────── 9. 총기 스킨의 전용 소리 ─────────
+{
+  const shape = (r) => JSON.stringify(r.voices.map((v) => [v.kind, v.f0 > 0 && v.kind === 'osc' ? Math.round(v.f0) : 0, Math.round((v.start - r.t0) * 100)]));
+  const plain = render((s) => s.playGunshot());
+  ok(shape(render((s) => s.playGunshot({ skin: 'steel' }))) === shape(plain) && shape(render((s) => s.playGunshot({ skin: 'gun_dragon' }))) === shape(plain), '9 기본 총 · 전용 소리가 없는 총은 격발음 그대로');
+  const skins = ['gun_chrome', 'gun_gold', 'gun_reaper'];
+  const shots = Object.fromEntries(skins.map((id) => [id, render((s) => s.playGunshot({ skin: id }))]));
+  const reloads = Object.fromEntries(['steel', ...skins].map((id) => [id, render((s) => s.playReload({ skin: id }))]));
+  ok(skins.every((id) => shots[id].voices.length > plain.voices.length && shots[id].voices.every((v) => v.allExponential && v.endLevel <= 0.0001)), '9 전용 겹이 얹히고 모두 무음까지 사라진다');
+  const ticks = (r) => Math.max(...r.noises.flatMap((v) => v.filters.filter((f) => f.type === 'bandpass').map((f) => f.f0)));
+  ok(ticks(reloads.gun_chrome) > ticks(reloads.steel) * 1.3 && shots.gun_chrome.noises.some((v) => v.filters.some((f) => f.type === 'highpass' && f.f0 >= 4000)), `9 크롬: 맑고 날카로운 고주파 (약실 ${ticks(reloads.gun_chrome).toFixed(0)}Hz > ${ticks(reloads.steel).toFixed(0)}Hz)`);
+  const bell = (r) => r.oscs.filter((v) => v.type === 'sine' && [392, 788, 1082, 1595].includes(Math.round(v.f0)) && v.end - v.start > 0.2);
+  ok(bell(shots.gun_gold).length >= 3 && reloads.gun_gold.oscs.some((v) => v.type === 'sine' && v.end - v.start > 0.4), `9 황금: 황동 종 울림 (${bell(shots.gun_gold).length}배음)`);
+  ok(shots.gun_reaper.oscs.some((v) => v.fEnd <= 30 && v.end - v.start >= 0.6) && reloads.gun_reaper.oscs.some((v) => v.fEnd <= 35) && ticks(reloads.gun_reaper) < ticks(reloads.steel), '9 사신: 서브베이스(30Hz 까지) · 낮은 약실음');
+  ok(new Set(['steel', ...skins].map((id) => shape(reloads[id]))).size === 4, '9 약실 회전음은 네 가지 모두 다르다');
+
+  // 판 밖(상점): 격발은 잠겨도 미리듣기는 난다
+  const out = engine();
+  out.sound.setInGame(false);
+  ok(out.sound.playGunshot({ skin: 'gun_reaper' }) === 0, '9 판 밖에서는 총성이 나지 않는다');
+  const from = out.ctx.nodes.length;
+  const seconds = out.sound.previewGun('gun_gold');
+  const first = out.ctx.nodes.slice(from).filter((n) => (n.kind === 'osc' || n.kind === 'source') && n.started);
+  ok(seconds > 1.5 && seconds < 5 && first.length > 20, `9 미리듣기: 약실 회전 → 격발 ${seconds.toFixed(2)}초`);
+  first.forEach((n) => { n.stops = []; });
+  out.sound.previewGun('gun_chrome');
+  ok(first.every((n) => n.stops.length === 1), '9 다시 누르면 앞의 미리듣기를 끊는다');
+  await out.sound.suspend();
+  ok(out.sound.previewGun('gun_gold') === 0, '9 화면 밖에서는 미리듣기도 나지 않는다');
+
+  // 녹음이 있으면: 녹음의 높낮이를 바꾸고, 겹친 합은 전용 리미터를 지난다
+  const { ctx, sound } = engine();
+  const data = new Float32Array(4800).map((_, i) => (i > 480 ? 0.5 * Math.sin(i) : 0));
+  const buffer = { duration: 0.1, sampleRate: 48000, numberOfChannels: 1, getChannelData: () => data };
+  ctx.decodeAudioData = (_bytes, resolve) => { resolve(buffer); };
+  await sound.loadShotSample(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }));
+  const sample = (skin) => {
+    const at = ctx.nodes.length;
+    sound.playGunshot({ skin });
+    return ctx.nodes.slice(at).find((n) => n.kind === 'source' && n.buffer === buffer);
+  };
+  const [base, chrome, reaper] = [sample('steel'), sample('gun_chrome'), sample('gun_reaper')];
+  ok(base.playbackRate.value === 1 && chrome.playbackRate.value > 1.05 && reaper.playbackRate.value < 0.85, `9 녹음 높낮이: 크롬 ${chrome.playbackRate.value} · 사신 ${reaper.playbackRate.value}`);
+  const limiter = chrome.to.to.to;
+  ok(limiter?.kind === 'shaper' && limiter.curve && Math.max(...limiter.curve) < 1 && Math.min(...limiter.curve) > -1 && limiter.to === base.to.to, '9 전용 총성은 ±1 아래로 누르는 리미터를 지나 마스터로 (기본 총은 마스터 직결)');
+}
+
 console.log(`\nsound.test.mjs ${pass} 통과 · ${fails.length} 실패 (${(performance.now() - T0).toFixed(0)}ms)`);
 if (fails.length) process.exit(1);

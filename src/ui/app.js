@@ -40,7 +40,7 @@ import { GuideState, RULE_LINES, COACH_STEPS, GUIDED_TURN_MS } from './guide.js'
 import { platformBridge as platform } from '../platform/platformBridge.js';
 import {
   KIND, CATALOG, SKIN_VAR_KEYS, PlayerProfile, getItem, loadoutVars, adGoalOf, tierOf, formatWinRate,
-  CHEST, CHEST_ITEMS, LIMITED_FLAMES, RARITY, DEFAULT_FLAME_ID, TAUNTS, chestOdds, getFlame, getTaunt, makeTauntEvent, validateTauntEvent,
+  CHEST, CHEST_ITEMS, LIMITED_FLAMES, RARITY, DEFAULT_ID, DEFAULT_FLAME_ID, TAUNTS, chestOdds, getFlame, getTaunt, makeTauntEvent, validateTauntEvent,
 } from './storeData.js';
 import { initPvp, pvpEngine, pvpOpponent, pvpLoadoutFor, pvpRemainingMs, pvpSettle, pvpEnd, pvpSurrender, pvpMode, pvpOver, pvpSelf, pvpResumed, pvpRematch, pvpRematchState, pvpLeaveRematch, pvpSendEmote } from './pvpSession.js'; // 실시간 PvP: 소켓 · 상태 동기화는 전부 여기 (4-3단계)
 import { userSession, attachNicknameFilter, NICK_HINT } from './session.js';
@@ -148,6 +148,8 @@ const el = {
   timer: $('turn-timer'),
   timerText: $('timer-text'),
   gun: $('gun'),
+  gunplateFoe: $('gunplate-foe'),
+  gunplateMe: $('gunplate-me'),
   sparks: $('sparks'),
   headline: $('headline'),
   subtitle: $('subtitle'),
@@ -308,6 +310,7 @@ const emotes = createEmoteUi({
   playSound: (kind) => gameSfx(() => sound.playEmote(kind), gameId),
 });
 let engine = null;
+let gameLoadout = null; // 이번 판에 내가 든 { gun, table, flame }
 let online = false; // 실시간 PvP 판인가 — true 면 engine 은 pvpSession.js 의 원격 엔진이고 딜러 AI · 로컬 규칙은 돌지 않는다
 let animatedIdx = -1; // PvP: 총 연출(격발)을 이미 보여 준 마지막 SHOT 로그 위치 — 내 격발은 입력 때, 상대 격발은 로그 연출 때 보여 주므로 겹치지 않게
 let dealer = null;
@@ -1689,11 +1692,30 @@ function paintFoe() {
   el.line.textContent = foe.bio ? `“${foe.bio}”` : '';
 }
 
-// PvP: 지금 차례인 사람의 총기 스킨 · 총구 화염을 테이블 중앙 리볼버에 적용한다 (테이블 테마는 각자 본인 것). 이미 같은 조합이면 건드리지 않는다
+/** 그 사람 차례에 테이블에 놓이는 것 { gun, table, flame }. 테이블 테마는 언제나 내 것. AI 연습의 딜러는 기본 리볼버 */
+function turnLoadout(id) {
+  if (online) return pvpLoadoutFor(id);
+  if (!gameLoadout) return null;
+  return id === PLAYER ? gameLoadout : { ...gameLoadout, gun: DEFAULT_ID[KIND.GUN], flame: DEFAULT_FLAME_ID };
+}
+
+// 지금 차례인 사람의 총기 스킨 · 총구 화염을 테이블 중앙 리볼버에 적용한다 (격발 · 약실 소리도 보이는 총을 따른다 — shownGun)
 function applyTurnSkin(id) {
-  const next = pvpLoadoutFor(id);
-  const now = document.documentElement.dataset;
-  if (next && !(now.gun === next.gun && now.table === next.table && now.flame === next.flame)) applyLoadout(next);
+  const next = turnLoadout(id);
+  if (next) applyLoadout(next); // 이미 같은 조합이면 applyLoadout 이 건드리지 않는다
+  paintGunplates(id);
+}
+const shownGun = () => document.documentElement.dataset.gun;
+
+// 테이블 위 · 아래 테두리의 이름표: 두 사람이 장착한 총 (위 = 상대, 아래 = 나). 지금 차례인 쪽이 빛난다
+function paintGunplates(turn = null) {
+  for (const [id, plate] of [[AI, el.gunplateFoe], [PLAYER, el.gunplateMe]]) {
+    const item = getItem(KIND.GUN, turnLoadout(id)?.gun) ?? getItem(KIND.GUN, DEFAULT_ID[KIND.GUN]);
+    setText(plate.querySelector('b'), item.name);
+    plate.style.setProperty('--plate', item.chips[0]);
+    plate.classList.toggle('is-premium', Boolean(item.price.gold));
+    plate.classList.toggle('is-active', turn === id);
+  }
 }
 
 // 서버(PvP)에서 새 상태/결과가 왔다 — 연출 중이면 그 연출이 끝나는 advance 가 아직 못 보여 준 로그를 이어서 처리한다
@@ -1720,7 +1742,8 @@ function startGame(pvp = false) { // pvp: 실시간 PvP 판 (pvpSession.js 가 �
   if (el.title.open) el.title.close();
   setSoundPanel(false);
   stopTimer();
-  applyLoadout(profile.beginGame()); // 이번 판의 총기·테이블 스킨 (광고로 예약한 체험 스킨은 이 판으로 소모)
+  gameLoadout = profile.beginGame(); // 이번 판의 총기·테이블 스킨 (광고로 예약한 체험 스킨은 이 판으로 소모)
+  applyLoadout(gameLoadout);
   closeResult();
   syncTitleExtras();
 
@@ -1736,6 +1759,7 @@ function startGame(pvp = false) { // pvp: 실시간 PvP 판 (pvpSession.js 가 �
   }
   paintFoe();
   paintMe();
+  paintGunplates();
   resetTaunt();
   syncTauntButton(); // 장착한 도발이 있으면 이번 판 구석에 도발 버튼
   lastLogIndex = 0;
@@ -2198,7 +2222,7 @@ async function fireSequence(shooter, target, token, known = null) {
     }
     if (onGameScreen(token)) { // 실제 게임 화면에서만 총성 · 진동
       if (documentFocused()) { // 포커스가 없으면 소리는 내지 않는다 (진동은 그대로)
-        sound.playGunshot({ double: result.damage > 1 }); // 더블샷은 저음 · 폭발이 더 크다
+        sound.playGunshot({ double: result.damage > 1, skin: shownGun() }); // 더블샷은 저음 · 폭발이 더 크다 · 총마다 다른 소리
         sound.playDamage();
         sound.duckAmbient(); // 배경음을 잠깐 낮춰 총성이 살게
       }
@@ -2256,7 +2280,7 @@ async function presentEntry(e, rest, index) {
       }
       break;
     case 'TURN':
-      if (online) applyTurnSkin(e.player); // 이번 차례 사람의 총기 스킨 · 총구 화염으로 전환
+      applyTurnSkin(e.player); // 이번 차례 사람의 총기 스킨 · 총구 화염으로 전환
       render(); // 앞선 격발 · 결과 표시가 끝난 지금에야 다음 차례를 보여 준다
       if (e.player === PLAYER) {
         resetTimer();
@@ -2386,7 +2410,7 @@ function effectText(item, e, mine) {
 async function reloadSequence(e) {
   forget();
   render();
-  gameSfx(() => sound.playReload()); // 장전은 소리 · 연출만 (진동 없음)
+  gameSfx(() => sound.playReload({ skin: shownGun() })); // 장전은 소리 · 연출만 (진동 없음)
   restartClass(el.gun, 'barrel-spin');
   el.revealShells.replaceChildren(...Array.from({ length: e.live + e.blank }, (_, i) => {
     const live = i < e.live;
@@ -3050,6 +3074,16 @@ renderOdds();
 syncTauntButton();
 el.btnTaunt.addEventListener('click', onTauntClick);
 document.addEventListener('lastchamber:emote-in', (ev) => emotes.receive(ev.detail?.id)); // 상대의 이모티콘 (pvpSession.js)
+window.addEventListener('lastchamber:gun-preview', (ev) => { // 상점 [총기 스킨]의 그림 — 인게임 총과 같은 SVG
+  const item = getItem(KIND.GUN, ev.detail?.id);
+  if (item) ev.detail.box.replaceChildren(skinPreview(KIND.GUN, item));
+});
+window.addEventListener('lastchamber:gun-sound', (ev) => { // 상점 [사운드 미리듣기]
+  const item = getItem(KIND.GUN, ev.detail?.id);
+  if (!item) return;
+  ev.detail.muted = soundPrefs.muted;
+  guardUi(sound.unlock().then(() => sound.previewGun(item.id)));
+});
 window.addEventListener('lastchamber:emote-preview', (ev) => { // 상점에서 골라 보기 — 소리만
   const emote = findEmote(ev.detail?.id);
   if (emote) guardUi(sound.unlock().then(() => sound.playEmote(emote.sound)));

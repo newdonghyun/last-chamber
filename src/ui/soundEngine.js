@@ -18,6 +18,8 @@
  *   피격(playDamage)   (합성 총성일 때만 — 녹음이 있으면 겹치지 않는다) 둔탁한 저음 '퍽' 하나뿐 (예전의 하강 경고음 · 귀울림은 총성 직후 '띠딩'으로 들려 없앴다). 총성과 겹쳐도 넘치지 않게 같은 체인을 지난다.
  *   공포탄(playBlank)  빈 약실의 마른 '찰칵' + 짧게 공기 빠지는 '푸슉' — 작고 가볍게 (실탄과 극명한 대비). 총성 체인을 타지 않는다.
  *   클릭(playClick)    화면 조작용 '딸깍' (0.06초 · 음정 없음).
+ *   총기 스킨(GUN_VOICES) 크롬 실버 · 황금 피스메이커 · 사신의 리볼버는 격발 · 약실 소리가 다르다: playGunshot({ skin }) · playReload({ skin }) — 녹음의 높낮이를 바꾸고 전용 겹을 얹는다.
+ *                      상점의 [사운드 미리듣기]는 previewGun(skin) (약실 회전 → 격발, 잠금 1 만). 다른 총과 기본 총의 소리는 그대로.
  *   그 밖의 소리도 길게 울리는 고음은 없다: 배경 소리는 1kHz 미만, 장전 '철컥'의 금속 울림은 0.06초 이하, 총성의 2kHz 위 금속 클릭은 0.015초뿐 (tests/sound.test.mjs 가 지킨다).
  * - 배경 앰비언트(startAmbient)는 음악이 아니라 저음 드론·실내 소음·전등 험·드문 먼 소리를 합성해 까는 소리 바닥이다.
  *   setTension(0~1)으로 긴장도에 따라 서서히 커지고, duckAmbient()는 총성 때 잠깐 낮춘다.
@@ -143,6 +145,89 @@ const EMOTE_SOUNDS = Object.freeze({
 });
 
 const BAR_MODES = [1, 2.756]; // 금속 막대 고유 진동 비율(비정수배) → 황동/쇠 질감. 더 높은 배음은 유리잔 '띠딩'처럼 들려 두지 않는다
+// ───────── 장전 · 약실 회전 ─────────
+/** '철컥'(탄 삽입 · 래치) → '드르륵'(점점 느려지는 실린더 래칫) → 고정 클릭. 값을 바꾸면 총마다 다른 쇳소리가 된다 */
+function reloadLayers({ latch = 2800, latchBody = 190, snap = 1700, snapBody = 150, spin = 1100, tick = 3600, steps = 11, gap = 0.034, lock = 2200, lockBody = 170 } = {}) {
+  const layers = [
+    ...clank(0, latch, latchBody, 0.8), // 철
+    ...clank(0.075, snap, snapBody, 0.9), // 컥
+    { at: 0.22, filters: [['bandpass', spin, 1.5]], peak: 0.06, attack: 0.03, decay: 0.55 }, // 회전 마찰음
+  ];
+  let at = 0.22;
+  let step = gap;
+  for (let i = 0; i < steps; i++) {
+    layers.push({ at, filters: [['bandpass', vary(tick, 0.12), 4]], peak: 0.5 * 0.94 ** i, attack: 0.0005, decay: 0.012 });
+    at += step;
+    step *= 1.11;
+  }
+  layers.push(...clank(at + 0.04, lock, lockBody, 0.7)); // 실린더 고정
+  return { layers, lockAt: at + 0.04 };
+}
+
+// ───────── 총기 스킨의 전용 소리 ─────────
+// 황동 종: 정수배가 아닌 배음 + 높을수록 먼저 사라진다
+const brassBell = (at, freq, peak, decay) => [1, 2.01, 2.76, 4.07].map((ratio, i) => ({
+  at, osc: 'sine', freq: freq * ratio, peak: peak / (1 + i * 0.9), attack: 0.002, decay: decay / (1 + i * 0.45),
+}));
+// 크롬의 맑은 울림 (알림음처럼 길게 끌지 않는다)
+const chromeRing = (at, freq, peak, decay) => [
+  { at, osc: 'sine', freq, peak, attack: 0.001, decay },
+  { at, osc: 'sine', freq: freq * 1.5, peak: peak * 0.6, attack: 0.001, decay: decay * 0.7 },
+];
+/**
+ * 없는 스킨(기본 · 브라스 · 사이버 …)은 기본 소리 그대로.
+ *   rate · gain  실탄 녹음의 빠르기(= 높낮이) · 크기
+ *   shot()       녹음(없으면 합성 총성) 위에 얹는 겹 — 녹음과 합친 뒤 전용 리미터(VOICE_KNEE)를 지나 출력이 넘치지 않는다
+ *   reload()     약실을 돌리는 소리
+ */
+const GUN_VOICES = Object.freeze({
+  gun_chrome: { // 맑고 날카로운 고주파 금속성
+    rate: 1.14,
+    gain: 1.12,
+    shot: () => [
+      { filters: [['highpass', 4200, 0.8]], peak: 0.24, attack: 0.0003, decay: 0.05 },
+      ...chromeRing(0.004, 3140, 0.07, 0.17),
+    ],
+    reload: () => {
+      const { layers, lockAt } = reloadLayers({ latch: 4300, latchBody: 300, snap: 3200, snapBody: 260, spin: 2700, tick: 5600, steps: 15, gap: 0.023, lock: 3900, lockBody: 280 });
+      return [...layers, ...chromeRing(0.075, 3520, 0.09, 0.08), ...chromeRing(lockAt, 4190, 0.11, 0.09)];
+    },
+  },
+  gun_gold: { // 묵직한 황동 종 울림
+    rate: 0.93,
+    gain: 1.08,
+    shot: () => brassBell(0.012, 392, 0.12, 0.7),
+    reload: () => {
+      const { layers, lockAt } = reloadLayers({ latch: 2000, latchBody: 150, snap: 1250, snapBody: 118, spin: 800, tick: 2300, steps: 11, gap: 0.037, lock: 1550, lockBody: 128 });
+      return [...layers, ...brassBell(0.075, 659, 0.07, 0.22), ...brassBell(lockAt, 523, 0.17, 0.6)];
+    },
+  },
+  gun_reaper: { // 낮고 위협적인 서브베이스 중저음
+    rate: 0.72,
+    gain: 0.86,
+    shot: () => [
+      { osc: 'sine', freq: 64, to: 30, glide: 0.5, peak: 0.55, attack: 0.006, decay: 0.72 },
+      { osc: 'triangle', freq: 128, to: 58, glide: 0.45, shape: true, peak: 0.11, attack: 0.008, decay: 0.55 }, // 작은 스피커용 배음
+      { filters: [['lowpass', 420, 1, 90, 0.45]], peak: 0.45, attack: 0.01, decay: 0.65 }, // 으르렁
+    ],
+    reload: () => {
+      const { layers, lockAt } = reloadLayers({ latch: 1300, latchBody: 92, snap: 850, snapBody: 70, spin: 420, tick: 1450, steps: 9, gap: 0.05, lock: 900, lockBody: 72 });
+      return [
+        ...layers,
+        { at: 0.22, osc: 'triangle', freq: 58, to: 46, glide: 0.6, shape: true, peak: 0.07, attack: 0.08, decay: 0.6 }, // 낮게 깔리는 떨림
+        { at: lockAt, osc: 'sine', freq: 66, to: 32, glide: 0.3, peak: 0.55, attack: 0.004, decay: 0.45 }, // 서브베이스 '쿵'
+      ];
+    },
+  },
+});
+const VOICE_KNEE = 0.8; // 이 크기까지는 그대로, 그 위만 둥글게 눌러 ±1 아래로
+const voiceCurve = () => curveOf((u) => { // 입력은 절반으로 줄여 들어온다 (±2 까지 눌러 담는다)
+  const x = u * 2;
+  const a = Math.abs(x);
+  return a <= VOICE_KNEE ? x : Math.sign(x) * (VOICE_KNEE + (1 - VOICE_KNEE) * Math.tanh((a - VOICE_KNEE) / (1 - VOICE_KNEE)));
+});
+const shifted = (layers, by) => (by ? layers.map((layer) => ({ ...layer, at: (layer.at ?? 0) + by })) : layers);
+
 const curveOf = (fn, n = 1024) => Float32Array.from({ length: n }, (_, i) => fn((i / (n - 1)) * 2 - 1)); // 입력 −1~1 → 출력 (WaveShaper 곡선)
 const softClipCurve = () => curveOf((x) => Math.tanh(GUN_CLIP_DRIVE * x) / Math.tanh(GUN_CLIP_DRIVE));
 const pageHidden = () => globalThis.document?.hidden === true; // 탭이 가려졌다 (화면 잠금 · 탭 내림 · 다른 앱) — 브라우저가 알려 주는 값
@@ -190,6 +275,7 @@ export class SoundEngine {
   #gunBus = null; // 총성 전용 증폭 버스 → 총성 컴프레서 → 소프트클립 → #master (음량 · 음소거 · 화면 밖 무음은 그대로 받는다)
   #gunComp = null;
   #gunClip = null;
+  #voiceBus = null; // 전용 소리 총의 격발: 녹음 + 덧입힌 겹 → 절반 → 리미터 → #master
   #shot = null; // 실탄 녹음 { buffer, offset(앞의 무음 길이 · 초), gain } — 컨텍스트를 새로 만들어도 다시 쓴다
   #shotLoading = null;
   #room = null; // 방 울림(ConvolverNode) → 로우패스 → 잔향 음량 → 총성 버스 (지원하지 않는 브라우저면 null — 잔향 없이)
@@ -206,6 +292,7 @@ export class SoundEngine {
   #ambientTimer = 0; // 드문 먼 소리를 4초마다 이어서 예약하는 setInterval (화면 밖에서는 해제)
   #ambientWanted = false; // 판이 진행 중이라 배경음이 깔려 있어야 하는가 (컨텍스트를 새로 만들면 이어서 켠다)
   #voices = new Set(); // 지금 울리고 있는 효과음 소스 — 화면을 떠나면 한꺼번에 끊는다
+  #previewing = []; // 상점 미리듣기가 예약한 소스 — 다시 누르면 앞의 것은 끊는다
   #held = false; // 화면 밖(백그라운드 · 페이지 이탈): 소리를 만들지도, 컨텍스트를 깨우지도 않는다
   #visBound = false; // visibilitychange · window blur/focus 리스너를 이 엔진이 한 번만 달았는가
   #inGame; // 잠금 2: 실제 인게임 화면인가 (게임 전용 소리가 이것을 본다)
@@ -291,21 +378,21 @@ export class SoundEngine {
   }
 
   // 녹음 재생: 화면 밖 · 닫힘이면 나지 않는 것은 합성음과 같다 → 남은 길이(초)
-  #playShot(double) {
+  #playShot(double, voice = null, delay = 0) {
     const ctx = this.#ready();
     if (!ctx) return 0;
     const { buffer, offset, gain } = this.#shot;
-    const rate = double ? SHOT_DOUBLE.rate : 1;
+    const rate = (double ? SHOT_DOUBLE.rate : 1) * (voice?.rate ?? 1);
     const src = ctx.createBufferSource();
     src.buffer = buffer;
     src.playbackRate.value = rate;
     const amp = ctx.createGain();
-    amp.gain.value = gain * (double ? SHOT_DOUBLE.gain : 1);
+    amp.gain.value = gain * (double ? SHOT_DOUBLE.gain : 1) * (voice?.gain ?? 1);
     src.connect(amp);
-    amp.connect(this.#master); // 음량 · 음소거 · 화면 밖 무음은 마스터가
-    src.start(ctx.currentTime + 0.005, offset);
+    amp.connect(voice ? this.#voiceBus : this.#master); // 음량 · 음소거 · 화면 밖 무음은 마스터가
+    src.start(ctx.currentTime + 0.005 + delay, offset);
     this.#track(src);
-    return (buffer.duration - offset) / rate;
+    return delay + (buffer.duration - offset) / rate;
   }
 
   /** 잠금 2 — 앱이 실제 인게임 화면이면 true. false 가 되면 켜져 있던 배경음도 곧바로 접는다 (총성 · 피격 · 심박 · 배경음은 true 일 때만 난다) */
@@ -644,7 +731,7 @@ export class SoundEngine {
       }
     }
     const ctx = this.#ctx;
-    this.#ctx = this.#master = this.#ambientBus = this.#duck = this.#noise = this.#gunBus = this.#gunComp = this.#gunClip = this.#curve = this.#room = this.#roomIn = this.#roomIr = null;
+    this.#ctx = this.#master = this.#ambientBus = this.#duck = this.#noise = this.#gunBus = this.#gunComp = this.#gunClip = this.#voiceBus = this.#curve = this.#room = this.#roomIn = this.#roomIr = null;
     this.#roomDirty = false;
     if (!ctx || 'startRendering' in ctx || ctx.state === 'closed') return;
     try {
@@ -701,10 +788,19 @@ export class SoundEngine {
    * 2) 실탄: 좁은 방에서 쏜 대구경 리볼버 — 네 겹(해머 클릭 · 화약 폭발 · 저음 펀치 · 방 울림)을 한꺼번에 터뜨린다. double = 데미지 2 (더블샷).
    *    직접음은 0.2초 안(더블샷 0.3초)에 지수 감쇠로 −80dB 까지 떨어지고, 그 뒤에는 어두운 방 울림만 0.65초까지 남는다 (멜로디 · '띠딩' 같은 꼬리 없음).
    *    저음(100Hz 이하)은 폰 스피커에서 거의 안 나오므로 포화시킨 배음과 클릭 · 폭발 노이즈가 존재감을 맡는다. → 소리가 끝날 때까지의 시간(초)
+   *    skin = 지금 보이는 총기 스킨 id — 전용 소리가 있는 총(GUN_VOICES)이면 그 소리로.
    */
-  playGunshot({ double = false } = {}) {
+  playGunshot({ double = false, skin } = {}) {
     if (!this.#inGame) return 0; // 잠금 2
-    if (this.#shot) return this.#playShot(double); // 실탄 녹음
+    return this.#gunshot(double, GUN_VOICES[skin] ?? null);
+  }
+
+  #gunshot(double, voice, delay = 0) {
+    if (this.#shot) { // 실탄 녹음
+      const sample = this.#playShot(double, voice, delay);
+      if (!sample || !voice) return sample;
+      return Math.max(sample, this.#play(shifted(voice.shot(), delay).map((layer) => ({ ...layer, out: this.#voiceBus }))));
+    }
     this.loadShotSample(); // 아직 없으면 불러 두고 이번에는 합성음
     const power = double ? DOUBLE_POWER : 1;
     const hold = double ? 1.4 : 1;
@@ -725,8 +821,9 @@ export class SoundEngine {
       { bus: 'room', filters: [['lowpass', 3000, 0.7, 700, 0.07]], peak: 0.8 * power, attack: 0.001, decay: 0.07 },
     ];
     if (double) layers.push({ bus: 'gun', osc: 'sine', freq: 78, to: 36, glide: 0.22, peak: 0.75, attack: 0.008, decay: 0.29 }); // 더블샷: 바닥이 울리는 한 겹 더
-    const dry = this.#play(layers);
-    return dry ? Math.max(dry, ROOM_SECONDS + 0.08) : 0; // 잔향까지
+    if (voice) layers.push(...voice.shot().map((layer) => ({ ...layer, bus: 'gun' }))); // 합성음 위의 전용 겹은 총성 체인으로 (넘치지 않게)
+    const dry = this.#play(shifted(layers, delay));
+    return dry ? Math.max(dry, delay + ROOM_SECONDS + 0.08) : 0; // 잔향까지
   }
 
   /**
@@ -741,22 +838,30 @@ export class SoundEngine {
     ]);
   }
 
-  /** 3) 장전: '철컥'(탄 삽입·래치) + '드르륵'(점점 느려지는 실린더 래칫) + 고정 클릭 */
-  playReload() {
-    const layers = [
-      ...clank(0, 2800, 190, 0.8), // 철
-      ...clank(0.075, 1700, 150, 0.9), // 컥
-      { at: 0.22, filters: [['bandpass', 1100, 1.5]], peak: 0.06, attack: 0.03, decay: 0.55 }, // 회전 마찰음
-    ];
-    let at = 0.22;
-    let gap = 0.034;
-    for (let i = 0; i < 11; i++) {
-      layers.push({ at, filters: [['bandpass', vary(3600, 0.12), 4]], peak: 0.5 * 0.94 ** i, attack: 0.0005, decay: 0.012 });
-      at += gap;
-      gap *= 1.11;
+  /** 3) 장전: '철컥'(탄 삽입·래치) + '드르륵'(점점 느려지는 실린더 래칫) + 고정 클릭. skin = 총기 스킨 id (전용 약실음이 있으면 그 소리로) */
+  playReload({ skin } = {}) {
+    return this.#play(GUN_VOICES[skin]?.reload() ?? reloadLayers().layers);
+  }
+
+  /**
+   * 상점의 [사운드 미리듣기]: 약실 회전 → 격발을 이어서 들려준다. 판 밖에서 쓰므로 잠금 1 만 건다.
+   * 다시 부르면 앞의 미리듣기는 끊는다. → 끝날 때까지의 시간(초), 낼 수 없으면 0
+   */
+  previewGun(skin) {
+    if (!this.#ready()) return 0;
+    for (const src of this.#previewing) {
+      if (!this.#voices.delete(src)) continue;
+      try {
+        src.stop();
+      } catch {
+        // 이미 멈춤 - 무시
+      }
     }
-    layers.push(...clank(at + 0.04, 2200, 170, 0.7)); // 실린더 고정
-    return this.#play(layers);
+    const before = new Set(this.#voices);
+    const spin = this.playReload({ skin });
+    const shot = this.#gunshot(false, GUN_VOICES[skin] ?? null, spin + 0.12);
+    this.#previewing = [...this.#voices].filter((src) => !before.has(src));
+    return Math.max(spin, shot);
   }
 
   /**
@@ -1118,6 +1223,12 @@ export class SoundEngine {
     this.#gunBus = ctx.createGain();
     this.#gunBus.gain.value = GUN_BOOST;
     this.#gunBus.connect(this.#gunComp);
+    const voiceLimit = ctx.createWaveShaper();
+    voiceLimit.curve = voiceCurve();
+    voiceLimit.connect(this.#master);
+    this.#voiceBus = ctx.createGain();
+    this.#voiceBus.gain.value = 0.5;
+    this.#voiceBus.connect(voiceLimit);
     if (typeof ctx.createConvolver === 'function') { // 방 울림: ConvolverNode → 로우패스 → 잔향 음량 → 총성 버스
       this.#roomIr = roomImpulse(ctx);
       this.#roomIn = ctx.createBiquadFilter();

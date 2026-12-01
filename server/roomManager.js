@@ -30,7 +30,8 @@
 
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { GameEngine } from '../src/engine/gameEngine.js';
-import { rewardFor } from '../src/ui/storeData.js';
+import { rewardFor, getItem } from '../src/ui/storeData.js';
+import { findGoldSkin, toGunSkinId } from '../src/engine/goldSkins.js';
 import { cleanAvatarId, cleanBio, cleanFrameId, DEFAULT_AVATAR_ID, DEFAULT_FRAME_ID } from '../src/engine/profileRules.js';
 import { findEmote } from '../src/engine/emotes.js';
 import { kstDate } from './wallet.js';
@@ -98,7 +99,7 @@ const clampInt = (raw, min, max, fallback) => (Number.isFinite(raw) ? Math.min(m
 
 /**
  * 상대 화면에 그려질 프로필: 알려진 필드만, 모양이 맞는 것만 통과 (나머지는 기본값/null).
- * { nickname, mmr, tier, cosmetics: { gun, table, flame, taunt }, avatarId, frameId, bio, wins, losses } — cosmetics 는 loadout 이라는 이름으로 보내도 받는다.
+ * { nickname, mmr, tier, cosmetics: { gun, table, flame, taunt }, gunSkinId, avatarId, frameId, bio, wins, losses } — cosmetics 는 loadout 이라는 이름으로 보내도 받는다.
  * 아바타 · 프레임 · 한 줄 소개 · 전적은 클라이언트가 보낸 값을 받지 않는다 (기본값) — 로그인한 계정의 서버 기록으로만 채운다 (identityOf).
  */
 export function cleanProfile(raw) {
@@ -122,6 +123,11 @@ export const identityOf = (rec) => (rec
   ? { avatarId: cleanAvatarId(rec.avatarId), frameId: cleanFrameId(rec.frameId), bio: cleanBio(rec.bio), wins: rec.wins ?? 0, losses: rec.losses ?? 0 }
   : {});
 
+// 골드 불릿 전용 스킨은 서버 지갑으로 소유가 확인된 자리만 — 게스트 · 지갑 없는 계정이 보낸 id 는 버린다 (화면은 기본 스킨으로)
+const unverified = ({ gun, table, ...rest }) => ({ gun: findGoldSkin(gun) ? null : gun, table: findGoldSkin(table) ? null : table, ...rest });
+/** 상대 화면에 걸 총기 스킨 id: 아는 총이 아니면 'default' */
+const gunSkinOf = (cosmetics) => toGunSkinId(getItem('gun', cosmetics.gun)?.id);
+
 /**
  * 좌석에 앉힐 프로필: cleanProfile 로 거른 뒤, 로그인한 소켓(socket.data.user)이면 서버가 확인한 닉네임으로 덮어쓴다
  * → 상대 화면의 이름표 · 서버 전적 기록이 같은 이름이 된다. 로그인하지 않은 예전 클라이언트는 예전처럼 보낸 닉네임(cleanProfile 규칙)을 쓴다.
@@ -129,10 +135,11 @@ export const identityOf = (rec) => (rec
 export function profileOf(socket, raw) {
   const profile = cleanProfile(raw);
   const user = socket?.data?.user;
-  if (!user) return profile;
+  const dressed = (cosmetics) => ({ cosmetics, gunSkinId: gunSkinOf(cosmetics) });
+  if (!user) return { ...profile, ...dressed(unverified(profile.cosmetics)) };
   const rec = user.rec; // 로그인한 계정의 서버 기록 (닉네임 변경 · 판 결과가 바로 반영된 같은 객체)
   const w = rec?.wallet; // 서버 지갑이 있으면 상대에게 보이는 스킨 · 화염 · 도발도 클라이언트가 보낸 값이 아니라 서버가 아는 장착값
-  const owned = w ? { cosmetics: { gun: w.equipped.gun, table: w.equipped.table, flame: w.extra.equippedFlame, taunt: w.extra.equippedTaunt } } : {};
+  const owned = dressed(w ? { gun: w.equipped.gun, table: w.equipped.table, flame: w.extra.equippedFlame, taunt: w.extra.equippedTaunt } : unverified(profile.cosmetics));
   return { ...profile, ...owned, ...identityOf(rec), nickname: rec?.nickname ?? user.nickname, ...(Number.isFinite(rec?.mmr) ? { mmr: rec.mmr } : {}) }; // 이름 · MMR · 프로필 · 전적은 서버 값
 }
 

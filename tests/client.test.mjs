@@ -21,7 +21,7 @@ import { cleanUsername as serverUsername, cleanPassword as serverPassword } from
 import { checkNewNickname, nicknameKey } from '../src/engine/nicknameRules.js';
 import { AVATARS, AVATAR_IDS, DEFAULT_AVATAR_ID, BIO_MAX, checkBio, cleanBio, cleanAvatarId, FRAMES, FRAME_IDS, cleanFrameId, cleanUnlocked, findCosmetic, goalProgress, ownsCosmetic } from '../src/engine/profileRules.js';
 import { GOLD_PACKS } from '../src/engine/goldPacks.js';
-import { GOLD_SKINS } from '../src/engine/goldSkins.js';
+import { GOLD_SKINS, toGunSkinId, fromGunSkinId } from '../src/engine/goldSkins.js';
 import { EMOTES, EMOTE_PACKS, EMOTE_SHOW_MS, EMOTE_COOLDOWN_MS, findEmote, ownsEmote } from '../src/engine/emotes.js';
 import { emoteMarkup, EMOTE_DEFS } from '../src/ui/emoteArt.js';
 import { GUN_ART, GUN_ART_DEFS } from '../src/ui/gunArt.js';
@@ -362,7 +362,7 @@ function memoryStorage(initial = {}) {
   ok(/async function endGame\([\s\S]{0,1800}?sound\.setInGame\(false\)/.test(app), '8 결과 화면에서 잠금을 다시 닫는다');
   ok(/setInGame\(false\)/.test(app.match(/function leaveAiGame\([^)]*\) \{[\s\S]*?\n\}\n/)?.[0] ?? ''), '8 AI 나가기에서도 잠금을 다시 닫는다');
   ok(/const gameSoundOk = \(token = gameId\) => onGameScreen\(token\) && documentFocused\(\)/.test(app) && /const gameSfx = \(play, token = gameId\) => \{ if \(gameSoundOk\(token\)\) play\(\); \}/.test(app), '8 게임 효과음 가드: 같은 판의 게임 화면 + 창 포커스');
-  ok(/if \(documentFocused\(\)\) \{[\s\S]{0,80}sound\.playGunshot\(\{ double: result\.damage > 1 \}\)/.test(app) && /sound\.playBlank\(\)/.test(app), '8 총성도 포커스가 있을 때만');
+  ok(/if \(documentFocused\(\)\) \{[\s\S]{0,80}sound\.playGunshot\(\{ double: result\.damage > 1, skin: shownGun\(\) \}\)/.test(app) && /sound\.playBlank\(\)/.test(app), '8 총성도 포커스가 있을 때만');
   ok(!/setTimeout\(\(\) => \(kind === 'item' \? sound\./.test(app) && /setTimeout\(\(\) => gameSfx\(/.test(app), '8 예약한 도발 효과음도 울리는 시점에 다시 가드 (판이 끝난 뒤에 새지 않는다)');
   // 게임 전용 소리 호출은 가드(gameSfx · onGameScreen · gameSoundOk) 안에서만 — 직접 호출 줄 수를 고정해 새 호출이 가드 없이 늘어나는 것을 잡는다
   const direct = app.split('\n').filter((l) => /sound\.(playGunshot|playDamage|playHeartbeat)\(/.test(l) && !/gameSfx\(/.test(l)).length;
@@ -890,14 +890,25 @@ function memoryStorage(initial = {}) {
   ok(editor.indexOf("['shop', '상점'") < editor.indexOf("['achievement',") && editor.indexOf("['achievement',") < editor.indexOf("['free', '기본 제공']"), '17 상점 구역이 맨 위 (스크롤 없이 보인다)');
   ok(html.includes('id="btn-store-cosmetics"') && /closest\('#btn-store-cosmetics'\)[\s\S]{0,200}?lastchamber:edit-profile/.test(app), '17 무기고에서 아바타 · 프레임 상점으로');
   const premium5 = GOLD_SKINS.map((s) => [s.id, getItem(s.kind, s.id)?.price.gold === s.price]);
-  eq(premium5, [['gun_inferno', true], ['gun_nebula', true], ['gun_dragon', true], ['table_lava', true], ['table_marble', true]], '17 골드 전용 총 3 · 테이블 2 (서버와 같은 가격)');
+  eq(premium5, [['gun_chrome', true], ['gun_gold', true], ['gun_reaper', true], ['gun_inferno', true], ['gun_nebula', true], ['gun_dragon', true], ['table_lava', true], ['table_marble', true]], '17 골드 전용 총 6 · 테이블 2 (서버와 같은 가격)');
+  // 리볼버 총기 스킨: 기본 1 + 골드 3
+  eq(['steel', 'gun_chrome', 'gun_gold', 'gun_reaper'].map((id) => [getItem('gun', id).name, getItem('gun', id).price.gold ?? 0]), [['기본 리볼버', 0], ['크롬 실버', 250], ['황금 피스메이커', 350], ['사신의 리볼버', 450]], '19 총기 스킨 4종과 가격');
+  eq([toGunSkinId('steel'), toGunSkinId('gun_gold'), toGunSkinId(null), fromGunSkinId('default'), fromGunSkinId('gun_reaper'), fromGunSkinId(undefined)], ['default', 'gun_gold', 'default', 'steel', 'gun_reaper', 'steel'], "19 gun_skin_id: 'default' = 기본 총");
+  ok(/return id === PLAYER \? gameLoadout : \{ \.\.\.gameLoadout, gun: DEFAULT_ID\[KIND\.GUN\], flame: DEFAULT_FLAME_ID \};/.test(app), '19 AI 연습의 딜러 차례는 기본 리볼버');
+  ok(/case 'TURN':\s*\r?\n\s*applyTurnSkin\(e\.player\);/.test(app) && app.includes('sound.playReload({ skin: shownGun() })'), '19 차례마다 총을 바꾸고 · 약실 소리도 보이는 총을 따른다');
+  const pvpSource = read('../src/ui/pvpSession.js');
+  ok(pvpSource.includes("const gun = typeof p.gunSkinId === 'string' ? fromGunSkinId(p.gunSkinId) : c.gun;") && /gun: getItem\(KIND\.GUN, gun\) \? gun : DEFAULT_ID\[KIND\.GUN\],/.test(pvpSource), '19 상대 총은 gunSkinId · 모르는 값은 기본');
+  const shopTab = read('../src/ui/profileEditor.js');
+  ok(shopTab.includes('id="pe-tab-gun"') && shopTab.includes("hear.textContent = '♪ 사운드 미리듣기';") && shopTab.includes('await sharedWallet().equip(KIND.GUN, picked.gun)'), '19 상점 [총기 스킨] 탭: 미리듣기 · 저장하면 지갑에 장착');
+  ok(app.includes("window.addEventListener('lastchamber:gun-preview'") && app.includes('sound.previewGun(item.id)'), '19 그림 · 미리듣기는 app.js 가 처리');
+  ok(html.includes('id="gunplate-foe"') && html.includes('id="gunplate-me"') && /\.gunplate \{[^}]*pointer-events: none;/.test(read('../style.css')), '19 테이블 위 · 아래의 총 이름표 (누르는 것을 막지 않는다)');
   const local = new PlayerProfile({ storage: mem2() });
   local.grantBrass(99_999);
   const before = local.brass;
   eq(GOLD_SKINS.map((s) => [local.buyWithBrass(s.kind, s.id).reason, local.equip(s.kind, s.id).reason]), GOLD_SKINS.map(() => ['not_for_brass', 'not_owned']), '17 골드 전용은 탄피로 살 수도 그냥 장착할 수도 없다');
   eq(local.brass, before, '17 탄피는 그대로');
   const style = read('../style.css');
-  eq(['inferno', 'nebula', 'dragon'].filter((fx) => { const vars = getItem('gun', `gun_${fx}`).vars; return !(GUN_ART[fx]?.length > 3000 && style.includes(`.gun-art-${fx} { display: var(--art-${fx}); }`) && style.includes(`--art-${fx}: none;`) && vars[`--art-${fx}`] === 'inline' && vars['--art-base'] === 'none'); }), [], '17 골드 총은 전용 그림으로 바뀐다 (기본 총은 숨김)');
+  eq([['gun_chrome', 'chrome'], ['gun_gold', 'peacemaker'], ['gun_reaper', 'reaper'], ['gun_inferno', 'inferno'], ['gun_nebula', 'nebula'], ['gun_dragon', 'dragon']].filter(([id, fx]) => { const vars = getItem('gun', id).vars; return !(GUN_ART[fx]?.length > 3000 && style.includes(`.gun-art-${fx} { display: var(--art-${fx}); }`) && style.includes(`--art-${fx}: none;`) && vars[`--art-${fx}`] === 'inline' && vars['--art-base'] === 'none'); }), [], '17 골드 총은 전용 그림으로 바뀐다 (기본 총은 숨김)');
   const art = Object.values(GUN_ART).join('');
   const used = [...new Set(art.match(/url\(#gv-[a-z-]+\)/g))].map((u) => u.slice(5, -1));
   eq(used.filter((id) => !(GUN_ART_DEFS.includes(`id="${id}"`) || html.includes(`id="${id}"`))), [], '17 총 그림이 쓰는 그라데이션 · 무늬 · 클립이 모두 정의돼 있다');

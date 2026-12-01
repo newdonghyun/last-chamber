@@ -1,5 +1,5 @@
 /**
- * ODD ROULETTE - 골드 전용 총 3종의 전용 그림 (흑룡 · 지옥불 · 은하 성운). 색만 바꾼 스킨이 아니라 실루엣부터 따로 그린다.
+ * ODD ROULETTE - 골드 전용 총의 전용 그림 (크롬 실버 · 황금 피스메이커 · 사신의 리볼버 · 흑룡 · 지옥불 · 은하 성운). 색만 바꾼 스킨이 아니라 실루엣부터 따로 그린다.
  *
  *   installGunArt(svg)  인게임 총 SVG 에 그림을 한 번 심는다: 기본 총의 부품에는 class="gun-base" 를 붙이고, 전용 그림(.gun-art-*)을 얹는다.
  *     어느 그림을 보일지는 스킨의 CSS 변수(--art-base · --art-dragon …, display 값)가 정한다 → 상점 미리보기(총 SVG 복제)도 같은 방식.
@@ -282,8 +282,192 @@ function nebula() {
   </g>`;
 }
 
+// ───────── 크롬 실버: 거울처럼 매끈한 백금 바디 · 벤트 리브 · 은빛 섬광 ─────────
+function chrome() {
+  const slots = Array.from({ length: 8 }, (_, i) => `M${188 + i * 12} 106h6v2.600h-6z`).join('');
+  return `
+  <ellipse cx="240" cy="130" rx="92" ry="40" fill="url(#gv-ch-aura)"/>
+  <!-- 손잡이: 검은 러버 + 크롬 스트랩 + 원형 메달 -->
+  <path d="M100 154L135 165Q131 199 124 232Q121 249 104 251L82 250Q64 248 68 231L82 183Z" fill="url(#gv-ch-grip)" stroke="url(#gv-ch-body)" stroke-width="2.600"/>
+  <path d="M100 154L135 165Q131 199 124 232Q121 249 104 251L82 250Q64 248 68 231L82 183Z" fill="url(#gv-ch-dots)"/>
+  <path d="M96 164L80 232Q80 242 90 244" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="2"/>
+  <circle cx="102" cy="204" r="9" fill="url(#gv-ch-body)" stroke="#39414d" stroke-width="1"/>
+  <circle cx="102" cy="204" r="5" fill="url(#gv-ch-dark)"/><circle cx="102" cy="204" r="1.800" fill="url(#gv-ch-body)"/>
+  <!-- 방아쇠울 · 방아쇠 · 공이치기 -->
+  <path d="M129 164Q126 200 152 199Q173 198 171 164" fill="none" stroke="#2b333e" stroke-width="8" stroke-linecap="round"/>
+  <path d="M129 164Q126 200 152 199Q173 198 171 164" fill="none" stroke="url(#gv-ch-body)" stroke-width="5.400" stroke-linecap="round"/>
+  <path d="M146 165Q156 178 146 192Q150 180 141 170Z" fill="url(#gv-ch-body)" stroke="#2b333e" stroke-width=".8"/>
+  <path d="M111 115L97 99Q90 94 85 100L87 105Q94 106 101 123Z" fill="url(#gv-ch-body)" stroke="#2b333e" stroke-width="1"/>
+  <path d="M88 101l7-1M90 105l7-1.5" stroke="#2b333e" stroke-width="1"/>
+  <!-- 프레임 -->
+  <path d="M100 112L118 103H170L183 111V150L171 158V167L134 169L124 176H106L99 160Z" fill="url(#gv-ch-body)" stroke="#2b333e" stroke-width="1.400" stroke-linejoin="round"/>
+  <path d="M105 115L120 108H168L178 114V147L167 155V163L133 164L122 171H108L104 158Z" fill="none" stroke="#fff" stroke-opacity=".65" stroke-width=".9"/>
+  <path d="M108 160C122 150 120 124 112 116M172 116C164 132 170 148 178 148" fill="none" stroke="#4a5564" stroke-width="1"/>
+  ${screw(110, 146, 3, '#e8eef6', '#3a424e')}${screw(173, 160, 2.400, '#e8eef6', '#3a424e')}
+  <!-- 총열: 통짜 슈라우드 + 벤트 리브 + 각진 총구 -->
+  <g class="gun-barrel-front">
+    <path d="M178 110H286L299 121V139L288 151H178Z" fill="url(#gv-ch-body)" stroke="#2b333e" stroke-width="1.400" stroke-linejoin="round"/>
+    <path d="M180 103H282L287 110H178Z" fill="url(#gv-ch-body)" stroke="#2b333e" stroke-width="1"/>
+    <path d="${slots}" fill="#1b2029"/>
+    <path d="M188 124H282L290 131L282 138H188Z" fill="url(#gv-ch-dark)" opacity=".75"/>
+    <path d="M190 126.500H281" stroke="#cfe6ff" stroke-width="1.200" opacity=".9"/>
+    <path d="M182 114H284" stroke="#fff" stroke-width="2.200" stroke-linecap="round"/>
+    <path d="M182 145H283" stroke="#fff" stroke-opacity=".75" stroke-width="1.200"/>
+    <path d="M276 103L281 93H290V103Z" fill="url(#gv-ch-body)" stroke="#2b333e" stroke-width=".9"/>
+    <circle cx="285" cy="97" r="1.700" fill="#ff4a4a"/>
+    <ellipse cx="298" cy="130" rx="3.400" ry="8.500" fill="#0e1116" stroke="url(#gv-ch-body)" stroke-width="1.600"/>
+  </g>
+  <!-- 실린더 -->
+  <rect x="118" y="111" width="46" height="46" rx="9" fill="url(#gv-ch-body)" stroke="#2b333e" stroke-width="1.600"/>
+  <g clip-path="url(#gv-cyl-clip)"><rect class="gun-flutes" x="118" y="40" width="46" height="400" fill="url(#gv-ch-flute)"/></g>
+  <rect x="118" y="111" width="46" height="46" rx="9" fill="url(#gv-ch-cylshade)"/>
+  <path d="M121 115H161" stroke="#fff" stroke-width="1.600" opacity=".9"/>
+  ${sweep('ch-clip')}
+  ${sparkle(246, 112, 8, '#ffffff', 0)}${sparkle(128, 109, 6, '#ffffff', 0.9)}${sparkle(292, 140, 5, '#dff0ff', 1.5)}${sparkle(86, 226, 4.500, '#ffffff', 0.5)}
+  <!-- 발사: 은빛 섬광 -->
+  <g class="muzzle-flash">
+    <path d="M300 130L316 122L314 108L324 122L346 112L330 127L356 130L330 134L346 148L324 138L314 152L316 138Z" fill="url(#gv-ch-flash)"/>
+    <path d="M300 130L320 126L336 118L326 129L346 130L326 132L336 143L320 134Z" fill="#fff"/>
+    <circle cx="308" cy="130" r="8" fill="url(#gv-ch-core)"/>
+  </g>`;
+}
+
+// ───────── 황금 피스메이커: 긴 총열 · 이젝터 로드 · 흑단 곡선 그립 · 당초 각인 ─────────
+function peacemaker() {
+  const scroll = (x, y, s) => `M${x} ${y}c${6 * s}-${8 * s} ${16 * s}-${4 * s} ${13 * s} ${2 * s}c-${3 * s} ${5 * s}-${9 * s} ${1 * s}-${6 * s}-${2 * s}M${x} ${y}c-${2 * s} ${6 * s} ${2 * s} ${9 * s} ${6 * s} ${7 * s}`;
+  return `
+  <ellipse cx="190" cy="136" rx="120" ry="58" fill="url(#gv-pm-aura)"/>
+  <!-- 흑단 곡선 그립 + 금 스트랩 + 별 메달 -->
+  <path d="M101 150L129 160Q133 187 121 214Q112 239 97 250Q82 257 72 249Q63 240 70 227Q87 206 89 178Q90 160 101 150Z" fill="url(#gv-pm-grip)" stroke="url(#gv-pm-gold)" stroke-width="3.400" stroke-linejoin="round"/>
+  <path d="M97 164Q99 190 90 212Q84 226 75 236" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="3" stroke-linecap="round"/>
+  <path d="M101 187l2.600 6.4 6.900.5-5.300 4.4 1.700 6.700-5.900-3.700-5.900 3.700 1.700-6.700-5.300-4.400 6.900-.5z" fill="url(#gv-pm-gold)" stroke="#4a2f05" stroke-width=".7"/>
+  <!-- 방아쇠울 · 방아쇠 · 높은 공이치기 -->
+  <path d="M128 162Q123 192 146 193Q166 192 166 160" fill="none" stroke="#4a2f05" stroke-width="7.500" stroke-linecap="round"/>
+  <path d="M128 162Q123 192 146 193Q166 192 166 160" fill="none" stroke="url(#gv-pm-gold)" stroke-width="5" stroke-linecap="round"/>
+  <path d="M144 163Q152 174 143 186Q147 176 139 167Z" fill="url(#gv-pm-gold)" stroke="#4a2f05" stroke-width=".8"/>
+  <path d="M110 119L98 93Q93 86 82 88L83 94L92 97L99 122Z" fill="url(#gv-pm-gold)" stroke="#4a2f05" stroke-width="1.100" stroke-linejoin="round"/>
+  <path d="M85 89l1 5M89 89l1.500 6M93 90l1.5 6.500" stroke="#4a2f05" stroke-width=".9"/>
+  <!-- 총열 + 이젝터 로드 -->
+  <g class="gun-barrel-front">
+    <rect x="174" y="116" width="126" height="17" rx="4" fill="url(#gv-pm-gold)" stroke="#4a2f05" stroke-width="1.200"/>
+    <path d="M178 119.500H296" stroke="#fffbe0" stroke-width="2.200" stroke-linecap="round"/>
+    <path d="M176 137H260Q269 137 269 142.500T260 148H176Z" fill="url(#gv-pm-gold)" stroke="#4a2f05" stroke-width="1.100"/>
+    <circle cx="263" cy="142.500" r="3.600" fill="#3a2404" stroke="url(#gv-pm-gold)" stroke-width="1.400"/>
+    <path d="M180 140H254" stroke="#fffbe0" stroke-opacity=".8" stroke-width="1"/>
+    <path d="${scroll(196, 126, 0.9)}${scroll(220, 126, 0.9)}${scroll(244, 126, 0.9)}" fill="none" stroke="#6e4708" stroke-width="1.100" stroke-linecap="round"/>
+    <path d="M272 116V133M278 116V133" stroke="#6e4708" stroke-width="1.200"/>
+    <path d="M286 116L290 105Q294 103 296 106V116Z" fill="url(#gv-pm-gold)" stroke="#4a2f05" stroke-width=".9"/>
+    <ellipse cx="300" cy="124.500" rx="3" ry="7.500" fill="#1b1002" stroke="url(#gv-pm-gold)" stroke-width="1.600"/>
+  </g>
+  <!-- 프레임 + 장전 덮개 + 당초 각인 -->
+  <path d="M99 120Q104 108 120 105H168L178 112V151L168 158H137L130 170H108L99 156Z" fill="url(#gv-pm-gold)" stroke="#4a2f05" stroke-width="1.500" stroke-linejoin="round"/>
+  <path d="M104 122Q108 112 121 110H166L173 115V148L166 153H135L128 165H110L104 154Z" fill="none" stroke="#fff3c0" stroke-opacity=".7" stroke-width=".8"/>
+  <path d="${scroll(104, 160, 0.8)}${scroll(106, 118, 0.7)}${scroll(118, 164, 0.6)}" fill="none" stroke="#6e4708" stroke-width="1" stroke-linecap="round"/>
+  <path d="M164 128a12 12 0 0 1 0 24z" fill="url(#gv-pm-gold)" stroke="#4a2f05" stroke-width="1"/>
+  ${screw(108, 147, 3.200, '#f2c14e', '#4a2f05')}${screw(122, 112, 2.400, '#f2c14e', '#4a2f05')}${screw(172, 156, 2.200, '#f2c14e', '#4a2f05')}
+  <!-- 실린더 -->
+  <rect x="120" y="112" width="44" height="42" rx="8" fill="url(#gv-pm-gold)" stroke="#4a2f05" stroke-width="1.600"/>
+  <g clip-path="url(#gv-cyl-clip)"><rect class="gun-flutes" x="118" y="40" width="46" height="400" fill="url(#gv-pm-flute)"/></g>
+  <rect x="120" y="112" width="44" height="42" rx="8" fill="url(#gv-pm-cylshade)"/>
+  <path d="M123 116H161M123 150H161" stroke="#fff3c0" stroke-width="1.200" opacity=".85"/>
+  ${sweep('pm-clip')}
+  <g>${dots([[206, 102, 1.3, 0], [252, 104, 1, 0.8], [140, 98, 1.5, 1.4], [312, 108, 1.2, 0.4], [76, 208, 1.1, 1.8]], 'fx-rise', '#ffe28a')}</g>
+  ${sparkle(232, 117, 7, '#fffbe6', 0.2)}${sparkle(130, 108, 5, '#fffbe6', 1.1)}${sparkle(90, 236, 4.500, '#fffbe6', 1.7)}
+  <!-- 발사: 황금 불꽃 -->
+  <g class="muzzle-flash">
+    <path d="M302 124C316 108 324 118 340 104C334 118 352 116 340 124C358 126 340 130 354 142C336 138 332 152 320 138C314 144 308 140 302 134Z" fill="url(#gv-pm-flash)"/>
+    <path d="M302 126C312 120 318 124 330 118C326 124 340 126 328 129C336 134 322 134 326 142C316 134 310 136 302 132Z" fill="#fff6c8"/>
+  </g>`;
+}
+
+// ───────── 사신의 리볼버: 무광 흑철 · 핏빛 룬 · 총열 아래의 낫 ─────────
+function reaper() {
+  const rune = (x, d, delay) => `<g transform="translate(${x} 123)"><g class="fx-pulse" style="animation-delay:${delay}s"><path d="${d}" fill="none" stroke="#ff1f33" stroke-width="3.600" stroke-opacity=".4" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="#ff5a66" stroke-width="1.300" stroke-linecap="round" stroke-linejoin="round"/></g></g>`;
+  const glyphs = ['M0 0v12M0 2l6 3.500-6 3.500', 'M0 0l7 12M7 0L0 12M1 6h5', 'M3.500 0v12M0 5l3.500-5 3.500 5', 'M0 12V0l7 6V0', 'M0 0h6L0 12h6M1 6h5', 'M3.500 0l3.500 6-3.500 6L0 6z'];
+  const skull = (x, y) => `<g transform="translate(${x} ${y})"><path d="M-9-2c0-6 4-9 9-9s9 3 9 9c0 3-1.500 5-3 6v4h-12v-4c-1.500-1-3-3-3-6z" fill="url(#gv-rp-bone)" stroke="#1a0a0a" stroke-width=".9"/><circle class="fx-pulse" cx="-3.800" cy="-2" r="2.400" fill="#ff1f33"/><circle class="fx-pulse" cx="3.8" cy="-2" r="2.4" fill="#ff1f33"/><path d="M-3 5v3M0 5v3M3 5v3" stroke="#1a0a0a" stroke-width=".9"/></g>`;
+  return `
+  <ellipse class="fx-pulse" cx="228" cy="150" rx="108" ry="58" fill="url(#gv-rp-aura)"/>
+  <!-- 낫: 총열 아래로 휘어 내리는 날 -->
+  <path d="M188 147C214 149 252 152 276 168C292 180 299 197 299 218C288 195 268 182 244 178C222 175 200 168 186 156Z" fill="url(#gv-rp-blade)" stroke="#0a0a0d" stroke-width="1.200"/>
+  <path class="fx-pulse" d="M299 218C288 195 268 182 244 178C222 175 200 168 186 156" fill="none" stroke="#ff1f33" stroke-width="2" stroke-linecap="round"/>
+  <path d="M196 151C222 153 254 158 274 171C285 180 292 191 295 203" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1.100" stroke-linecap="round"/>
+  <!-- 손잡이: 흑철 + 핏빛 가죽 감기 + 해골 꼭지 -->
+  <path d="M99 154L137 165L128 201L133 224Q127 246 108 250L84 248Q66 244 70 228L82 184Z" fill="url(#gv-rp-matte)" stroke="#7a0a14" stroke-width="1.600" stroke-linejoin="round"/>
+  <path d="M86 184L126 196M81 198L128 212M77 212L129 226M73 226L120 238" stroke="url(#gv-rp-wrap)" stroke-width="5" stroke-linecap="round"/>
+  <path d="M97 162L84 186L73 228" fill="none" stroke="#fff" stroke-opacity=".18" stroke-width="2"/>
+  ${skull(98, 248)}
+  <!-- 방아쇠울 · 갈고리 방아쇠 · 갈고리 공이치기 -->
+  <path d="M129 165L127 190L142 201L162 198L172 184L170 166" fill="none" stroke="url(#gv-rp-matte)" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M142 201L146 214L152 199Z" fill="url(#gv-rp-blade)"/>
+  <path d="M146 165C158 174 156 189 143 195C150 185 149 176 141 170Z" fill="url(#gv-rp-blade)" stroke="#0a0a0d" stroke-width=".8"/>
+  <path d="M112 116C100 106 94 90 78 86C70 85 68 92 74 96C76 90 82 92 86 98C91 108 94 116 101 124Z" fill="url(#gv-rp-matte)" stroke="#7a0a14" stroke-width="1.200"/>
+  <!-- 프레임 -->
+  <path d="M97 112L116 100H161L171 107L183 109V150L171 160L169 170H133L121 178H104L97 160Z" fill="url(#gv-rp-matte)" stroke="#7a0a14" stroke-width="1.600" stroke-linejoin="round"/>
+  <path d="M103 115L118 106H158L168 112L177 114V147L167 155L165 164H131L119 172H108L103 158Z" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width=".9"/>
+  <path d="M104 160L112 148L108 136L118 130M172 118L164 128L170 140" fill="none" stroke="#c4101f" stroke-width="1.200" stroke-linejoin="round"/>
+  <!-- 총열: 각진 무광 + 등의 가시 + 룬 -->
+  <g class="gun-barrel-front">
+    <path d="M178 108H291L303 118V139L292 148H178Z" fill="url(#gv-rp-matte)" stroke="#7a0a14" stroke-width="1.600" stroke-linejoin="round"/>
+    <path d="M186 108L192 98L198 108ZM208 108L214 96L220 108ZM230 108L236 98L242 108ZM252 108L258 96L264 108Z" fill="url(#gv-rp-blade)" stroke="#0a0a0d" stroke-width=".8"/>
+    <path d="M182 113H289" stroke="#fff" stroke-opacity=".28" stroke-width="1.600"/>
+    <path d="M182 143H288" stroke="#c4101f" stroke-width="1.400"/>
+    <path d="M184 120H284V139H184Z" fill="#060608" opacity=".75"/>
+    ${glyphs.map((d, i) => rune(190 + i * 16, d, i * 0.22)).join('')}
+    <path d="M291 108L306 96L303 118ZM292 148L308 160L303 139Z" fill="url(#gv-rp-blade)" stroke="#0a0a0d" stroke-width=".9"/>
+    <ellipse cx="301" cy="129" rx="4" ry="9" fill="#0a0002" stroke="#ff1f33" stroke-width="1.400"/>
+  </g>
+  <!-- 실린더: 핏빛 약실 -->
+  <rect x="118" y="111" width="46" height="46" rx="9" fill="url(#gv-rp-matte)" stroke="#7a0a14" stroke-width="1.800"/>
+  <g clip-path="url(#gv-cyl-clip)"><rect class="gun-flutes" x="118" y="40" width="46" height="400" fill="url(#gv-rp-flute)"/></g>
+  <circle cx="141" cy="134" r="15" fill="#0a0306" stroke="#c4101f" stroke-width="2"/>
+  <circle class="fx-pulse" cx="141" cy="134" r="13" fill="url(#gv-rp-core)"/>
+  <!-- 사신의 눈: 세로 동공 -->
+  <path d="M128 134Q141 120 154 134Q141 148 128 134Z" fill="#ffb0b6" stroke="#2a0004" stroke-width="1.200" stroke-linejoin="round"/>
+  <circle cx="141" cy="134" r="6.400" fill="#d00018"/>
+  <ellipse cx="141" cy="134" rx="1.700" ry="6" fill="#0a0002"/>
+  <circle cx="138.600" cy="131.600" r="1.200" fill="#fff"/>
+  ${sweep('rp-clip')}
+  <g class="fx-bob" fill="none" stroke="#c4101f" stroke-opacity=".45" stroke-width="2.200" stroke-linecap="round"><path d="M150 98C140 90 154 88 146 80"/><path d="M270 96C260 90 274 86 266 78"/><path d="M96 98C88 96 94 88 86 86"/></g>
+  <g>${dots([[196, 102, 1.6, 0], [226, 98, 1.2, 0.7], [262, 100, 1.8, 1.4], [168, 96, 1.1, 1], [300, 198, 1.4, 0.3], [120, 214, 1.2, 1.7], [318, 118, 1.3, 2]], 'fx-rise', '#ff4252')}</g>
+  <!-- 발사: 핏빛 폭발 -->
+  <g class="muzzle-flash">
+    <path d="M303 129L318 118L316 102L328 118L350 106L334 126L356 132L332 135L348 154L324 140L318 158L314 140Z" fill="url(#gv-rp-flash)"/>
+    <path d="M303 129L318 123L334 116L324 128L342 132L324 134L332 146L318 136Z" fill="#ffd6da"/>
+    <path d="M320 104q16-4 26 8M322 156q16 6 28-6" fill="none" stroke="#1a0004" stroke-width="3" stroke-linecap="round"/>
+  </g>`;
+}
+
 const DEFS = [
   across('sheen', [[0, '#fff', 0], [0.5, '#fff', 0.38], [1, '#fff', 0]]),
+  // 크롬 실버
+  vertical('ch-body', [[0, '#ffffff'], [0.1, '#eef4fb'], [0.24, '#a6b2c1'], [0.38, '#f9fcff'], [0.52, '#727d8d'], [0.62, '#48515e'], [0.74, '#cdd7e4'], [0.88, '#8c97a7'], [1, '#e9eff6']]),
+  vertical('ch-dark', [[0, '#6b7686'], [0.5, '#1d222b'], [1, '#4a5361']]),
+  diagonal('ch-grip', [[0, '#434852'], [0.5, '#0f1115'], [1, '#2c2f36']]),
+  across('ch-cylshade', [[0, '#000', 0.35], [0.28, '#fff', 0.28], [0.55, '#000', 0], [1, '#000', 0.4]]),
+  across('ch-flash', [[0, '#ffffff'], [0.35, '#dcefff'], [0.7, '#86b8ff'], [1, '#3a6ac0', 0.1]]),
+  radial('ch-core', [[0, '#ffffff'], [0.5, '#cfe6ff', 0.9], [1, '#8ab8ff', 0]]),
+  radial('ch-aura', [[0, '#dcecff', 0.24], [1, '#dcecff', 0]]),
+  '<pattern id="gv-ch-dots" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1" fill="#fff" opacity=".13"/></pattern>',
+  '<pattern id="gv-ch-flute" width="46" height="13" patternUnits="userSpaceOnUse"><rect width="46" height="3.600" fill="#2a313c"/><rect y="3.600" width="46" height="1.400" fill="#fff"/></pattern>',
+  '<clipPath id="gv-ch-clip"><path d="M100 112L118 103H178L180 103H282L286 110L299 121V139L288 151L171 158V167L135 165Q131 199 124 232Q121 249 104 251L82 250Q64 248 68 231L82 183L99 160Z"/></clipPath>',
+  // 황금 피스메이커
+  vertical('pm-gold', [[0, '#fff8d0'], [0.16, '#f6cf5c'], [0.42, '#b27d16'], [0.56, '#76500a'], [0.74, '#dca838'], [0.86, '#fff0ae'], [1, '#8a5f10']]),
+  diagonal('pm-grip', [[0, '#37373e'], [0.45, '#08080a'], [1, '#222227']]),
+  across('pm-cylshade', [[0, '#3a2404', 0.5], [0.3, '#fff3c0', 0.3], [0.6, '#000', 0], [1, '#3a2404', 0.55]]),
+  across('pm-flash', [[0, '#fff6c0'], [0.35, '#ffc62e'], [0.75, '#e07a00'], [1, '#8a4000', 0.1]]),
+  radial('pm-aura', [[0, '#ffcc4a', 0.26], [1, '#ffcc4a', 0]]),
+  '<pattern id="gv-pm-flute" width="46" height="14" patternUnits="userSpaceOnUse"><rect width="46" height="4" fill="#5a3c06"/><rect y="4" width="46" height="1.400" fill="#fff3c0"/></pattern>',
+  '<clipPath id="gv-pm-clip"><path d="M99 120Q104 108 120 105H168L174 116H300V133H178V137H260Q269 142 260 148H178V151L168 158H137L130 170L129 160Q133 187 121 214Q112 239 97 250Q82 257 72 249Q63 240 70 227Q87 206 89 178L99 156Z"/></clipPath>',
+  // 사신의 리볼버
+  vertical('rp-matte', [[0, '#45454d'], [0.14, '#222228'], [0.55, '#0c0c10'], [0.85, '#17171d'], [1, '#050507']]),
+  diagonal('rp-blade', [[0, '#e4e6ee'], [0.4, '#6a6e7c'], [1, '#14151b']]),
+  diagonal('rp-wrap', [[0, '#a81420'], [0.5, '#4a050b'], [1, '#1c0104']]),
+  diagonal('rp-bone', [[0, '#f4ead6'], [0.6, '#b8a888'], [1, '#6a5c42']]),
+  across('rp-flash', [[0, '#ffdadd'], [0.3, '#ff2a3c'], [0.7, '#8a0010'], [1, '#2a0004', 0.2]]),
+  radial('rp-core', [[0, '#ff6a72'], [0.55, '#8a0812'], [1, '#1a0003']]),
+  radial('rp-aura', [[0, '#d00018', 0.34], [0.6, '#5a0010', 0.16], [1, '#5a0010', 0]]),
+  '<pattern id="gv-rp-flute" width="46" height="14" patternUnits="userSpaceOnUse"><rect width="46" height="3.600" fill="#020203"/><rect y="3.600" width="46" height="1.200" fill="#c4101f" opacity=".75"/></pattern>',
+  '<clipPath id="gv-rp-clip"><path d="M97 112L116 100H161L171 107L183 109L178 108H291L303 118V139L292 148H190C240 154 292 180 299 218C268 182 220 175 186 156L171 160L169 170H133L137 165L128 201L133 224Q127 246 108 250L84 248Q66 244 70 228L82 184L97 160Z"/></clipPath>',
   // 흑룡
   vertical('dr-lacquer', [[0, '#6e2a33'], [0.14, '#2c0b11'], [0.55, '#12040a'], [0.82, '#23080e'], [1, '#050102']]),
   vertical('dr-gold', [[0, '#fff7cc'], [0.22, '#f6d060'], [0.52, '#c2871c'], [0.74, '#7c5009'], [1, '#e9b236']]),
@@ -326,7 +510,7 @@ const DEFS = [
   '<clipPath id="gv-nb-clip"><path d="M97 116C103 105 117 100 134 100L170 102L182 111C212 103 262 104 292 112L302 121V140L292 149C262 158 212 158 182 150L169 169L134 171L137 164C133 190 131 210 125 232C121 246 108 252 93 250C72 248 61 239 66 224L82 177L97 150Z"/></clipPath>',
 ].join('');
 
-export const GUN_ART = Object.freeze({ dragon: dragon(), inferno: inferno(), nebula: nebula() });
+export const GUN_ART = Object.freeze({ chrome: chrome(), peacemaker: peacemaker(), reaper: reaper(), dragon: dragon(), inferno: inferno(), nebula: nebula() });
 export const GUN_ART_DEFS = DEFS;
 
 /** 효과 · 화염 · 연기가 아닌 부품 = 기본 총 */

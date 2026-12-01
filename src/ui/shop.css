@@ -87,8 +87,8 @@
 .pe-wallet small { font: 600 10.5px/1 var(--font-ui); color: var(--ink-dim); }
 .pe-wallet b { font: 700 15px/1 var(--font-tech); font-variant-numeric: tabular-nums; color: var(--ink); }
 .pe-cur { width: 16px; height: 16px; }
-.pe-tabs { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
-.pe-tabs button { min-height: 34px; border: 0; border-radius: 10px; cursor: pointer; font: 800 13px/1 var(--font-ui); color: var(--ink-dim); background: rgba(255, 255, 255, .05); }
+.pe-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+.pe-tabs button { min-height: 34px; padding: 0 2px; border: 0; border-radius: 10px; cursor: pointer; white-space: nowrap; font: 800 12.5px/1 var(--font-ui); color: var(--ink-dim); background: rgba(255, 255, 255, .05); }
 .pe-tabs button[aria-selected="true"] { color: #15110a; background: linear-gradient(180deg, var(--brass-hi), var(--brass)); }
 .pe-tabs button:focus-visible { outline: 2px solid var(--brass-hi); outline-offset: 2px; }
 .profile-editor .pe-list { flex: 1 1 0; min-height: 150px; display: grid; align-content: start; gap: 8px; padding: 4px; overflow-y: auto; overscroll-behavior: contain; }
@@ -123,6 +123,27 @@
   .profile-editor .pe-bio { height: 40px; }
   .profile-editor .pe-msg { font-size: 11px; }
   .profile-editor .pe-save { min-height: 44px; padding-top: 8px; padding-bottom: 8px; }
+}
+
+/* ── [총기 스킨] 탭: 두 칸씩 · 총 그림 + 이름 · 가격 + [사운드 미리듣기] ── */
+.profile-editor.is-guns .pe-preview, .profile-editor.is-guns .pe-label, .profile-editor.is-guns .pe-bio { display: none; }
+.profile-editor .pe-grid.is-guns { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.pe-gun-card { display: grid; align-content: start; gap: 5px; min-width: 0; padding: 5px; border-radius: 14px; background: rgba(0, 0, 0, .38); box-shadow: inset 0 0 0 1px rgba(201, 163, 91, .22); }
+.pe-gun-card:has(.pe-choice[aria-checked="true"]) { box-shadow: inset 0 0 0 1px var(--brass-hi), 0 0 14px rgba(201, 163, 91, .28); }
+.profile-editor .pe-gun-card .pe-choice { gap: 4px; padding: 0 0 2px; border-radius: 10px; }
+.profile-editor .pe-gun-card .pe-choice[aria-checked="true"] { background: transparent; box-shadow: none; }
+.pe-gun-art { display: block; width: 100%; }
+.pe-gun-art .skin-preview { width: 100%; aspect-ratio: 16 / 10; }
+.pe-gun-card .pe-choice small { font-size: 11px; color: var(--ink); }
+.pe-gun-card .pe-tag { min-height: 12px; }
+.pe-gun-card .pe-tag:empty { display: inline-flex; }
+.pe-hear { min-height: 30px; padding: 0 4px; border: 0; border-radius: 9px; cursor: pointer; white-space: nowrap; font: 700 10.5px/1 var(--font-ui); color: var(--brass-hi); background: rgba(201, 163, 91, .12); box-shadow: inset 0 0 0 1px rgba(201, 163, 91, .45); }
+.pe-hear:active { transform: scale(.97); }
+.pe-hear:focus-visible { outline: 2px solid var(--brass-hi); outline-offset: 2px; }
+@media (max-width: 359px) {
+  .pe-tabs { gap: 3px; }
+  .pe-tabs button { font-size: 11px; }
+  .pe-hear { font-size: 9.5px; letter-spacing: -.02em; }
 }
 
 /* ── [골드 불릿 충전소] ── */

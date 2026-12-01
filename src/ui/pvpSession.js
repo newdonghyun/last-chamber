@@ -21,6 +21,7 @@
 
 import { KIND, DEFAULT_ID, DEFAULT_FLAME_ID, getItem, getFlame, tierOf, readServerRecord } from './storeData.js';
 import { cleanAvatarId, cleanBio, cleanFrameId } from '../engine/profileRules.js';
+import { fromGunSkinId } from '../engine/goldSkins.js';
 
 const ME = 'player'; // app.js 의 PLAYER / AI 와 같은 값
 const FOE = 'ai';
@@ -150,6 +151,7 @@ function readPlayer(raw, fallbackName) {
   const p = raw && typeof raw === 'object' ? raw : {};
   const c = p.cosmetics && typeof p.cosmetics === 'object' ? p.cosmetics : {};
   const mmr = Number.isFinite(p.mmr) ? p.mmr : 1000;
+  const gun = typeof p.gunSkinId === 'string' ? fromGunSkinId(p.gunSkinId) : c.gun; // 장착한 총 (gunSkinId 'default' = 기본 총)
   const count = (v) => (Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
   return {
     name: typeof p.nickname === 'string' && p.nickname ? p.nickname : fallbackName,
@@ -161,7 +163,7 @@ function readPlayer(raw, fallbackName) {
     wins: count(p.wins),
     losses: count(p.losses),
     cosmetics: {
-      gun: getItem(KIND.GUN, c.gun) ? c.gun : DEFAULT_ID[KIND.GUN],
+      gun: getItem(KIND.GUN, gun) ? gun : DEFAULT_ID[KIND.GUN],
       flame: getFlame(c.flame) ? c.flame : DEFAULT_FLAME_ID,
     },
   };
