@@ -882,6 +882,8 @@ function memoryStorage(initial = {}) {
   ok(editor.includes("ev.target.closest?.('button[data-pe]')?.dataset.pe"), '17 버튼 안의 글자를 눌러도 버튼 동작 (구매 · 저장)');
   ok(editor.includes("if (shut(item.id)) return { kind: 'none', label: '상점 준비 중' };") && editor.includes('(!shut(id) && ownsCosmetic('), '17 상점 준비 전에는 프레임을 장착하는 척하지 않는다');
   ok(editor.includes('if (!owned(picked[other])) picked[other] = equipped()[other];'), '17 다른 칸의 잠긴 미리보기는 새로 고르면 걷는다');
+  ok(editor.indexOf("['shop', '상점'") < editor.indexOf("['achievement',") && editor.indexOf("['achievement',") < editor.indexOf("['free', '기본 제공']"), '17 상점 구역이 맨 위 (스크롤 없이 보인다)');
+  ok(html.includes('id="btn-store-cosmetics"') && /closest\('#btn-store-cosmetics'\)[\s\S]{0,200}?lastchamber:edit-profile/.test(app), '17 무기고에서 아바타 · 프레임 상점으로');
   const gold = read('../src/ui/goldShop.js');
   ok(gold.includes('탄피로 바꿀 수 없어요') && /preparePayment\(packId\)/.test(gold) && !/grant|adoptWallet|localStorage/.test(gold), '17 충전소는 결제 준비 요청만 (이 기기에서 늘리지 않는다)');
   eq(['../src/ui/storeData.js', '../src/ui/walletClient.js', '../src/ui/shopClient.js', '../src/ui/goldShop.js'].filter((f) => /localStorage\.setItem\([^)]*gold|goldBullets\s*\+=/i.test(read(f))), [], '17 골드 불릿은 이 기기에 저장하지 않는다');

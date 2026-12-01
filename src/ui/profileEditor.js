@@ -19,10 +19,10 @@ import { AVATARS, FRAMES, DEFAULT_FRAME_ID, BIO_MAX, BIO_TEXT, checkBio, findCos
 
 const fmt = (n) => Number(n || 0).toLocaleString('ko-KR');
 const CURRENCY = Object.freeze({ shells: { name: '탄피', icon: 'i-brass' }, gold: { name: '골드 불릿', icon: 'i-gold' } });
-const SECTIONS = Object.freeze([
-  ['free', '기본 제공'],
-  ['achievement', '업적 해금', '랭킹전 기록 기준'],
+const SECTIONS = Object.freeze([ // 파는 것이 맨 위 — 아래에 두면 스크롤해야 보여서 못 찾는다
   ['shop', '상점', '탄피 · 골드 불릿'],
+  ['achievement', '업적 해금', '랭킹전 기록 기준'],
+  ['free', '기본 제공'],
 ]);
 const KINDS = Object.freeze({ avatar: AVATARS, frame: FRAMES });
 const HINT = '고른 모습은 매칭 화면 · 대전 중 · 랭킹에서 상대에게 보여요';
@@ -218,6 +218,7 @@ function open() {
   render();
   dialog.showModal();
   list.querySelector(`[data-item="${picked.avatar}"]`)?.focus({ preventScroll: true });
+  list.scrollTop = 0; // 열 때마다 상점부터
   sharedWallet().sync();
   refreshShop();
 }

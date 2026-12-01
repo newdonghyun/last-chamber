@@ -2937,6 +2937,12 @@ el.store.addEventListener('click', (ev) => {
     closeStore();
     return;
   }
+  if (ev.target.closest('#btn-store-cosmetics')) { // 아바타 · 프레임 상점 (손님이면 그 창이 로그인 화면을 부른다)
+    if (adBusy || chestBusy) return;
+    closeStore();
+    window.dispatchEvent(new CustomEvent('lastchamber:edit-profile'));
+    return;
+  }
   const btn = ev.target.closest('button[data-act]');
   const card = btn?.closest('.skin-card');
   if (!btn || btn.disabled || !card || adBusy || chestBusy) return; // 상자가 도는 동안엔 탄피 표시가 흔들리지 않게 다른 구매도 잠깐 막는다
