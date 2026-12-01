@@ -1859,6 +1859,24 @@ async function phase18() {
   const mine = board.top.find((r) => r.isMe);
   eq([mine.avatarId, mine.frameId, board.top.some((r) => 'gold' in r || 'unlocked' in r || 'id' in r)], ['blood_crown', 'frame_ember', false], '118 순위표에는 프레임까지 — 잔액 · 보유 목록 · ID 는 싣지 않는다');
 
+  // 골드 전용 총기 · 테이블 스킨 (무기고)
+  const wallet = (who, action, more) => api('wallet', { token: who.account.token, action, ...more });
+  const noBrass = await wallet(B, 'buy', { kind: 'gun', id: 'gun_inferno' });
+  const noOwn = await wallet(B, 'equip', { kind: 'gun', id: 'gun_inferno' });
+  eq([noBrass.result.reason, noOwn.result.reason, (await buy(B, 'gun_inferno')).result.reason], ['not_for_brass', 'not_owned', 'short'], '126 골드 전용 스킨: 탄피로는 못 사고 · 안 산 것은 못 낀다 · 골드가 모자라면 거절');
+  await grant({ username: B.account.username, amount: 700 }, ADMIN);
+  const gunBuy = await buy(B, 'gun_inferno');
+  eq([gunBuy.result.ok, gunBuy.gold, gunBuy.wallet.owned.gun.includes('gun_inferno'), gunBuy.unlocked.includes('gun_inferno')], [true, 400, true, true], '127 골드로 총 구매 → 지갑의 보유 스킨');
+  const [t1, t2] = await Promise.all([buy(B, 'table_lava'), buy(B, 'table_lava')]);
+  eq([[t1.result.ok, t2.result.ok].sort(), (await shop(B)).gold], [[false, true], 200], '127 테이블도 한 번만 차감');
+  eq((await wallet(B, 'equip', { kind: 'gun', id: 'gun_inferno' })).result.ok, true, '128 산 총 장착');
+  const arena = await A.call('create_private_room', { profile: {} });
+  await B.call('join_private_room', { code: arena.code, profile: {} });
+  const seen = await A.waitFor('match_found', (m) => m.code === arena.code);
+  eq(seen.opponent.profile.cosmetics.gun, 'gun_inferno', '128 상대 화면에도 그 총');
+  await A.call('surrender');
+  await B.waitFor('game_over', (m) => m.code === arena.code);
+
   const blocked = [];
   for (let i = 0; i < 5; i += 1) blocked.push((await grant({ username: A.account.username, amount: 5 }, 'wrong-admin-key-000000')).status);
   eq([blocked.at(-1), (await grant({ username: A.account.username, amount: 5 }, ADMIN)).status], [429, 429], '119 틀린 관리자 키가 쌓이면 잠시 막는다');
@@ -1906,6 +1924,17 @@ async function phase18() {
   await dbServer.users.ready(id);
   eq([failed.status, dbServer.users.walletNow(id).brass, row().shells, row().unlocked_items.includes('poker_chip')], [500, 900, 900, false], '123 DB 구매가 실패하면 탄피를 되돌린다');
   errors.length = 0;
+
+  // 골드 전용 스킨: DB 에도 남고, 지갑의 보유 목록이 빠졌으면 상점 요청에서 복구한다
+  await grantApi(dbPort)({ username: 'shopuser', amount: 600 }, ADMIN);
+  const dragon = await dbBuy('gun_dragon');
+  await dbServer.users.ready(id);
+  eq([dragon.result.ok, row().unlocked_items.includes('gun_dragon'), row().unlocked_skins.gun.includes('gun_dragon'), row().gold_bullets], [true, true, true, 150], '129 DB: 골드 차감 + 해금 기록 + 보유 스킨');
+  const lost = dbServer.users.walletNow(id);
+  lost.owned.gun = lost.owned.gun.filter((s) => s !== 'gun_dragon'); // 지갑 저장이 실패한 것처럼
+  const healed = await shopApi(dbPort)(who);
+  eq([healed.wallet.owned.gun.includes('gun_dragon'), healed.gold], [true, 150], '129 산 기록이 있으면 다시 채운다 (골드는 다시 내지 않는다)');
+  row().gold_bullets = 50;
 
   await oapi('profile', { token: login.token, avatarId: 'gold_skull', frameId: 'frame_crimson', bio: '' });
   eq([row().avatar_id, row().frame_id], ['gold_skull', 'frame_crimson'], '124 DB: avatar_id · frame_id 저장');

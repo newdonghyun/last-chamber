@@ -20,6 +20,7 @@
  *   POST /api/profile { token, avatarId, bio, frameId? } 아바타 · 프레임 · 한 줄 소개 저장 → { ok, me }   INVALID_AVATAR · INVALID_FRAME · INVALID_BIO(reason) · ITEM_LOCKED(갖지 않은 아이템) · PROFILE_SETUP_REQUIRED(DB 프로필 컬럼 없음 — server/userStore.js PROFILE_SQL)
  *   POST /api/shop { token, action: 'get' | 'buy', itemId? }  치장 상점 → { ok, result, gold, unlocked, stats, wallet, state }   SHOP_SETUP_REQUIRED(SHOP_SQL 실행 전)
  *     가격 · 화폐는 서버의 목록(src/engine/profileRules.js)이 정한다. result = { ok } | { ok: false, reason: 'owned' | 'short' | 'rejected' }
+ *     골드 전용 총기 · 테이블 스킨(src/engine/goldSkins.js)도 여기서 사고, 장착은 지갑의 equip
  *     골드 불릿(유료 재화)은 치장 아이템 구매에만 쓴다 — 대전 참가비 · 보상 · 탄피에는 어디에도 쓰이지 않는다
  *   POST /api/payments/prepare { token, packId } · /api/payments/verify { token, ... }   결제 연동 자리 (server/payments.js) — 지금은 PAYMENT_NOT_READY, 아무것도 지급하지 않는다
  *   POST /api/admin/grant-gold { username, amount } + 헤더 x-admin-key   관리자 지급. 환경 변수 ADMIN_KEY(16자 이상)가 없으면 404
@@ -116,6 +117,7 @@ import { cleanUsername, cleanPassword, issueToken, createLoginLimiter, createWin
 import { checkNewNickname } from '../src/engine/nicknameRules.js';
 import { checkBio, findCosmetic, isAvatarId, isForSale, isFrameId, ownsCosmetic } from '../src/engine/profileRules.js';
 import { createPayments } from './payments.js';
+import { findGoldSkin } from '../src/engine/goldSkins.js';
 import { runStoreAction, checkIn, claimEmergency, claimPractice, walletView, walletStatus, grantBrass, spendBrass } from './wallet.js';
 
 // 테스트 · 이후 단계가 server/index.js 하나만 import 해도 되도록 규칙 상수와 프로필 검사기를 그대로 다시 내보낸다
@@ -452,7 +454,7 @@ export function createGameServer(options = {}) {
     if (action !== 'get' && action !== 'buy') return fail('BAD_REQUEST');
     let result = { ok: true };
     if (action === 'buy') {
-      const item = findCosmetic(req.body?.itemId);
+      const item = findCosmetic(req.body?.itemId) ?? findGoldSkin(req.body?.itemId); // 아바타 · 프레임 · 골드 전용 스킨
       if (!isForSale(item)) return fail('BAD_REQUEST');
       result = await users.shopBuy(rec.id, item);
       if (result.error) return fail(result.error);

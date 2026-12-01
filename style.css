@@ -130,6 +130,10 @@
   --gun-neon-opacity: 0;
   --gun-laser: #ff2a36;
   --gun-laser-opacity: 0;
+  /* 골드 전용 스킨의 장식 (1 = 이 스킨에 있다) */
+  --fx-inferno: 0;
+  --fx-nebula: 0;
+  --fx-dragon: 0;
 
   /* 테이블 — 림 / 상판(그라데이션 통째로) / 상판 안쪽 테두리 / 스포트라이트 / 전등·형광등 깜빡임 */
   --table-rim:
@@ -979,6 +983,13 @@ ul, ol { list-style: none; }
 .gun-neon .neon-glow { stroke-width: 6; opacity: .3; }
 .gun-neon .neon-line { stroke-width: 1.6; animation: neon-pulse 2.8s ease-in-out infinite; }
 @keyframes neon-pulse { 50% { opacity: .62; } }
+/* 골드 전용 스킨 장식 (index.html .gun-fx-*): 필터 없이 선 · 도형만, 빛 나는 부분만 천천히 숨 쉰다 */
+.gun-fx { pointer-events: none; }
+.gun-fx-inferno { opacity: var(--fx-inferno); }
+.gun-fx-nebula { opacity: var(--fx-nebula); }
+.gun-fx-dragon { opacity: var(--fx-dragon); }
+.gun-fx .fx-glow { animation: neon-pulse 2.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .gun-fx .fx-glow { animation: none; } }
 .gun-laser { opacity: 0; transition: opacity .15s; }
 .gun.aim-up .gun-laser,
 .gun.aim-down .gun-laser { opacity: var(--gun-laser-opacity); }

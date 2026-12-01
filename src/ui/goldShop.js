@@ -35,7 +35,7 @@ dialog.innerHTML = `
       </button></li>`).join('')}
     </ul>
     <p class="pe-msg gold-msg" data-gold="msg" role="status" aria-live="polite"></p>
-    <p class="gold-note">골드 불릿은 아바타 · 프레임 구매에만 써요. 대전 참가비 · 보상에 쓰이지 않고 탄피로 바꿀 수 없어요.</p>
+    <p class="gold-note">골드 불릿은 아바타 · 프레임 · 총기 · 테이블 스킨 구매에만 써요. 대전 참가비 · 보상에 쓰이지 않고 탄피로 바꿀 수 없어요.</p>
   </div>`;
 document.body.append(dialog);
 const part = (name) => dialog.querySelector(`[data-gold="${name}"]`);

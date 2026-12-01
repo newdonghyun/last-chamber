@@ -36,6 +36,7 @@ import { hashPassword, verifyPassword, isPasswordHash, readToken, verifyToken, c
 import { nicknameKey } from '../src/engine/nicknameRules.js';
 import { cleanAvatarId, cleanBio, cleanFrameId, cleanUnlocked, goalProgress, DEFAULT_AVATAR_ID, DEFAULT_FRAME_ID, LASTING_ACHIEVEMENTS } from '../src/engine/profileRules.js';
 import { WALLET_COLUMNS, walletToRow, walletFromRow, normalizeWallet, defaultWallet } from './wallet.js';
+import { GOLD_SKINS } from '../src/engine/goldSkins.js';
 
 // ── Supabase 접속 정보: 환경 변수가 없으면 기본값 ──
 const SUPABASE_DEFAULT_URL = 'https://ernxkahepygvweszgtch.supabase.co';
@@ -789,6 +790,16 @@ export function createUserStore({
     })));
   }
 
+  /** 골드로 산 스킨(unlocked_items 의 기록)이 지갑의 보유 목록에 없으면 채운다 — 구매 직후 지갑 저장이 실패했어도 다음 상점 요청에서 복구된다 */
+  function claimSkins(rec) {
+    const wallet = rec.wallet;
+    if (!wallet) return;
+    const missing = GOLD_SKINS.filter((s) => rec.unlocked?.includes(s.id) && !wallet.owned[s.kind].includes(s.id));
+    if (!missing.length) return;
+    for (const s of missing) wallet.owned[s.kind].push(s.id);
+    commitWallet(rec.id);
+  }
+
   /** 상점 화면의 상태 → { gold, unlocked } | null(상점을 쓸 수 없음) */
   async function shopState(id) {
     if (!(await ensureShop())) return null;
@@ -796,6 +807,7 @@ export function createUserStore({
     if (!state) return null;
     const rec = users.get(id);
     await keepEarned(rec);
+    if (await getWallet(id)) claimSkins(rec);
     return { gold: rec.gold, unlocked: [...rec.unlocked] };
   }
 
@@ -813,7 +825,7 @@ export function createUserStore({
       const rec = users.get(id);
       const gold = item.via === 'gold' ? item.price : 0;
       const shells = item.via === 'shells' ? item.price : 0;
-      if (state.unlocked.includes(item.id)) return { ok: false, reason: 'owned' };
+      if (state.unlocked.includes(item.id) || wallet.owned[item.kind]?.includes(item.id)) return { ok: false, reason: 'owned' };
       if (state.gold < gold || wallet.brass < shells) return { ok: false, reason: 'short' };
       wallet.brass -= shells; // 확인과 차감 사이에 기다림이 없다 — 참가비와 겹쳐 두 번 쓰지 못한다
       const refund = () => {
@@ -839,6 +851,7 @@ export function createUserStore({
         rec.gold -= gold;
         rec.unlocked = [...rec.unlocked, item.id];
       }
+      claimSkins(rec); // 스킨이면 지갑의 보유 목록에 (장착은 지갑의 equip)
       rec.updatedAt = now();
       markDirty();
       return { ok: true };

@@ -21,13 +21,14 @@ import { cleanUsername as serverUsername, cleanPassword as serverPassword } from
 import { checkNewNickname, nicknameKey } from '../src/engine/nicknameRules.js';
 import { AVATARS, AVATAR_IDS, DEFAULT_AVATAR_ID, BIO_MAX, checkBio, cleanBio, cleanAvatarId, FRAMES, FRAME_IDS, cleanFrameId, cleanUnlocked, findCosmetic, goalProgress, ownsCosmetic } from '../src/engine/profileRules.js';
 import { GOLD_PACKS } from '../src/engine/goldPacks.js';
+import { GOLD_SKINS } from '../src/engine/goldSkins.js';
 import { AVATAR_DEFS, avatarMarkup } from '../src/ui/avatarArt.js';
 import { myLook, rememberLook } from '../src/ui/myCard.js';
 import { updateProfile, shopCall, preparePayment } from '../src/ui/accountApi.js';
 import { VERSUS_MS, versusRecord } from '../src/ui/versus.js';
 import { myStanding, rememberStanding, rankText, rateText, topRank } from '../src/ui/myStanding.js';
 import { fetchStanding } from '../src/ui/accountApi.js';
-import { CHEST_ITEMS, chestOdds, buildVirtualLadder } from '../src/ui/storeData.js';
+import { CHEST_ITEMS, chestOdds, buildVirtualLadder, getItem } from '../src/ui/storeData.js';
 import { PlayerProfile, STORAGE_KEY, MMR as CLIENT_MMR, REWARD } from '../src/ui/storeData.js';
 import { parseInviteCode, buildInviteLink, rememberInvite, peekInvite, clearInvite, cleanInviteUrl, captureInvite, INVITE_KEY } from '../src/ui/invite.js';
 import { retryUntil } from '../src/ui/wake.js';
@@ -842,6 +843,7 @@ function memoryStorage(initial = {}) {
 
 // ───────── 17. 골드 불릿 · 꾸미기 상점 · 순위표 프로필 ─────────
 {
+  const mem2 = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)) }; };
   const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const all = [...AVATARS, ...FRAMES];
   const premium = all.filter((it) => it.via === 'gold');
@@ -884,6 +886,18 @@ function memoryStorage(initial = {}) {
   ok(editor.includes('if (!owned(picked[other])) picked[other] = equipped()[other];'), '17 다른 칸의 잠긴 미리보기는 새로 고르면 걷는다');
   ok(editor.indexOf("['shop', '상점'") < editor.indexOf("['achievement',") && editor.indexOf("['achievement',") < editor.indexOf("['free', '기본 제공']"), '17 상점 구역이 맨 위 (스크롤 없이 보인다)');
   ok(html.includes('id="btn-store-cosmetics"') && /closest\('#btn-store-cosmetics'\)[\s\S]{0,200}?lastchamber:edit-profile/.test(app), '17 무기고에서 아바타 · 프레임 상점으로');
+  const premium5 = GOLD_SKINS.map((s) => [s.id, getItem(s.kind, s.id)?.price.gold === s.price]);
+  eq(premium5, [['gun_inferno', true], ['gun_nebula', true], ['gun_dragon', true], ['table_lava', true], ['table_marble', true]], '17 골드 전용 총 3 · 테이블 2 (서버와 같은 가격)');
+  const local = new PlayerProfile({ storage: mem2() });
+  local.grantBrass(99_999);
+  const before = local.brass;
+  eq(GOLD_SKINS.map((s) => [local.buyWithBrass(s.kind, s.id).reason, local.equip(s.kind, s.id).reason]), GOLD_SKINS.map(() => ['not_for_brass', 'not_owned']), '17 골드 전용은 탄피로 살 수도 그냥 장착할 수도 없다');
+  eq(local.brass, before, '17 탄피는 그대로');
+  const style = read('../style.css');
+  eq(['inferno', 'nebula', 'dragon'].filter((fx) => !(html.includes(`gun-fx gun-fx-${fx}`) && style.includes(`.gun-fx-${fx} { opacity: var(--fx-${fx}); }`) && style.includes(`--fx-${fx}: 0;`) && getItem('gun', `gun_${fx}`).vars[`--fx-${fx}`] === '1')), [], '17 총마다 전용 장식 (기본은 숨김)');
+  eq(cleanUnlocked(['gun_dragon', 'table_lava', 'steel', 'gold']), ['gun_dragon', 'table_lava'], '17 해금 기록에는 골드 전용 스킨 id 도');
+  ok(/case 'buy-gold': \{[\s\S]{0,200}?if \(goldArmed !== id\)/.test(app) && app.includes("if (!item.price.gold) { // 골드 전용은 광고 체험을 두지 않는다"), '17 무기고: 두 번 눌러 구매 · 광고 체험 없음');
+  ok(html.includes('id="store-gold-chip"') && html.includes('id="btn-store-charge"') && !/스킨 \d종|테마 \d종/.test(html), '17 무기고 머리글에 골드 · [+]');
   const gold = read('../src/ui/goldShop.js');
   ok(gold.includes('탄피로 바꿀 수 없어요') && /preparePayment\(packId\)/.test(gold) && !/grant|adoptWallet|localStorage/.test(gold), '17 충전소는 결제 준비 요청만 (이 기기에서 늘리지 않는다)');
   eq(['../src/ui/storeData.js', '../src/ui/walletClient.js', '../src/ui/shopClient.js', '../src/ui/goldShop.js'].filter((f) => /localStorage\.setItem\([^)]*gold|goldBullets\s*\+=/i.test(read(f))), [], '17 골드 불릿은 이 기기에 저장하지 않는다');

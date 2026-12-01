@@ -48,6 +48,7 @@ import { sharedWallet, WALLET_CHANGED } from './walletClient.js'; // 탄피 · �
 import { avatarNode, paintAvatar } from './avatarArt.js'; // 프로필 아바타
 import { myLook, LOOK_CHANGED } from './myCard.js'; // 내 아바타 · 프레임 · 한 줄 소개
 import { openOnTap } from './rankerCard.js'; // 순위표에서 누른 유저의 프로필 창
+import { shopState, refreshShop, buyItem, SHOP_CHANGED } from './shopClient.js'; // 골드 불릿 전용 스킨
 import { showVersus } from './versus.js'; // 매칭 성사(VS) 연출
 import { myStanding, rankText, rateText, topRank, STANDING_CHANGED } from './myStanding.js'; // 서버가 알려 준 내 순위
 import { changeNickname, fetchStanding } from './accountApi.js'; // 닉네임 변경은 서버가 players 를 바로 UPDATE (다른 계정이 쓰는 닉네임이면 거절)
@@ -198,6 +199,8 @@ const el = {
   store: $('store-modal'),
   btnStoreClose: $('btn-store-close'),
   storeBrass: $('store-brass'),
+  storeGold: $('store-gold'),
+  storeGoldChip: $('store-gold-chip'),
   storeTabs: [$('tab-guns'), $('tab-tables'), $('tab-chest'), $('tab-taunts')],
   storeLists: { [KIND.GUN]: $('list-guns'), [KIND.TABLE]: $('list-tables') },
   storeToast: $('store-toast'),
@@ -999,6 +1002,8 @@ function openStore() {
   setSoundPanel(false);
   sound.unlock().catch(() => {}); // 상점 효과음을 위해 첫 클릭에서 오디오를 깨워 둔다
   syncWallet();
+  goldArmed = null;
+  if (userSession.isLoggedIn) refreshShop(); // 골드 잔액 · 해금 (바뀌면 SHOP_CHANGED 로 다시 그린다)
   if (!chestBusy) { // 지난 뽑기 결과는 접어 두고 상자 무대를 처음 상태로
     el.chestResult.hidden = true;
     el.chestStage.classList.remove('is-spinning', 'is-open', 'is-rare');
@@ -1011,10 +1016,16 @@ function closeStore() {
   if (el.store.open) el.store.close();
 }
 
+let goldArmed = null; // 한 번 눌러 확인을 기다리는 골드 구매 (스킨 id)
+
 function renderStore() {
   for (const kind of [KIND.GUN, KIND.TABLE]) {
-    el.storeLists[kind].replaceChildren(...CATALOG[kind].map((item) => skinCard(kind, item)));
+    const items = [...CATALOG[kind]].sort((a, b) => Boolean(b.price.gold) - Boolean(a.price.gold)); // 골드 전용을 맨 위에 (나머지는 카탈로그 순서)
+    el.storeLists[kind].replaceChildren(...items.map((item) => skinCard(kind, item)));
   }
+  const shop = shopState();
+  setHidden(el.storeGoldChip, !shop?.ready);
+  setText(el.storeGold, fmt(shop?.gold ?? 0));
   renderChest();
   el.tauntList.replaceChildren(...TAUNTS.map(tauntCard));
 }
@@ -1040,12 +1051,25 @@ function skinButton(className, act, label, { icon, strong, small, disabled = fal
   return btn;
 }
 
+// 골드 전용 스킨의 구매 버튼: 로그인 → 상점 준비 → 잔액 → 두 번 눌러 구매 (가격 · 잔액은 서버가 다시 검증한다)
+function goldButton(item) {
+  const price = item.price.gold;
+  const look = { icon: 'i-gold', strong: fmt(price) };
+  const aria = `${item.name} — 골드 불릿 ${fmt(price)}`;
+  if (!userSession.isLoggedIn) return skinButton('sk-btn sk-gold', 'gold-login', '로그인하고 구매', { ...look, aria });
+  const shop = shopState();
+  if (!shop?.ready) return skinButton('sk-btn sk-gold is-soon', 'noop', '상점 준비 중', { ...look, disabled: true, aria });
+  if (shop.gold < price) return skinButton('sk-btn sk-gold is-short', 'gold-charge', '골드 부족 · 충전', { ...look, aria: `${aria} · 충전하기` });
+  return skinButton('sk-btn sk-gold', 'buy-gold', goldArmed === item.id ? '정말 살까요?' : '구매', { ...look, aria });
+}
+
 function skinCard(kind, item) {
   const owned = profile.owns(kind, item.id);
   const equipped = owned && profile.equippedId(kind) === item.id;
   const trialing = !owned && profile.trialId(kind) === item.id;
   const goal = adGoalOf(item);
   const li = h('li', equipped ? 'skin-card is-equipped' : 'skin-card');
+  if (item.price.gold) li.classList.add('is-premium');
   li.dataset.kind = kind;
   li.dataset.id = item.id;
   li.append(skinPreview(kind, item));
@@ -1054,7 +1078,7 @@ function skinCard(kind, item) {
   const name = h('h3', 'skin-name', item.name);
   name.append(h('small', '', item.en));
   head.append(name);
-  const pill = equipped ? ['is-on', '장착 중'] : trialing ? ['is-trial', '다음 1판 체험'] : owned ? ['', item.price.free ? '기본' : '보유'] : null;
+  const pill = equipped ? ['is-on', '장착 중'] : trialing ? ['is-trial', '다음 1판 체험'] : owned ? ['', item.price.free ? '기본' : '보유'] : item.price.gold ? ['is-premium', '골드 전용'] : null;
   if (pill) head.append(h('span', `skin-pill ${pill[0]}`.trim(), pill[1]));
 
   const chips = h('div', 'skin-chips');
@@ -1071,6 +1095,7 @@ function skinCard(kind, item) {
       ? skinButton('sk-btn sk-equipped', 'noop', '장착 중', { icon: 'i-check', disabled: true })
       : skinButton('sk-btn sk-equip', 'equip', '장착하기', { aria: `${item.name} 장착하기` }));
   } else {
+    if (item.price.gold) actions.append(goldButton(item));
     if (item.price.brass) {
       const short = profile.brass < item.price.brass;
       actions.append(skinButton(short ? 'sk-btn sk-buy is-short' : 'sk-btn sk-buy', 'buy', '구매', {
@@ -1086,14 +1111,16 @@ function skinCard(kind, item) {
         : skinButton('sk-btn sk-krw is-soon', 'noop', '준비 중', { strong: `₩${fmt(item.price.krw)}`, disabled: true, aria: `${item.name} 결제 — 준비 중` }));
     }
     const views = profile.adViews(item.id);
-    actions.append(platform.isAvailable('ads') || profile.hasNoAdsPass
-      ? skinButton('sk-btn sk-trial', 'trial', trialing && !goal ? '체험 예약됨' : '1판 무료 체험(광고)', {
-        icon: 'i-ad',
-        small: goal ? `${views}/${goal}` : undefined,
-        disabled: trialing && !goal,
-        aria: `${item.name} 1판 무료 체험, 보상형 광고 시청${goal ? ` — 누적 ${views}/${goal}회, ${goal}회 시청하면 영구 해금` : ''}`,
-      })
-      : skinButton('sk-btn sk-trial is-soon', 'noop', '광고 체험 준비 중', { icon: 'i-ad', disabled: true, aria: `${item.name} 1판 무료 체험 — 준비 중` }));
+    if (!item.price.gold) { // 골드 전용은 광고 체험을 두지 않는다
+      actions.append(platform.isAvailable('ads') || profile.hasNoAdsPass
+        ? skinButton('sk-btn sk-trial', 'trial', trialing && !goal ? '체험 예약됨' : '1판 무료 체험(광고)', {
+          icon: 'i-ad',
+          small: goal ? `${views}/${goal}` : undefined,
+          disabled: trialing && !goal,
+          aria: `${item.name} 1판 무료 체험, 보상형 광고 시청${goal ? ` — 누적 ${views}/${goal}회, ${goal}회 시청하면 영구 해금` : ''}`,
+        })
+        : skinButton('sk-btn sk-trial is-soon', 'noop', '광고 체험 준비 중', { icon: 'i-ad', disabled: true, aria: `${item.name} 1판 무료 체험 — 준비 중` }));
+    }
   }
 
   const body = h('div', 'skin-body');
@@ -1138,7 +1165,36 @@ async function onStoreAction(act, kind, id) {
   const item = getItem(kind, id);
   if (!item || adBusy) return;
   let next = null; // 처리 뒤 포커스를 옮길 버튼
+  if (act !== 'buy-gold') goldArmed = null;
   switch (act) {
+    case 'gold-login':
+      window.dispatchEvent(new CustomEvent('lastchamber:need-login', { detail: { message: '골드 전용 스킨은 로그인한 계정에 저장돼요' } }));
+      return;
+    case 'gold-charge':
+      window.dispatchEvent(new CustomEvent('lastchamber:gold-charge'));
+      return;
+    case 'buy-gold': { // 골드 불릿으로 구매 (실수로 쓰지 않게 두 번 눌러야 · 장착은 따로)
+      if (goldArmed !== id) {
+        goldArmed = id;
+        sound.playClick();
+        toast('한 번 더 누르면 구매돼요');
+        next = 'buy-gold';
+        break;
+      }
+      goldArmed = null;
+      const r = await buyItem(id);
+      if (r.ok && r.result.ok) {
+        profile.reload(); // 서버 지갑(보유 스킨)이 거울에 반영됐다
+        sound.playItem();
+        toast(`${item.name} 구매 완료 — '장착하기'를 눌러 적용하세요`);
+        next = 'equip';
+      } else if (r.ok) {
+        toast({ owned: '이미 가진 스킨이에요', short: '골드 불릿이 부족해요' }[r.result.reason] ?? '구매하지 못했어요. 잠시 뒤에 다시 시도해 주세요', true);
+      } else {
+        toast(r.message, true);
+      }
+      break;
+    }
     case 'buy': { // 탄피로 구매 (장착은 따로)
       const r = await wallet.buyWithBrass(kind, id);
       if (r.ok) {
@@ -2943,6 +2999,10 @@ el.store.addEventListener('click', (ev) => {
     window.dispatchEvent(new CustomEvent('lastchamber:edit-profile'));
     return;
   }
+  if (ev.target.closest('#btn-store-charge')) {
+    window.dispatchEvent(new CustomEvent('lastchamber:gold-charge'));
+    return;
+  }
   const btn = ev.target.closest('button[data-act]');
   const card = btn?.closest('.skin-card');
   if (!btn || btn.disabled || !card || adBusy || chestBusy) return; // 상자가 도는 동안엔 탄피 표시가 흔들리지 않게 다른 구매도 잠깐 막는다
@@ -2958,7 +3018,12 @@ el.chestResult.addEventListener('click', (ev) => { // 방금 나온 화염을 �
   btn.textContent = '장착 중';
   guardUi(onFlameAction('equip', 'flame', btn.dataset.flame));
 });
-el.store.addEventListener('close', () => { el.storeToast.hidden = true; });
+el.store.addEventListener('close', () => { el.storeToast.hidden = true; goldArmed = null; });
+document.addEventListener(SHOP_CHANGED, () => {
+  if (!el.store.open) return;
+  profile.reload();
+  renderStore();
+});
 el.btnDouble.addEventListener('click', () => guardUi(onDouble()));
 el.btnProtect.addEventListener('click', () => guardUi(onProtect()));
 

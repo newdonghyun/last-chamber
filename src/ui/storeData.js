@@ -28,6 +28,7 @@
  */
 
 import { AVATAR_IDS } from '../engine/profileRules.js';
+import { findGoldSkin } from '../engine/goldSkins.js';
 
 export const KIND = Object.freeze({ GUN: 'gun', TABLE: 'table' });
 export const BRASS_START = 300; // 첫 지급 탄피
@@ -50,7 +51,7 @@ const MAX_SHIELDS = 99; // 연승 보호권 보유 상한
 const rgbOf = ([r, g, b]) => `${r}, ${g}, ${b}`;
 
 /** 총기 스킨의 CSS 변수 묶음을 만든다. 생략한 부분은 style.css 기본값(스틸)이 쓰인다. */
-function gunVars({ metal, cyl, grip, hammer, accent, edge, rib, cap, flash, smoke, neon, laser }) {
+function gunVars({ metal, cyl, grip, hammer, accent, edge, rib, cap, flash, smoke, neon, laser, fx }) {
   const vars = {};
   const put = (names, values) => values?.forEach((v, i) => { vars[names[i]] = v; });
   put(['--gun-hi', '--gun-primary', '--gun-shade', '--gun-low', '--gun-deep'], metal);
@@ -65,8 +66,16 @@ function gunVars({ metal, cyl, grip, hammer, accent, edge, rib, cap, flash, smok
   if (smoke) vars['--smoke-color'] = smoke;
   if (neon) { vars['--gun-neon'] = neon; vars['--gun-neon-opacity'] = '1'; }
   if (laser) { vars['--gun-laser'] = laser; vars['--gun-laser-opacity'] = '1'; }
+  if (fx) vars[`--fx-${fx}`] = '1'; // 총 그림 위의 전용 장식 (index.html .gun-fx-*)
   return vars;
 }
+
+/** 상판 위의 금 · 균열 무늬 (0~100 좌표의 SVG 를 상판 크기에 맞춰 늘인다) — background 한 층으로 쓴다 */
+const surfaceLines = (inner) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none' fill='none' stroke-linecap='round' stroke-linejoin='round'>${inner}</svg>`)}") center / 100% 100% no-repeat`;
+const CRACKS = 'M-2 74L9 67L15 71L23 59L20 51L29 45L33 32L28 23L34 13L31 -2M23 59L33 63L39 75L50 79L52 91L60 102M102 22L91 29L88 40L77 43L73 56L80 63L75 76L83 88L80 102M29 45L40 42L45 49L53 47M77 43L68 35L71 24L65 17M9 67L7 55L13 49';
+const LAVA_LINES = surfaceLines(`<path d='${CRACKS}' stroke='#ff3d00' stroke-width='3.4' stroke-opacity='.45'/><path d='${CRACKS}' stroke='#ff7a1a' stroke-width='1.5' stroke-opacity='.8'/><path d='${CRACKS}' stroke='#ffe08a' stroke-width='.45' stroke-opacity='.75'/>`);
+const VEINS = 'M-2 30C14 34 18 18 30 23S46 45 58 41S80 20 102 28M17 -2C22 17 37 21 34 38S17 61 26 76S45 88 41 102M102 71C86 65 82 82 67 78S52 61 39 70S14 84 -2 80M30 23C37 15 46 15 51 -2M67 78C73 89 85 89 88 102M58 41C64 52 78 48 83 58S96 62 102 60';
+const GOLD_LINES = surfaceLines(`<path d='M-2 56C20 50 28 66 48 55S78 44 102 50M60 -2C58 14 72 24 68 38' stroke='#ffffff' stroke-opacity='.13' stroke-width='.8'/><path d='${VEINS}' stroke='#c9922a' stroke-width='1.1' stroke-opacity='.6'/><path d='${VEINS}' stroke='#fff1b8' stroke-width='.3' stroke-opacity='.55'/>`);
 
 /** 테이블 테마의 CSS 변수 묶음. spot = [r, g, b] 하나로 스포트라이트 관련 변수를 모두 맞춘다. */
 function tableVars({ rim, surface, edge, spot, glow = 0.14, lamp, flicker }) {
@@ -80,7 +89,8 @@ function tableVars({ rim, surface, edge, spot, glow = 0.14, lamp, flicker }) {
   return vars;
 }
 
-// price: { free } 기본 지급 · { brass } 탄피로 구매 · { krw, productId, adUnlock } 유료(원) 또는 광고 N회 누적 시청으로 해금
+// price: { free } 기본 지급 · { brass } 탄피로 구매 · { gold } 골드 불릿 전용(서버 상점에서만) · { krw, productId, adUnlock } 유료(원) 또는 광고 N회 누적 시청으로 해금
+const goldPrice = (id) => ({ gold: findGoldSkin(id).price });
 export const GUN_SKINS = Object.freeze([
   {
     id: 'steel',
@@ -216,6 +226,74 @@ export const GUN_SKINS = Object.freeze([
       smoke: '#bcb4d6',
     }),
   },
+  // ── 골드 불릿 전용 (index.html 의 .gun-fx-* 장식) ──
+  {
+    id: 'gun_inferno',
+    name: '지옥불',
+    en: 'Inferno',
+    blurb: '검게 그을린 총신 사이로 용암이 갈라져 흐른다. 불티가 튀고, 조준하면 주황빛 선이 뻗는다',
+    price: goldPrice('gun_inferno'),
+    chips: ['#2b2220', '#ff6a1a', '#ffd36b'],
+    vars: gunVars({
+      metal: ['#6b5a55', '#2b2220', '#161010', '#0a0606', '#030101'],
+      cyl: ['#7a6660', '#342723', '#150e0d', '#050202'],
+      grip: ['#3a1408', '#1c0903', '#0a0301'],
+      hammer: ['#ffd9a0', '#d2541a', '#6a1e06', '#240802'],
+      accent: ['#ffe0a0', '#ff6a1a', '#5a1a00'],
+      edge: '#ff9a5a',
+      rib: '#1a0f0c',
+      cap: '#5a1a06',
+      flash: ['#fff7e0', '#ffb12e', '#ff4a00', '#7a0f00'],
+      smoke: '#c98a6a',
+      laser: '#ff5a1f',
+      fx: 'inferno',
+    }),
+  },
+  {
+    id: 'gun_nebula',
+    name: '은하 성운',
+    en: 'Nebula',
+    blurb: '보랏빛 성운과 별을 담은 한 자루. 네온 라인이 숨 쉬고, 조준하면 보라색 선이 뻗는다',
+    price: goldPrice('gun_nebula'),
+    chips: ['#4a3a8f', '#b36bff', '#5fe0ff'],
+    vars: gunVars({
+      metal: ['#b9a6ff', '#4a3a8f', '#231a52', '#0f0a2a', '#050313'],
+      cyl: ['#c8b8ff', '#5a47a8', '#241a55', '#0a0720'],
+      grip: ['#2a1a55', '#140b30', '#070316'],
+      hammer: ['#e8d8ff', '#9a6cff', '#43288a', '#150a33'],
+      accent: ['#f0e6ff', '#b36bff', '#3a1a80'],
+      edge: '#d9c8ff',
+      rib: '#1a1240',
+      cap: '#4a2a9a',
+      flash: ['#ffffff', '#c9a6ff', '#7b3cff', '#1b0a66'],
+      smoke: '#b9a6ff',
+      neon: '#b36bff',
+      laser: '#d07bff',
+      fx: 'nebula',
+    }),
+  },
+  {
+    id: 'gun_dragon',
+    name: '흑룡',
+    en: 'Black Dragon',
+    blurb: '검붉은 옻칠 위로 황금 용이 총열을 휘감는다. 금빛 화염과 금빛 조준선',
+    price: goldPrice('gun_dragon'),
+    chips: ['#2a1218', '#e6b73a', '#b00000'],
+    vars: gunVars({
+      metal: ['#6a5158', '#2a1218', '#17080c', '#0b0305', '#040102'],
+      cyl: ['#7a5a60', '#35161c', '#16080b', '#060203'],
+      grip: ['#5a0d12', '#2c0508', '#0c0102'],
+      hammer: ['#fff0b8', '#d9a82e', '#85600f', '#2b1c04'],
+      accent: ['#fff6cf', '#e6b73a', '#5c3f0c'],
+      edge: '#ffd86a',
+      rib: '#4a0a0e',
+      cap: '#c49a2a',
+      flash: ['#fffbe0', '#ffd24a', '#ff7a00', '#b00000'],
+      smoke: '#e8c49a',
+      laser: '#ffcc33',
+      fx: 'dragon',
+    }),
+  },
 ]);
 
 export const TABLE_THEMES = Object.freeze([
@@ -289,6 +367,37 @@ export const TABLE_THEMES = Object.freeze([
       edge: 'rgba(223, 233, 255, .55)',
       spot: [223, 233, 255],
       glow: 0.17,
+    }),
+  },
+  // ── 골드 불릿 전용 ──
+  {
+    id: 'table_lava',
+    name: '용암 균열',
+    en: 'Molten Core',
+    blurb: '현무암 상판이 갈라지며 용암빛이 새어 나온다. 판 전체가 달아오른 테이블',
+    price: goldPrice('table_lava'),
+    chips: ['#2c110a', '#ff6a1a', '#ffc45a'],
+    vars: tableVars({
+      rim: 'linear-gradient(180deg, rgba(255, 150, 80, .3), transparent 26%, transparent 80%, rgba(0, 0, 0, .45)), repeating-linear-gradient(87deg, rgba(255, 90, 20, .18) 0 1px, transparent 1px 9px), linear-gradient(135deg, #3a1a10 0%, #17090a 45%, #5a2208 70%, #1a0905 100%)',
+      surface: `${LAVA_LINES}, radial-gradient(circle at 18% 80%, rgba(255, 80, 10, .5), transparent 28%), radial-gradient(circle at 84% 20%, rgba(255, 120, 20, .42), transparent 26%), radial-gradient(ellipse 100% 90% at 50% 45%, #2c110a 0%, #160806 55%, #070202 100%)`,
+      edge: 'rgba(255, 122, 40, .75)',
+      spot: [255, 110, 40],
+      glow: 0.18,
+    }),
+  },
+  {
+    id: 'table_marble',
+    name: '황금 대리석',
+    en: 'Gold Marble',
+    blurb: '검은 대리석에 금맥이 흐르고 순금 테두리를 두른, 큰손들의 테이블',
+    price: goldPrice('table_marble'),
+    chips: ['#16161b', '#f0c96a', '#fff1b8'],
+    vars: tableVars({
+      rim: 'linear-gradient(180deg, rgba(255, 250, 220, .45), transparent 24%, transparent 78%, rgba(0, 0, 0, .35)), linear-gradient(135deg, #fff1b8 0%, #d9a93a 28%, #7a5412 52%, #f0c96a 76%, #9a6c1a 100%)',
+      surface: `${GOLD_LINES}, radial-gradient(ellipse 60% 40% at 30% 30%, rgba(255, 255, 255, .08), transparent 70%), radial-gradient(ellipse 100% 90% at 50% 45%, #23232a 0%, #101014 55%, #050507 100%)`,
+      edge: 'rgba(255, 215, 120, .8)',
+      spot: [255, 214, 120],
+      glow: 0.16,
     }),
   },
 ]);

@@ -10,6 +10,7 @@
  */
 
 import { hasProfanity } from './nicknameRules.js';
+import { findGoldSkin } from './goldSkins.js';
 
 const cosmetic = (item) => Object.freeze({ via: 'free', ...item, ...(item.goal ? { goal: Object.freeze(item.goal) } : {}) });
 export const AVATARS = Object.freeze([
@@ -64,8 +65,8 @@ export const findCosmetic = (id) => COSMETICS.find((it) => it.id === id) ?? null
 export const isForSale = (item) => item?.via === 'shells' || item?.via === 'gold';
 /** 승률처럼 다시 떨어질 수 있는 업적 — 달성한 순간 서버가 영구 해금으로 남긴다 */
 export const LASTING_ACHIEVEMENTS = Object.freeze(COSMETICS.filter((it) => it.goal?.stat === 'rate'));
-/** 저장된 unlocked_items → 알려진 (무료가 아닌) id 만, 겹치지 않게 */
-export const cleanUnlocked = (raw) => (Array.isArray(raw) ? [...new Set(raw.filter((id) => findCosmetic(id) && findCosmetic(id).via !== 'free'))] : []);
+/** 저장된 unlocked_items → 알려진 (무료가 아닌) id 만, 겹치지 않게 — 아바타 · 프레임 · 골드로 산 스킨(goldSkins.js) */
+export const cleanUnlocked = (raw) => (Array.isArray(raw) ? [...new Set(raw.filter((id) => findGoldSkin(id) || (findCosmetic(id) && findCosmetic(id).via !== 'free')))] : []);
 
 const whole = (v) => (Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
 /** 업적 아이템의 진행도 (랭킹전 기록 { wins, losses, maxStreak }) → { done, text } | null(업적 아이템이 아님) */
