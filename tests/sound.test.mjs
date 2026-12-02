@@ -423,7 +423,11 @@ const gunshot = render((s) => s.playGunshot());
 {
   const shape = (r) => JSON.stringify(r.voices.map((v) => [v.kind, v.f0 > 0 && v.kind === 'osc' ? Math.round(v.f0) : 0, Math.round((v.start - r.t0) * 100)]));
   const plain = render((s) => s.playGunshot());
-  ok(shape(render((s) => s.playGunshot({ skin: 'steel' }))) === shape(plain) && shape(render((s) => s.playGunshot({ skin: 'gun_dragon' }))) === shape(plain), '9 기본 총 · 전용 소리가 없는 총은 격발음 그대로');
+  ok(shape(render((s) => s.playGunshot({ skin: 'steel' }))) === shape(plain) && shape(render((s) => s.playGunshot({ skin: 'nope' }))) === shape(plain), '9 기본 총 · 모르는 스킨은 격발음 그대로');
+  const everyone = ['gold', 'cyber', 'crimson', 'silver_vampire', 'blood_gold', 'phantom_black', 'gun_chrome', 'gun_gold', 'gun_reaper', 'gun_inferno', 'gun_nebula', 'gun_dragon'];
+  const heard = Object.fromEntries(everyone.map((id) => [id, render((s) => s.playGunshot({ skin: id }))]));
+  ok(everyone.every((id) => heard[id].voices.length > plain.voices.length && heard[id].voices.every((v) => v.allExponential && v.endLevel <= 0.0001)), '9 기본 총을 뺀 열두 스킨 모두 전용 겹이 얹히고 무음까지 사라진다');
+  ok(new Set([...everyone.map((id) => shape(heard[id])), shape(plain)]).size === 13, '9 열세 자루의 격발음은 서로 모두 다르다');
   const skins = ['gun_chrome', 'gun_gold', 'gun_reaper'];
   const shots = Object.fromEntries(skins.map((id) => [id, render((s) => s.playGunshot({ skin: id }))]));
   const reloads = Object.fromEntries(['steel', ...skins].map((id) => [id, render((s) => s.playReload({ skin: id }))]));
@@ -442,7 +446,9 @@ const gunshot = render((s) => s.playGunshot());
   const from = out.ctx.nodes.length;
   const seconds = out.sound.previewGun('gun_gold');
   const first = out.ctx.nodes.slice(from).filter((n) => (n.kind === 'osc' || n.kind === 'source') && n.started);
-  ok(seconds > 1.5 && seconds < 5 && first.length > 20, `9 미리듣기: 약실 회전 → 격발 ${seconds.toFixed(2)}초`);
+  const shotOnly = render((s) => s.playGunshot({ skin: 'gun_gold' }));
+  ok(seconds > 0.4 && seconds < 3 && first.length === shotOnly.voices.length, `9 미리듣기: 격발음만 ${seconds.toFixed(2)}초 — 약실 회전음(드르륵)은 섞지 않는다 (${first.length}겹 = 격발 ${shotOnly.voices.length}겹)`);
+  ok(everyone.every((id) => render((s) => s.previewGun(id)).voices.length === heard[id].voices.length) && render((s) => s.previewGun('steel')).voices.length === plain.voices.length, '9 어느 총의 미리듣기도 판 안의 격발음과 같은 겹 수');
   first.forEach((n) => { n.stops = []; });
   out.sound.previewGun('gun_chrome');
   ok(first.every((n) => n.stops.length === 1), '9 다시 누르면 앞의 미리듣기를 끊는다');
@@ -462,8 +468,13 @@ const gunshot = render((s) => s.playGunshot());
   };
   const [base, chrome, reaper] = [sample('steel'), sample('gun_chrome'), sample('gun_reaper')];
   ok(base.playbackRate.value === 1 && chrome.playbackRate.value > 1.05 && reaper.playbackRate.value < 0.85, `9 녹음 높낮이: 크롬 ${chrome.playbackRate.value} · 사신 ${reaper.playbackRate.value}`);
-  const limiter = chrome.to.to.to;
+  const chain = (node) => { const path = []; for (let n = node.to; n; n = n.to) path.push(n.kind); return path; };
+  ok(chain(base)[0] === 'gain' && !chain(base).includes('filter') && !chain(base).includes('shaper'), '9 기본 총: 녹음 → 크기 → 마스터 (필터 · 리미터 없음)');
+  ok(chain(chrome).slice(0, 2).join() === 'filter,filter' && chain(chrome).includes('shaper') && chain(reaper).slice(0, 2).join() === 'filter,filter', '9 전용 총성은 녹음에 필터를 걸고 (크롬 · 사신)');
+  const limiter = (() => { for (let n = chrome.to; n; n = n.to) if (n.kind === 'shaper') return n; return null; })();
   ok(limiter?.kind === 'shaper' && limiter.curve && Math.max(...limiter.curve) < 1 && Math.min(...limiter.curve) > -1 && limiter.to === base.to.to, '9 전용 총성은 ±1 아래로 누르는 리미터를 지나 마스터로 (기본 총은 마스터 직결)');
+  const takes = (skin) => { const at = ctx.nodes.length; sound.playGunshot({ skin }); return ctx.nodes.slice(at).filter((n) => n.kind === 'source' && n.buffer === buffer).length; };
+  ok(JSON.stringify([takes('steel'), takes('gun_chrome'), takes('gun_gold'), takes('gun_nebula'), takes('gun_reaper')]) === JSON.stringify([1, 2, 3, 3, 1]), '9 메아리: 녹음을 늦게 더 들려준다 (기본 · 사신 1번 / 크롬 2번 / 피스메이커 · 성운 3번)');
 }
 
 // ───────── 10. 킬 연출의 소리 ─────────
@@ -473,10 +484,14 @@ const gunshot = render((s) => s.playGunshot());
   ok(ids.every((id) => made[id].returned >= 1 && made[id].returned <= 1.5 && made[id].voices.every((v) => v.allExponential && v.endLevel <= 0.0001)), `10 연출(1.3초)만큼 나고 깨끗이 사라진다 (${ids.map((id) => made[id].returned.toFixed(2)).join(' ')})`);
   ok(ids.every((id) => made[id].voices.every((v) => JSON.stringify(v.route) === JSON.stringify(['gain', 'shaper', 'gain', null]))), '10 모두 리미터를 지난다 (겹친 총성의 꼬리와 함께 넘치지 않게)');
   const blood = made.finisher_blood_moon;
-  ok(blood.oscs.some((v) => v.f0 <= 80 && v.fEnd <= 31 && v.end - v.start >= 1) && blood.oscs.filter((v) => v.f0 >= 1800 && v.end - v.start >= 0.6).length >= 3, '10 블러드 문: 묵직한 저음 임팩트 + 날카롭게 남는 잔향');
+  ok(blood.oscs.some((v) => v.f0 <= 80 && v.fEnd <= 31 && v.end - v.start >= 1) && blood.oscs.filter((v) => v.f0 >= 1800 && v.end - v.start >= 0.6).length >= 2, '10 블러드 문: 묵직한 저음 임팩트 + 날카롭게 남는 잔향');
+  const thumps = blood.oscs.filter((v) => v.type === 'sine' && [54, 48].includes(Math.round(v.f0))).map((v) => Math.round((v.start - blood.t0) * 100) / 100);
+  ok(thumps.length === 2 && Math.abs(thumps[0] - 0.34) < 0.02 && Math.abs(thumps[1] - 0.62) < 0.02, `10 블러드 문: 달이 두근 · 두근 — 화면의 박동(0.34 · 0.62초)과 맞춘다 (${thumps.join(' · ')})`);
+  ok(blood.voices.length <= 40, `10 블러드 문: 겹 ${blood.voices.length}개 (한꺼번에 예약해도 가볍게)`);
   const gold = made.finisher_gold_rush;
   const chord = [523, 659, 784, 1047].filter((f) => gold.oscs.some((v) => Math.round(v.f0) === f));
-  ok(chord.length === 4 && gold.oscs.filter((v) => v.type === 'sine' && v.f0 >= 2400 && v.end - v.start < 0.14).length >= 50, `10 골드 러시: 화음 팡파르 + 동전 · 탄피 (${gold.oscs.length}개 음)`);
+  ok(chord.length === 4 && gold.oscs.filter((v) => v.type === 'sine' && v.f0 >= 2400 && v.end - v.start < 0.14).length >= 12, `10 골드 러시: 화음 팡파르 + 쏟아지는 동전 (${gold.oscs.length}개 음)`);
+  ok(gold.voices.length <= 60, `10 골드 러시: 겹 ${gold.voices.length}개 — 예전의 절반 (한꺼번에 예약해도 끊기지 않게)`);
   const reaper = made.finisher_reaper_scythe;
   ok(reaper.noises.some((v) => v.filters.some((f) => f.type === 'bandpass' && f.f0 === 7200 && f.fEnd === 900)) && reaper.oscs.some((v) => v.fEnd === 25 && v.end - v.start >= 0.9), '10 사신의 심판: 공기를 가르는 참격 + 서브베이스 드롭');
 

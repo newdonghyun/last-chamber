@@ -24,6 +24,7 @@ import { GOLD_PACKS } from '../src/engine/goldPacks.js';
 import { GOLD_SKINS, toGunSkinId, fromGunSkinId } from '../src/engine/goldSkins.js';
 import { DEFAULT_FINISHER_ID, isKillShot } from '../src/engine/finishers.js';
 import { FINISHER_MS, finisherMarkup, finisherThumb, createFinisherPlayer } from '../src/ui/finisherFx.js';
+import { createScene, reaperHalves, REAPER_GAP, SCENES, SCENE_SECONDS } from '../src/ui/finisherScenes.js';
 import { EMOTES, EMOTE_PACKS, EMOTE_SHOW_MS, EMOTE_COOLDOWN_MS, findEmote, ownsEmote } from '../src/engine/emotes.js';
 import { emoteMarkup, EMOTE_DEFS } from '../src/ui/emoteArt.js';
 import { GUN_ART, GUN_ART_DEFS } from '../src/ui/gunArt.js';
@@ -997,15 +998,92 @@ function memoryStorage(initial = {}) {
   eq([isKillShot({ shooter: 'a', target: 'opponent', shell: 'LIVE', log }), isKillShot({ shooter: 'a', target: 'opponent', shell: 'BLANK', log: log.slice(2) }), isKillShot({ shooter: 'a', target: 'opponent', shell: 'LIVE', log: undefined })], [false, false, false], '20 뒤에 이어진 다른 격발의 승부는 이 격발의 것이 아니다');
 
   // 화면: 마크업 · 썸네일 · 규칙
-  ok(IDS.every((id) => finisherMarkup(id).length > 1500 && finisherMarkup(id) === finisherMarkup(id) && !/undefined|NaN|<filter|filter=|<script/.test(finisherMarkup(id) + finisherThumb(id)) && finisherThumb(id).startsWith('<svg')), '20 세 연출의 그림 (늘 같은 모양 · 필터 없음) + 상점 정지 그림');
+  ok(IDS.every((id) => finisherMarkup(id).includes('<canvas class="fn-canvas"></canvas>') && finisherMarkup(id) === finisherMarkup(id) && !/undefined|NaN|<filter|filter=|<script/.test(finisherMarkup(id) + finisherThumb(id)) && finisherThumb(id).startsWith('<svg')), '20 세 연출은 캔버스 한 장 + 색 층 (늘 같은 모양 · 필터 없음) + 상점 정지 그림');
   eq([finisherMarkup('nope'), finisherThumb('nope'), finisherMarkup('default').includes('fn-impact')], ['', '', true], '20 모르는 id 는 아무것도 · 기본 처형은 미리보기용 섬광');
   const blood = finisherMarkup('finisher_blood_moon');
   const gold = finisherMarkup('finisher_gold_rush');
-  ok(blood.includes('class="fn-moon"') && (blood.match(/class="fn-splat"/g) ?? []).length >= 5 && (gold.match(/fn-p is-casing/g) ?? []).length >= 20 && (gold.match(/fn-p is-chip/g) ?? []).length >= 15 && finisherMarkup('finisher_reaper_scythe').includes('class="fn-scythe"') && finisherMarkup('finisher_reaper_scythe').includes('class="fn-black"'), '20 붉은 달 · 핏자국 / 탄피 · 칩 / 낫 · 암전');
+  const reap = finisherMarkup('finisher_reaper_scythe');
+  ok(blood.includes('fn-grade') && blood.includes('fn-vignette') && gold.includes('fn-grade') && gold.includes('fn-sheen') && reap.includes('fn-half is-a') && reap.includes('fn-half is-b') && reap.includes('fn-black') && IDS.every((id) => finisherMarkup(id).length < 400), '20 핏빛 · 어둠 / 황금 훑기 / 갈라지는 두 쪽 — 요소 몇 개뿐 (입자는 캔버스)');
   ok(FINISHER_MS === 1300 && css.includes('--fn-ms: 1300ms;') && /\.finisher \{[^}]*pointer-events: none;/.test(css) && /\.finisher \* \{ pointer-events: none; \}/.test(css), '20 1.3초 · 누르는 것을 막지 않는다');
   const rules = css.replace(/\/\*[\s\S]*?\*\//g, '');
   ok(!/(^|[^-])filter\s*:|backdrop-filter|infinite/.test(rules), '20 filter · backdrop-filter · 무한 애니메이션 없음');
   ok(html.includes('./src/ui/finishers.css'), '20 index.html 이 모양을 부른다');
+
+  // 캔버스 장면: 시각만으로 그려진다 · 유한한 수만 · 한 프레임의 그림 수 상한 · 같은 연출은 같은 모양
+  const recorder = () => {
+    const calls = [];
+    const state = { bad: 0, sum: 0, draws: 0 };
+    const gradient = { addColorStop: () => {} };
+    const num = (v) => { if (typeof v === 'number') { if (Number.isFinite(v)) state.sum += v; else state.bad += 1; } };
+    const g = new Proxy({}, {
+      get: (_, key) => {
+        if (key === 'createRadialGradient' || key === 'createLinearGradient') return () => gradient;
+        return (...args) => { calls.push(key); if (key === 'drawImage') state.draws += 1; args.forEach(num); };
+      },
+      set: (_, key, value) => { num(value); return true; },
+    });
+    return { g, calls, state };
+  };
+  const makeCanvas = (width, height) => ({ width, height, getContext: () => recorder().g });
+  const sizes = [[320, 568], [390, 844], [740, 360], [1440, 900]];
+  let worst = 0;
+  let worstCalls = 0;
+  let badNumbers = 0;
+  let empty = 0;
+  for (const id of IDS) {
+    for (const [width, height] of sizes) {
+      const scene = createScene(id, { width, height, scale: 2, makeCanvas });
+      for (let t = 0; t <= SCENE_SECONDS + 1e-9; t += 1 / 30) {
+        const rec = recorder();
+        scene.frame(rec.g, t);
+        worst = Math.max(worst, rec.state.draws);
+        worstCalls = Math.max(worstCalls, rec.calls.length);
+        badNumbers += rec.state.bad;
+        if (Math.abs(t - 0.5) < 0.02 && rec.calls.length < 20) empty += 1;
+      }
+    }
+  }
+  eq([badNumbers, empty], [0, 0], '20 모든 연출 · 화면 크기 · 시각에서 그림 인자가 유한한 수 (NaN · Infinity 없음) · 한창일 때 비어 있지 않다');
+  ok(worst <= 320 && worstCalls <= 2000, `20 한 프레임의 그림 상한: 스프라이트 ${worst}장 (≤ 320) · 그리기 호출 ${worstCalls}번 (≤ 2000)`);
+  const sample = (id, t) => { const rec = recorder(); createScene(id, { width: 390, height: 844, scale: 2, makeCanvas }).frame(rec.g, t); return [rec.calls.join(','), Math.round(rec.state.sum * 100)]; };
+  eq(IDS.map((id) => JSON.stringify(sample(id, 0.5)) === JSON.stringify(sample(id, 0.5))), [true, true, true], '20 같은 시각 · 같은 화면이면 늘 같은 그림 (난수 씨앗 고정)');
+  ok(IDS.every((id) => JSON.stringify(sample(id, 0.3)) !== JSON.stringify(sample(id, 0.9))), '20 시각마다 장면이 움직인다');
+  eq([createScene('default', { width: 390, height: 844, makeCanvas }), createScene('nope', { width: 390, height: 844, makeCanvas }), Object.keys(SCENES).sort()], [null, null, [...IDS].sort()], '20 기본 처형 · 모르는 id 는 캔버스 장면이 없다');
+  const split = reaperHalves(390, 844);
+  ok(split.a.startsWith('polygon(') && split.b.startsWith('polygon(') && !/NaN|undefined/.test(split.a + split.b) && Math.abs(split.nx ** 2 + split.ny ** 2 - 1) < 0.01 && split.gap > 20, '20 사신의 심판: 곡선을 따라 두 쪽으로 가르는 clip-path · 수직 방향 · 벌어짐');
+  eq([REAPER_GAP[0], REAPER_GAP.at(-1), Math.max(...REAPER_GAP.map(([, v]) => v))], [[0, 0], [1.3, 0], 1.24], '20 벌어졌다 닫히는 정도: 처음 · 끝은 0 (바탕이 남지 않는다)');
+  ok(css.includes('.62), calc(var(--ny) * var(--gap) * -.62)') && css.includes('fn-sy-a') && css.includes('fn-sy-b'), '20 CSS 의 갈라짐 키프레임이 같은 숫자 (1.24 = .62 × 2)');
+
+  // 재생기의 캔버스: 총 화소를 제한하고(큰 화면 · 고해상도 폰에서 밀리지 않게) · 첫 장을 바로 그리고 · 끝나면 멈춘다
+  {
+    const rafs = [];
+    const cancelled = [];
+    const drawn = [];
+    const bigG = new Proxy({}, { get: (_, key) => (key === 'createRadialGradient' || key === 'createLinearGradient' ? () => ({ addColorStop: () => {} }) : (...args) => { if (key === 'setTransform') drawn.push(args[0]); }), set: () => true });
+    const canvas = { width: 0, height: 0, getContext: () => bigG };
+    const view = { innerWidth: 1440, innerHeight: 900, devicePixelRatio: 3, performance: { now: () => 1000 }, requestAnimationFrame: (fn) => { rafs.push(fn); return rafs.length; }, cancelAnimationFrame: (id) => cancelled.push(id) };
+    const sheet = { setProperty: () => {} };
+    const rich = {
+      defaultView: view,
+      body: { append: () => {} },
+      createElement: (tag) => (tag === 'canvas' ? { width: 0, height: 0, getContext: () => bigG } : { attrs: {}, style: sheet, setAttribute() {}, removeAttribute() {}, remove() {}, showPopover() {}, getBoundingClientRect: () => ({ width: 1440, height: 900 }), querySelector: (q) => (q === 'canvas' ? canvas : { style: sheet }) }),
+      querySelector: () => null,
+    };
+    const rp = createFinisherPlayer({ doc: rich });
+    const run = rp.play('finisher_gold_rush');
+    ok(canvas.width * canvas.height <= 1_400_000 * 1.01 && canvas.width >= 600 && drawn.length > 0 && rafs.length === 1, `20 고해상도 폰 · 큰 화면에서도 캔버스는 ${canvas.width}×${canvas.height} (≤ 140만 화소) · 첫 장은 바로`);
+    rafs[0](1100); // 0.1초 지점
+    ok(rafs.length === 2, '20 프레임마다 다음 프레임을 이어서 예약');
+    rp.stop();
+    await run;
+    rafs.at(-1)(1200);
+    eq([cancelled.length, rafs.length], [1, 2], '20 stop() 이면 예약한 프레임을 취소하고 더는 그리지 않는다');
+    const lateRun = rp.play('finisher_blood_moon');
+    rafs.at(-1)(1000 + 1400); // 연출 시간이 지난 뒤의 프레임은 그리지 않고 끝낸다
+    ok(rafs.length === 3, '20 연출 시간이 지나면 프레임을 잇지 않는다');
+    rp.stop();
+    await lateRun;
+  }
 
   // 재생기: 1.3초 뒤 걷힌다 · 다시 부르거나 stop() 하면 바로 · 흔들림은 사신의 심판만 · 모션 줄이기에서는 흔들지 않는다
   const element = () => { const set = new Set(); return { classList: { add: (c) => set.add(c), remove: (c) => set.delete(c), has: (c) => set.has(c) }, offsetWidth: 0 }; };

@@ -1754,6 +1754,7 @@ function startGame(pvp = false) { // pvp: 실시간 PvP 판 (pvpSession.js 가 �
   killedIn = 0;
   gameLoadout = profile.beginGame(); // 이번 판의 총기·테이블 스킨 (광고로 예약한 체험 스킨은 이 판으로 소모)
   gameFinisher = profile.equippedId(KIND.FINISHER);
+  finisher.warm(gameFinisher, ...(online ? [pvpSelf()?.finisherId, pvpOpponent()?.finisherId] : [])); // 결정타 순간에 끊기지 않게 그림 재료를 미리 (한가할 때)
   applyLoadout(gameLoadout);
   closeResult();
   syncTitleExtras();
@@ -3118,7 +3119,7 @@ window.addEventListener('lastchamber:gun-sound', (ev) => { // 상점 [사운드 
   const item = getItem(KIND.GUN, ev.detail?.id);
   if (!item) return;
   ev.detail.muted = soundPrefs.muted;
-  guardUi(sound.unlock().then(() => sound.previewGun(item.id)));
+  guardUi(sound.unlock().then(() => sound.loadShotSample()).then(() => sound.previewGun(item.id))); // 녹음이 준비된 뒤에 — 판 안과 같은 소리로
 });
 window.addEventListener('lastchamber:finisher-preview', (ev) => { // 상점 [킬 연출]의 [미리보기] — 인게임과 같은 1.3초 화면 + 소리
   const item = getItem(KIND.FINISHER, ev.detail?.id);
