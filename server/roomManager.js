@@ -32,6 +32,7 @@ import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { GameEngine } from '../src/engine/gameEngine.js';
 import { rewardFor, getItem } from '../src/ui/storeData.js';
 import { findGoldSkin, toGunSkinId } from '../src/engine/goldSkins.js';
+import { DEFAULT_FINISHER_ID } from '../src/engine/finishers.js';
 import { cleanAvatarId, cleanBio, cleanFrameId, DEFAULT_AVATAR_ID, DEFAULT_FRAME_ID } from '../src/engine/profileRules.js';
 import { findEmote } from '../src/engine/emotes.js';
 import { kstDate } from './wallet.js';
@@ -99,7 +100,7 @@ const clampInt = (raw, min, max, fallback) => (Number.isFinite(raw) ? Math.min(m
 
 /**
  * 상대 화면에 그려질 프로필: 알려진 필드만, 모양이 맞는 것만 통과 (나머지는 기본값/null).
- * { nickname, mmr, tier, cosmetics: { gun, table, flame, taunt }, gunSkinId, avatarId, frameId, bio, wins, losses } — cosmetics 는 loadout 이라는 이름으로 보내도 받는다.
+ * { nickname, mmr, tier, cosmetics: { gun, table, flame, taunt }, gunSkinId, finisherId, avatarId, frameId, bio, wins, losses } — cosmetics 는 loadout 이라는 이름으로 보내도 받는다.
  * 아바타 · 프레임 · 한 줄 소개 · 전적은 클라이언트가 보낸 값을 받지 않는다 (기본값) — 로그인한 계정의 서버 기록으로만 채운다 (identityOf).
  */
 export function cleanProfile(raw) {
@@ -127,6 +128,11 @@ export const identityOf = (rec) => (rec
 const unverified = ({ gun, table, ...rest }) => ({ gun: findGoldSkin(gun) ? null : gun, table: findGoldSkin(table) ? null : table, ...rest });
 /** 상대 화면에 걸 총기 스킨 id: 아는 총이 아니면 'default' */
 const gunSkinOf = (cosmetics) => toGunSkinId(getItem('gun', cosmetics.gun)?.id);
+/** 좌석의 치장값: 서버 지갑이 있으면 지갑의 장착값, 없으면 보낸 값에서 골드 전용을 뺀 것. 킬 연출은 서버 지갑의 것만 */
+const dressed = (w, sent) => {
+  const cosmetics = w ? { gun: w.equipped.gun, table: w.equipped.table, flame: w.extra.equippedFlame, taunt: w.extra.equippedTaunt } : unverified(sent);
+  return { cosmetics, gunSkinId: gunSkinOf(cosmetics), finisherId: w?.equipped.finisher ?? DEFAULT_FINISHER_ID };
+};
 
 /**
  * 좌석에 앉힐 프로필: cleanProfile 로 거른 뒤, 로그인한 소켓(socket.data.user)이면 서버가 확인한 닉네임으로 덮어쓴다
@@ -135,12 +141,10 @@ const gunSkinOf = (cosmetics) => toGunSkinId(getItem('gun', cosmetics.gun)?.id);
 export function profileOf(socket, raw) {
   const profile = cleanProfile(raw);
   const user = socket?.data?.user;
-  const dressed = (cosmetics) => ({ cosmetics, gunSkinId: gunSkinOf(cosmetics) });
-  if (!user) return { ...profile, ...dressed(unverified(profile.cosmetics)) };
+  if (!user) return { ...profile, ...dressed(null, profile.cosmetics) };
   const rec = user.rec; // 로그인한 계정의 서버 기록 (닉네임 변경 · 판 결과가 바로 반영된 같은 객체)
   const w = rec?.wallet; // 서버 지갑이 있으면 상대에게 보이는 스킨 · 화염 · 도발도 클라이언트가 보낸 값이 아니라 서버가 아는 장착값
-  const owned = dressed(w ? { gun: w.equipped.gun, table: w.equipped.table, flame: w.extra.equippedFlame, taunt: w.extra.equippedTaunt } : unverified(profile.cosmetics));
-  return { ...profile, ...owned, ...identityOf(rec), nickname: rec?.nickname ?? user.nickname, ...(Number.isFinite(rec?.mmr) ? { mmr: rec.mmr } : {}) }; // 이름 · MMR · 프로필 · 전적은 서버 값
+  return { ...profile, ...dressed(w, profile.cosmetics), ...identityOf(rec), nickname: rec?.nickname ?? user.nickname, ...(Number.isFinite(rec?.mmr) ? { mmr: rec.mmr } : {}) }; // 이름 · MMR · 프로필 · 전적은 서버 값
 }
 
 const EMOTE_KEY = /^[A-Za-z][A-Za-z0-9_]{0,15}$/;
@@ -491,9 +495,9 @@ export function createRoomManager({ io, cfg, log, guard, tiers, users = null, wa
     room.engine = new GameEngine({ players: [first.id, second.id], rng: rand });
     room.status = 'playing';
     clearTimeout(room.ttlTimer);
-    for (const seat of room.seats) { // 방을 만들고 기다리는 사이 바꾼 이름 · 아바타 · 소개 · 전적까지 지금 값으로
+    for (const seat of room.seats) { // 방을 만들고 기다리는 사이 바꾼 이름 · 아바타 · 소개 · 전적 · 장착까지 지금 값으로
       const rec = seat.userId ? users?.get(seat.userId) : null;
-      if (rec) seat.profile = { ...seat.profile, nickname: rec.nickname, ...identityOf(rec) };
+      if (rec) seat.profile = { ...seat.profile, nickname: rec.nickname, ...identityOf(rec), ...(rec.wallet ? dressed(rec.wallet) : {}) };
     }
     for (const seat of room.seats) emitTo(room, seat, 'match_found', matchPayload(room, seat, false));
     armTurn(room);

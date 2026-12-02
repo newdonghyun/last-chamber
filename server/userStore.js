@@ -7,7 +7,7 @@
  *   · 프로필 setProfile(id, { avatarId, bio }) — 아바타 · 한 줄 소개 (규칙 src/engine/profileRules.js). players 의 avatar_id · bio 컬럼(PROFILE_SQL)이 없으면
  *     저장만 PROFILE_SETUP_REQUIRED 이고, 모두 기본 아바타 · 빈 소개로 보인다 (값이 null 이어도 같다)
  *   · 상점(치장): 골드 불릿(유료) · 영구 해금 아이템 · 프레임 — players 의 gold_bullets · unlocked_items · frame_id (SHOP_SQL). 없으면 상점만 SHOP_SETUP_REQUIRED
- *   · 장착한 총기 스킨: players.gun_skin_id (GUN_SKIN_SQL). 원본은 지갑(equipped_skin.gun)이고 지갑을 저장할 때 같이 옮겨 적는다 — 컬럼이 없으면 이 칸만 건너뛴다
+ *   · 장착한 총기 스킨 · 킬 연출: players.gun_skin_id (GUN_SKIN_SQL) · finisher_id (FINISHER_SQL). 원본은 지갑(equipped_skin)이고 지갑을 저장할 때 같이 옮겨 적는다 — 컬럼이 없으면 그 칸만 건너뛴다
  *     구매 shopBuy(id, item) · 상태 shopState(id) · 관리자 지급 grantGold(username, amount). 잔액 확인 · 차감 · 해금은 DB 함수 shop_buy 한 문장이 처리한다(원자적).
  *     탄피는 서버 지갑(메모리)이 원본이라 구매 뒤 잔액을 함께 적고, 골드 불릿은 DB 값이 원본이라 DB 안에서 확인 · 차감한다.
  *   · 중복 확인 checkNickname(nickname) — 가입 화면이 입력하는 동안 묻는다 → { ok, available }
@@ -38,6 +38,7 @@ import { nicknameKey } from '../src/engine/nicknameRules.js';
 import { cleanAvatarId, cleanBio, cleanFrameId, cleanUnlocked, goalProgress, DEFAULT_AVATAR_ID, DEFAULT_FRAME_ID, LASTING_ACHIEVEMENTS } from '../src/engine/profileRules.js';
 import { WALLET_COLUMNS, walletToRow, walletFromRow, normalizeWallet, defaultWallet } from './wallet.js';
 import { GOLD_SKINS, DEFAULT_GUN_SKIN_ID, toGunSkinId } from '../src/engine/goldSkins.js';
+import { DEFAULT_FINISHER_ID } from '../src/engine/finishers.js';
 
 // ── Supabase 접속 정보: 환경 변수가 없으면 기본값 ──
 const SUPABASE_DEFAULT_URL = 'https://ernxkahepygvweszgtch.supabase.co';
@@ -117,6 +118,14 @@ export const PROFILE_SQL = [
 export const GUN_SKIN_SQL = [
   `alter table public.players add column if not exists gun_skin_id text not null default '${DEFAULT_GUN_SKIN_ID}';`,
   `update public.players set gun_skin_id = coalesce(nullif(equipped_skin->>'gun', 'steel'), '${DEFAULT_GUN_SKIN_ID}');`,
+].join('\n');
+/**
+ * 장착한 킬 연출 컬럼 — Supabase SQL Editor 에서 한 번 실행한다 (여러 번 실행해도 된다). 같은 내용이 sql/finisher.sql 에 있다.
+ *   지갑 컬럼(WALLET_SQL)을 먼저 실행해 두어야 한다. 둘째 문장은 equipped_skin 에 이미 있는 값을 옮겨 적는다 (없으면 'default').
+ */
+export const FINISHER_SQL = [
+  `alter table public.players add column if not exists finisher_id text not null default '${DEFAULT_FINISHER_ID}';`,
+  `update public.players set finisher_id = coalesce(equipped_skin->>'finisher', '${DEFAULT_FINISHER_ID}');`,
 ].join('\n');
 export const SHOP_COLUMNS = 'gold_bullets, unlocked_items, frame_id';
 /**
@@ -329,8 +338,12 @@ export function createUserStore({
   let profileProbedAt = -Infinity;
   let shopReady = !db; // 상점(골드 불릿 · 해금 · 프레임): DB 는 SHOP_SQL 이 있어야 한다 — 없으면 상점만 꺼진다
   let shopProbedAt = -Infinity;
-  let gunSkinReady = !db; // players.gun_skin_id (GUN_SKIN_SQL) — 없어도 장착 · 대전은 그대로 (이 칸만 적지 않는다)
-  let gunSkinProbedAt = -Infinity;
+  // 지갑의 장착값을 따로 옮겨 적는 컬럼 — 없어도 장착 · 대전은 그대로이고 그 칸만 적지 않는다
+  const mirrors = [
+    { column: 'gun_skin_id', what: '장착한 총', sql: GUN_SKIN_SQL, value: (w) => toGunSkinId(w.equipped.gun) },
+    { column: 'finisher_id', what: '장착한 킬 연출', sql: FINISHER_SQL, value: (w) => w.equipped.finisher },
+  ].map((m) => ({ ...m, ready: !db, probedAt: -Infinity }));
+  const [gunSkinMirror, finisherMirror] = mirrors;
   const schemaReady = db
     ? dbReady.then(async () => {
       log('[DB] Supabase initialized:', Boolean(client));
@@ -348,7 +361,7 @@ export function createUserStore({
       await probeWallet();
       await probeProfile();
       await probeShop();
-      if (walletReady) await probeGunSkin();
+      if (walletReady) for (const mirror of mirrors) await probeMirror(mirror);
     })
     : Promise.resolve();
   if (!db) log('[DB] Supabase initialized:', false, `— SUPABASE_URL · SUPABASE_KEY 가 없어 ${file ? '파일' : '메모리'}에 저장합니다`);
@@ -409,20 +422,20 @@ export function createUserStore({
       onError(new Error(`상점 컬럼(gold_bullets · unlocked_items · frame_id)이나 구매 함수가 없어 상점을 쓸 수 없습니다 (게임 · 계정은 그대로). Supabase SQL Editor 에서 실행하세요:\n${SHOP_SQL}`, { cause: err }));
     }
   }
-  /** 총기 스킨 컬럼 확인 → gunSkinReady. 서버가 뜬 뒤 GUN_SKIN_SQL 을 실행해도 다음 지갑 요청 때 다시 확인한다 */
-  async function probeGunSkin() {
-    gunSkinProbedAt = now();
+  /** 복사 컬럼 확인. 서버가 뜬 뒤 SQL 을 실행해도 다음 지갑 요청 때 다시 확인한다 */
+  async function probeMirror(mirror) {
+    mirror.probedAt = now();
     try {
-      check(await client.from(TABLE).select('user_id, gun_skin_id').limit(1), 'players 총기 스킨 컬럼 확인');
-      gunSkinReady = true;
-      log('[DB] gun_skin_id 컬럼 확인 — 장착한 총을 함께 저장');
+      check(await client.from(TABLE).select(`user_id, ${mirror.column}`).limit(1), `players ${mirror.column} 컬럼 확인`);
+      mirror.ready = true;
+      log(`[DB] ${mirror.column} 컬럼 확인 — ${mirror.what}도 함께 저장`);
     } catch (err) {
-      gunSkinReady = false;
-      onError(new Error(`players 에 gun_skin_id 컬럼이 없어 장착한 총은 지갑(equipped_skin)에만 저장합니다 (게임에는 영향 없음). Supabase SQL Editor 에서 실행하세요:\n${GUN_SKIN_SQL}`, { cause: err }));
+      mirror.ready = false;
+      onError(new Error(`players 에 ${mirror.column} 컬럼이 없어 ${mirror.what}은(는) 지갑(equipped_skin)에만 저장합니다 (게임에는 영향 없음). Supabase SQL Editor 에서 실행하세요:\n${mirror.sql}`, { cause: err }));
     }
   }
-  /** 지갑 → players 행: 지갑 컬럼들 + (컬럼이 있으면) 장착 총 */
-  const walletRow = (w) => ({ ...walletToRow(w), ...(gunSkinReady ? { gun_skin_id: toGunSkinId(w.equipped.gun) } : {}) });
+  /** 지갑 → players 행: 지갑 컬럼들 + (컬럼이 있으면) 장착 총 · 킬 연출 */
+  const walletRow = (w) => ({ ...walletToRow(w), ...Object.fromEntries(mirrors.filter((m) => m.ready).map((m) => [m.column, m.value(w)])) });
   async function ensureShop() {
     await schemaReady;
     if (!shopReady && client && now() - shopProbedAt >= accountRecheckMs) await probeShop();
@@ -436,7 +449,9 @@ export function createUserStore({
   async function ensureWallet() {
     await schemaReady;
     if (!walletReady && client && now() - walletProbedAt >= accountRecheckMs) await probeWallet();
-    if (walletReady && !gunSkinReady && client && now() - gunSkinProbedAt >= accountRecheckMs) await probeGunSkin();
+    if (walletReady && client) {
+      for (const mirror of mirrors) if (!mirror.ready && now() - mirror.probedAt >= accountRecheckMs) await probeMirror(mirror);
+    }
     return walletReady;
   }
 
@@ -1057,7 +1072,8 @@ export function createUserStore({
       walletReady, // 서버 지갑 가능 (DB 면 지갑 컬럼(WALLET_SQL)이 있어야 true — false 면 탄피 · 스킨은 이 기기에 저장)
       profileReady, // 아바타 · 한 줄 소개 저장 가능 (DB 면 프로필 컬럼(PROFILE_SQL)이 있어야 true)
       shopReady, // 상점 · 골드 불릿 가능 (DB 면 SHOP_SQL 이 있어야 true)
-      gunSkinReady, // players.gun_skin_id 에 장착 총을 적는가 (DB 면 GUN_SKIN_SQL 이 있어야 true — false 여도 장착 · 대전은 그대로)
+      gunSkinReady: gunSkinMirror.ready, // players.gun_skin_id 에 장착 총을 적는가 (DB 면 GUN_SKIN_SQL 이 있어야 true — false 여도 장착 · 대전은 그대로)
+      finisherReady: finisherMirror.ready, // players.finisher_id 에 장착 킬 연출을 적는가 (FINISHER_SQL)
       authSecret: Boolean(authSecret), // AUTH_SECRET 설정 여부 (값은 내보내지 않는다)
     }),
     publicView: publicRecord,

@@ -613,8 +613,8 @@ export function createGameServer(options = {}) {
   io.engine.on('headers', (headers) => Object.assign(headers, SECURITY_HEADERS)); // Socket.io 의 polling 응답에도
   app.get('/health', (req, res) => res.json({ ok: true, uptime: process.uptime() })); // 클라우드 호스팅(Render · Railway) 헬스체크
   app.get('/healthz', (req, res) => { // 공개 주소다 — 상태만 (DB 주소 · 오류 원문 · 키 종류 · 런타임 버전은 내보내지 않는다: 원인은 서버 로그의 [DB ERROR])
-    const { rooms: roomCount, waiting, playing, queued, storage, dbOk, dbError: lastError, accountReady, walletReady, profileReady, shopReady, gunSkinReady, authSecret: hasSecret } = stats();
-    res.json({ ok: true, rooms: roomCount, waiting, playing, queued, storage, dbOk, dbError: Boolean(lastError), accountReady, walletReady, profileReady, shopReady, gunSkinReady, authSecret: hasSecret, ipSource: addressOf(req.headers, req.socket?.remoteAddress).source });
+    const { rooms: roomCount, waiting, playing, queued, storage, dbOk, dbError: lastError, accountReady, walletReady, profileReady, shopReady, gunSkinReady, finisherReady, authSecret: hasSecret } = stats();
+    res.json({ ok: true, rooms: roomCount, waiting, playing, queued, storage, dbOk, dbError: Boolean(lastError), accountReady, walletReady, profileReady, shopReady, gunSkinReady, finisherReady, authSecret: hasSecret, ipSource: addressOf(req.headers, req.socket?.remoteAddress).source });
   });
   app.use('/api', apiCors(cfg.corsOrigin), (req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); }, express.json({ limit: '2kb' }));
   app.post('/api/signup', (req, res) => respond(res, apiSignup(req)));

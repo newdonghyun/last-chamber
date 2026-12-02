@@ -80,8 +80,8 @@ function fromSnapshot(snap, prev = {}) {
   const practice = isObject(prev.extra?.practice) ? prev.extra.practice : {};
   return {
     brass: snap.brass,
-    owned: { gun: [...snap.owned.gun], table: [...snap.owned.table] },
-    equipped: { gun: snap.equipped.gun, table: snap.equipped.table },
+    owned: { gun: [...snap.owned.gun], table: [...snap.owned.table], finisher: [...snap.owned.finisher] },
+    equipped: { gun: snap.equipped.gun, table: snap.equipped.table, finisher: snap.equipped.finisher }, // players.equipped_skin
     attendanceDays: int(prev.attendanceDays, 0, CYCLE),
     lastCheckin: cleanDate(prev.lastCheckin),
     emergency: { date: cleanDate(prev.emergency?.date), count: int(prev.emergency?.count, 0, 99) },
@@ -163,7 +163,7 @@ export function spendBrass(w, amount) {
 
 // ───────── 상점 (PlayerProfile 을 서버에서 대신 실행) ─────────
 
-const KINDS = new Set(['gun', 'table']);
+const KINDS = new Set(['gun', 'table', 'finisher']);
 const idOf = (v) => (typeof v === 'string' && v.length <= 40 ? v : null);
 
 /**

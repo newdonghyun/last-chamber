@@ -466,5 +466,48 @@ const gunshot = render((s) => s.playGunshot());
   ok(limiter?.kind === 'shaper' && limiter.curve && Math.max(...limiter.curve) < 1 && Math.min(...limiter.curve) > -1 && limiter.to === base.to.to, '9 전용 총성은 ±1 아래로 누르는 리미터를 지나 마스터로 (기본 총은 마스터 직결)');
 }
 
+// ───────── 10. 킬 연출의 소리 ─────────
+{
+  const ids = ['finisher_blood_moon', 'finisher_gold_rush', 'finisher_reaper_scythe'];
+  const made = Object.fromEntries(ids.map((id) => [id, render((s) => s.playFinisher(id))]));
+  ok(ids.every((id) => made[id].returned >= 1 && made[id].returned <= 1.5 && made[id].voices.every((v) => v.allExponential && v.endLevel <= 0.0001)), `10 연출(1.3초)만큼 나고 깨끗이 사라진다 (${ids.map((id) => made[id].returned.toFixed(2)).join(' ')})`);
+  ok(ids.every((id) => made[id].voices.every((v) => JSON.stringify(v.route) === JSON.stringify(['gain', 'shaper', 'gain', null]))), '10 모두 리미터를 지난다 (겹친 총성의 꼬리와 함께 넘치지 않게)');
+  const blood = made.finisher_blood_moon;
+  ok(blood.oscs.some((v) => v.f0 <= 80 && v.fEnd <= 31 && v.end - v.start >= 1) && blood.oscs.filter((v) => v.f0 >= 1800 && v.end - v.start >= 0.6).length >= 3, '10 블러드 문: 묵직한 저음 임팩트 + 날카롭게 남는 잔향');
+  const gold = made.finisher_gold_rush;
+  const chord = [523, 659, 784, 1047].filter((f) => gold.oscs.some((v) => Math.round(v.f0) === f));
+  ok(chord.length === 4 && gold.oscs.filter((v) => v.type === 'sine' && v.f0 >= 2400 && v.end - v.start < 0.14).length >= 50, `10 골드 러시: 화음 팡파르 + 동전 · 탄피 (${gold.oscs.length}개 음)`);
+  const reaper = made.finisher_reaper_scythe;
+  ok(reaper.noises.some((v) => v.filters.some((f) => f.type === 'bandpass' && f.f0 === 7200 && f.fEnd === 900)) && reaper.oscs.some((v) => v.fEnd === 25 && v.end - v.start >= 0.9), '10 사신의 심판: 공기를 가르는 참격 + 서브베이스 드롭');
+
+  // 상점 미리보기: 판 밖에서도 난다 · 다시 누르면 앞의 것을 끊는다 · 화면 밖에서는 안 난다
+  const out = engine();
+  out.sound.setInGame(false);
+  const from = out.ctx.nodes.length;
+  ok(out.sound.playFinisher('finisher_gold_rush') > 1, '10 판 밖(상점)에서도 미리 들을 수 있다');
+  const first = out.ctx.nodes.slice(from).filter((n) => (n.kind === 'osc' || n.kind === 'source') && n.started);
+  first.forEach((n) => { n.stops = []; });
+  out.sound.playFinisher('finisher_blood_moon');
+  ok(first.every((n) => n.stops.length === 1), '10 다시 누르면 앞의 것을 끊는다');
+  ok(out.sound.playFinisher('default') > 0, '10 기본 처형 미리듣기는 원래의 총성');
+  await out.sound.suspend();
+  ok(out.sound.playFinisher('finisher_gold_rush') === 0, '10 화면 밖에서는 나지 않는다');
+
+  // 결정타 총성(kill)은 녹음도 같은 리미터로 — 보통 총성은 그대로 마스터 직결
+  const { ctx, sound } = engine();
+  const data = new Float32Array(4800).map((_, i) => (i > 480 ? 0.5 * Math.sin(i) : 0));
+  const buffer = { duration: 0.1, sampleRate: 48000, numberOfChannels: 1, getChannelData: () => data };
+  ctx.decodeAudioData = (_bytes, resolve) => { resolve(buffer); };
+  await sound.loadShotSample(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }));
+  const route = (options) => {
+    const at = ctx.nodes.length;
+    sound.playGunshot(options);
+    const kinds = [];
+    for (let n = ctx.nodes.slice(at).find((x) => x.kind === 'source' && x.buffer === buffer).to; n; n = n.to) kinds.push(n.kind ?? null);
+    return kinds.join('>');
+  };
+  ok(route({ kill: true }) === 'gain>gain>shaper>gain>' && route({}) === 'gain>gain>', `10 결정타 총성은 리미터 · 보통 총성은 직결 (${route({ kill: true })} / ${route({})})`);
+}
+
 console.log(`\nsound.test.mjs ${pass} 통과 · ${fails.length} 실패 (${(performance.now() - T0).toFixed(0)}ms)`);
 if (fails.length) process.exit(1);

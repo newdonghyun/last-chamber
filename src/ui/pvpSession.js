@@ -160,6 +160,7 @@ function readPlayer(raw, fallbackName) {
     avatarId: cleanAvatarId(p.avatarId),
     frameId: cleanFrameId(p.frameId),
     bio: cleanBio(p.bio),
+    finisherId: getItem(KIND.FINISHER, p.finisherId) ? p.finisherId : DEFAULT_ID[KIND.FINISHER], // 결정타에 터질 킬 연출 (서버 지갑의 장착값)
     wins: count(p.wins),
     losses: count(p.losses),
     cosmetics: {

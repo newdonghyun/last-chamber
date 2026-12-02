@@ -21,7 +21,7 @@ import { join } from 'node:path';
 import { io as connect } from 'socket.io-client';
 import { createGameServer, QUEUE_TIERS, clientAddress } from '../server/index.js';
 import { roomChannel, ROOM_DEFAULTS, profileOf } from '../server/roomManager.js';
-import { ACCOUNT_SQL, PROFILE_SQL, SHOP_SQL, GUN_SKIN_SQL } from '../server/userStore.js';
+import { ACCOUNT_SQL, PROFILE_SQL, SHOP_SQL, GUN_SKIN_SQL, FINISHER_SQL } from '../server/userStore.js';
 import { hashPassword, issueToken, TOKEN_TTL_SEC } from '../server/auth.js';
 
 const T0 = performance.now();
@@ -242,7 +242,8 @@ async function phase3() {
 
 // ───────── Phase 4: 계정 · Supabase 흉내 ─────────
 // accountColumns: false 면 username · password_hash 컬럼이 아직 없는 테이블 (ACCOUNT_SQL 실행 전)
-function fakeSupabase(rows = [], { accountColumns = true, walletColumns = true, profileColumns = true, shopColumns = true, gunSkinColumn = true, countError = false } = {}) {
+function fakeSupabase(rows = [], { accountColumns = true, walletColumns = true, profileColumns = true, shopColumns = true, gunSkinColumn = true, finisherColumn = true, countError = false } = {}) {
+  const FINISHER = /finisher_id/; // 킬 연출 컬럼 (FINISHER_SQL)
   const GUN_SKIN = /gun_skin_id/; // 총기 스킨 컬럼 (GUN_SKIN_SQL)
   const SHOP = /gold_bullets|unlocked_items|frame_id/; // 상점 컬럼 (SHOP_SQL)
   let failBuy = false; // 다음 구매 한 번을 실패시킨다
@@ -302,6 +303,7 @@ function fakeSupabase(rows = [], { accountColumns = true, walletColumns = true, 
     addProfileColumns: () => { profileColumns = true; }, // PROFILE_SQL 을 실행한 것처럼
     addShopSql: () => { shopColumns = true; }, // SHOP_SQL 을 실행한 것처럼
     addGunSkinColumn: () => { gunSkinColumn = true; }, // GUN_SKIN_SQL 을 실행한 것처럼
+    addFinisherColumn: () => { finisherColumn = true; }, // FINISHER_SQL 을 실행한 것처럼
     failNextBuy: () => { failBuy = true; },
     rpc: async (name, args) => { // SHOP_SQL 의 함수 두 개와 같은 조건
       calls.push(`rpc:${name}`);
@@ -322,12 +324,13 @@ function fakeSupabase(rows = [], { accountColumns = true, walletColumns = true, 
       return { data: [{ shells: row.shells, gold_bullets: row.gold_bullets, unlocked_items: row.unlocked_items }], error: null };
     },
     from: () => ({
-      select: (cols = '*', options = {}) => { calls.push('select'); return query([], [], Infinity, (!accountColumns && ACCOUNT.test(cols)) || (!walletColumns && WALLET.test(cols)) || (!profileColumns && PROFILE.test(cols)) || (!shopColumns && SHOP.test(cols)) || (!gunSkinColumn && GUN_SKIN.test(cols)), options.head === true); },
+      select: (cols = '*', options = {}) => { calls.push('select'); return query([], [], Infinity, (!accountColumns && ACCOUNT.test(cols)) || (!walletColumns && WALLET.test(cols)) || (!profileColumns && PROFILE.test(cols)) || (!shopColumns && SHOP.test(cols)) || (!gunSkinColumn && GUN_SKIN.test(cols)) || (!finisherColumn && FINISHER.test(cols)), options.head === true); },
       insert: async (row) => {
         calls.push('insert');
         if (!accountColumns && Object.keys(row).some((k) => ACCOUNT.test(k))) return noColumn;
         if (!walletColumns && Object.keys(row).some((k) => WALLET.test(k))) return noColumn;
         if (!gunSkinColumn && Object.keys(row).some((k) => GUN_SKIN.test(k))) return noColumn;
+        if (!finisherColumn && Object.keys(row).some((k) => FINISHER.test(k))) return noColumn;
         if (table.has(row.user_id)) return dup('players_pkey');
         const c = clash(row);
         if (c) return c;
@@ -351,6 +354,7 @@ function fakeSupabase(rows = [], { accountColumns = true, walletColumns = true, 
           if (!profileColumns && Object.keys(patch).some((k) => PROFILE.test(k))) return noColumn;
           if (!shopColumns && Object.keys(patch).some((k) => SHOP.test(k))) return noColumn;
           if (!gunSkinColumn && Object.keys(patch).some((k) => GUN_SKIN.test(k))) return noColumn;
+          if (!finisherColumn && Object.keys(patch).some((k) => FINISHER.test(k))) return noColumn;
           for (const r of table.values()) {
             if (r[col] !== val) continue;
             const c = clash({ ...r, ...patch });
@@ -851,7 +855,7 @@ async function phase11() {
   eq((await w(K.token, 'teleport')).error, 'BAD_REQUEST', '61 모르는 동작은 거절');
   const first = await w(K.token, 'get');
   eq([first.ok, first.wallet.brass, first.wallet.owned, first.wallet.equipped, first.state.attendance.days, first.state.attendance.todayDay, first.state.emergency.eligible],
-    [true, 300, { gun: ['steel'], table: ['obsidian'] }, { gun: 'steel', table: 'obsidian' }, 0, 1, false], '61 새 계정: 탄피 300 · 기본 스킨 · 출석 1일차 · 긴급 보급 대상 아님');
+    [true, 300, { gun: ['steel'], table: ['obsidian'], finisher: ['default'] }, { gun: 'steel', table: 'obsidian', finisher: 'default' }, 0, 1, false], '61 새 계정: 탄피 300 · 기본 스킨 · 출석 1일차 · 긴급 보급 대상 아님');
   eq([row(K).shells, row(K).attendance_days, row(K).emergency_count, row(K).last_checkin_date], [300, 0, 0, null], '61 Supabase players 행의 지갑 컬럼 (shells · attendance_days …)');
   eq(first.state.today, '2026-11-10', '61 날짜는 서버가 한국 시간으로 정한다');
 
@@ -1463,7 +1467,7 @@ async function phase1() {
   eq([mA.opponent.id, mB.opponent.id], [mB.you, mA.you], '2 상대 좌석 id');
   eq([mA.opponent.profile.nickname, mA.opponent.profile.mmr], ['Bravo7', 1000], '2 A 가 보는 상대 프로필(B) — 이름 · MMR 은 서버 계정 값 (보낸 900 이 아니라)');
   eq(mA.opponent.profile.cosmetics, { gun: 'steel', table: 'obsidian', flame: 'native', taunt: null }, '2 상대에게 보이는 스킨은 서버 지갑의 장착값 — 클라이언트가 보낸 이상한 id 는 무시');
-  eq(mB.opponent.profile, { nickname: '알파', mmr: 1000, tier: 'silver', cosmetics: { gun: 'steel', table: 'obsidian', flame: 'native', taunt: null }, avatarId: 'revolver', frameId: 'default', bio: '', wins: 0, losses: 0, gunSkinId: 'default' }, '2 B 가 보는 상대 프로필(A) — 가진 적 없는 gold 를 보냈어도 서버 지갑의 기본 스킨');
+  eq(mB.opponent.profile, { nickname: '알파', mmr: 1000, tier: 'silver', cosmetics: { gun: 'steel', table: 'obsidian', flame: 'native', taunt: null }, avatarId: 'revolver', frameId: 'default', bio: '', wins: 0, losses: 0, gunSkinId: 'default', finisherId: 'default' }, '2 B 가 보는 상대 프로필(A) — 가진 적 없는 gold 를 보냈어도 서버 지갑의 기본 스킨');
   ok(mA.token.length === 32 && mB.token.length === 32 && mA.token !== mB.token, '2 재접속 토큰은 각자 따로');
   eq(await B.call('join_private_room', created.code), { ok: false, error: 'ALREADY_IN_ROOM' }, '2 이미 시작된 방에 또 들어갈 수 없다');
 
@@ -2078,6 +2082,78 @@ async function phase20() {
   ok(sql.includes(GUN_SKIN_SQL) && /add column if not exists gun_skin_id text not null default 'default'/.test(GUN_SKIN_SQL), '139 GUN_SKIN_SQL = sql/gun_skin.sql (기본값 default)');
 }
 
+// ───────── Phase 21: 킬 연출 (블러드 문 · 골드 러시 · 사신의 심판) ─────────
+async function phase21() {
+  const server = testServer({ quiet: true, onError, userDataFile: null, authSecret: 'test-secret', adminKey: ADMIN });
+  const port = await server.start(0, '127.0.0.1');
+  const shop = shopApi(port);
+  const grant = grantApi(port);
+  const api = apiOf(port);
+  const A = await player(port, '연출갑');
+  const B = await player(port, '연출을');
+  const wallet = (who, action, more) => api('wallet', { token: who.account.token, action, ...more });
+  const equip = (who, id) => wallet(who, 'equip', { kind: 'finisher', id });
+
+  await grant({ username: A.account.username, amount: 1350 }, ADMIN);
+  eq([(await equip(A, 'finisher_blood_moon')).result.reason, (await wallet(A, 'buy', { kind: 'finisher', id: 'finisher_blood_moon' })).result.reason], ['not_owned', 'not_for_brass'], '140 안 산 연출은 못 끼고 · 탄피로는 못 산다');
+  const bought = [];
+  for (const itemId of ['finisher_blood_moon', 'finisher_gold_rush', 'finisher_reaper_scythe']) bought.push(await shop(A, 'buy', { itemId }));
+  eq(bought.map((r) => [r.result.ok, r.gold]), [[true, 950], [true, 500], [true, 0]], '140 400 · 450 · 500 골드 불릿');
+  eq([bought[2].unlocked, bought[2].wallet.owned.finisher, bought[2].wallet.brass], [['finisher_blood_moon', 'finisher_gold_rush', 'finisher_reaper_scythe'], ['default', 'finisher_blood_moon', 'finisher_gold_rush', 'finisher_reaper_scythe'], 300], '140 unlocked_items 에 영구 기록 + 지갑의 보유 목록');
+  eq([(await shop(A, 'buy', { itemId: 'finisher_gold_rush' })).result.reason, (await shop(B, 'buy', { itemId: 'finisher_gold_rush' })).result.reason, (await equip(B, 'finisher_gold_rush')).result.reason, (await equip(B, 'nope')).result.reason], ['owned', 'short', 'not_owned', 'unknown'], '140 다시 사지 않고 · 남이 산 것 · 모르는 id 는 못 낀다');
+  const worn = await equip(A, 'finisher_blood_moon');
+  eq([worn.result.ok, worn.wallet.equipped.finisher, worn.wallet.equipped.gun], [true, 'finisher_blood_moon', 'steel'], '141 장착은 equipped.finisher 칸 (총은 그대로)');
+
+  // 매칭: 양쪽의 finisherId (보낸 값은 무시)
+  const room = await A.call('create_private_room', { profile: {} });
+  await B.call('join_private_room', { code: room.code, profile: { finisherId: 'finisher_reaper_scythe', cosmetics: { finisher: 'finisher_gold_rush' } } });
+  const [seenByA, seenByB] = await Promise.all([A, B].map((who) => who.waitFor('match_found', (m) => m.code === room.code)));
+  eq([seenByA.myProfile.finisherId, seenByA.opponent.profile.finisherId, seenByB.myProfile.finisherId, seenByB.opponent.profile.finisherId], ['finisher_blood_moon', 'default', 'default', 'finisher_blood_moon'], '141 양쪽의 finisherId (안 산 것을 보낸 B 는 default)');
+  await A.call('surrender');
+  await B.waitFor('game_over', (m) => m.code === room.code);
+
+  // 방을 만들고 기다리는 사이 바꾼 장착도 판이 시작될 때의 값으로
+  const waiting = await A.call('create_private_room', { profile: {} });
+  await equip(A, 'finisher_reaper_scythe');
+  await B.call('join_private_room', { code: waiting.code, profile: {} });
+  eq((await B.waitFor('match_found', (m) => m.code === waiting.code)).opponent.profile.finisherId, 'finisher_reaper_scythe', '141 판이 시작될 때의 장착값');
+  await A.call('surrender');
+  await server.stop();
+
+  eq([profileOf({ data: {} }, { finisherId: 'finisher_gold_rush' }).finisherId, profileOf({ data: { user: { nickname: '지갑없음', rec: { nickname: '지갑없음' } } } }, { finisherId: 'finisher_gold_rush' }).finisherId], ['default', 'default'], '142 게스트 · 서버 지갑이 없는 계정은 default');
+
+  // ── DB: FINISHER_SQL 실행 전에도 장착은 되고, 실행하면 finisher_id 에 같이 적는다 ──
+  const id = randomUUID();
+  const db = fakeSupabase([{ user_id: id, username: 'finisher', password_hash: await hashPassword(PASSWORD), nickname: '디비연출', wins: 0, losses: 0, streak: 0, max_streak: 0, mmr: 1000, shells: 300, unlocked_skins: { gun: ['steel'], table: ['obsidian'] }, equipped_skin: { gun: 'steel', table: 'obsidian' }, attendance_days: 0, last_checkin_date: null, emergency_date: null, emergency_count: 0, wallet_extra: {}, gold_bullets: 900 }], { finisherColumn: false });
+  const errors = [];
+  const dbServer = testServer({ quiet: true, onError: (err) => errors.push(err), supabaseClient: db, authSecret: 'test-secret', accountRecheckMs: 0 });
+  const dbPort = await dbServer.start(0, '127.0.0.1');
+  const dapi = apiOf(dbPort);
+  const login = await dapi('login', { username: 'finisher', password: PASSWORD });
+  const who = { account: { token: login.token } };
+  const row = () => db.table.get(id);
+  const dbEquip = (finisher) => dapi('wallet', { token: login.token, action: 'equip', kind: 'finisher', id: finisher });
+  await shopApi(dbPort)(who, 'buy', { itemId: 'finisher_gold_rush' });
+  const before = await dbEquip('finisher_gold_rush');
+  await dbServer.users.ready(id);
+  eq([before.result.ok, row().equipped_skin.finisher, row().unlocked_skins.finisher, 'finisher_id' in row(), dbServer.stats().finisherReady, dbServer.stats().gunSkinReady], [true, 'finisher_gold_rush', ['default', 'finisher_gold_rush'], false, false, true], '143 컬럼이 없어도 equipped_skin 에 저장 (총기 스킨 칸은 따로 켜진다)');
+  ok(errors.some((e) => e.message.includes(FINISHER_SQL)), '143 서버 로그에 실행할 SQL(FINISHER_SQL)');
+  db.addFinisherColumn();
+  await dbEquip('default');
+  await dbServer.users.ready(id);
+  eq([row().finisher_id, row().equipped_skin.finisher, dbServer.stats().finisherReady], ['default', 'default', true], '144 SQL 을 실행하면 재시작 없이');
+  await dbEquip('finisher_gold_rush');
+  await dbServer.users.ready(id);
+  eq([row().finisher_id, row().gun_skin_id, row().unlocked_items], ['finisher_gold_rush', 'default', ['finisher_gold_rush']], '144 장착 연출을 finisher_id 에도');
+  const joined = await dapi('signup', { username: 'fnnew001', password: PASSWORD, nickname: '새연출가' });
+  await dbServer.users.ready(joined.user_id);
+  eq([db.table.get(joined.user_id)?.finisher_id, db.table.get(joined.user_id)?.equipped_skin.finisher], ['default', 'default'], '144 새 계정은 default');
+  await dbServer.stop();
+
+  const sql = readFileSync(new URL('../sql/finisher.sql', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  ok(sql.includes(FINISHER_SQL) && /add column if not exists finisher_id text not null default 'default'/.test(FINISHER_SQL), '145 FINISHER_SQL = sql/finisher.sql (기본값 default)');
+}
+
 try {
   await phase1();
   await phase2();
@@ -2099,6 +2175,7 @@ try {
   await phase18();
   await phase19();
   await phase20();
+  await phase21();
 } catch (err) {
   fails.push(`테스트 중단: ${err.message}`);
   console.log(`  ✗ 테스트 중단: ${err.stack ?? err.message}`);

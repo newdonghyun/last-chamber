@@ -20,6 +20,7 @@
  *   클릭(playClick)    화면 조작용 '딸깍' (0.06초 · 음정 없음).
  *   총기 스킨(GUN_VOICES) 크롬 실버 · 황금 피스메이커 · 사신의 리볼버는 격발 · 약실 소리가 다르다: playGunshot({ skin }) · playReload({ skin }) — 녹음의 높낮이를 바꾸고 전용 겹을 얹는다.
  *                      상점의 [사운드 미리듣기]는 previewGun(skin) (약실 회전 → 격발, 잠금 1 만). 다른 총과 기본 총의 소리는 그대로.
+ *   킬 연출(FINISHER_SOUNDS) 블러드 문(저음 임팩트 + 잔향) · 골드 러시(동전 팡파르) · 사신의 심판(참격 + 서브베이스 드롭): playFinisher(id). 결정타에서만 난다.
  *   그 밖의 소리도 길게 울리는 고음은 없다: 배경 소리는 1kHz 미만, 장전 '철컥'의 금속 울림은 0.06초 이하, 총성의 2kHz 위 금속 클릭은 0.015초뿐 (tests/sound.test.mjs 가 지킨다).
  * - 배경 앰비언트(startAmbient)는 음악이 아니라 저음 드론·실내 소음·전등 험·드문 먼 소리를 합성해 까는 소리 바닥이다.
  *   setTension(0~1)으로 긴장도에 따라 서서히 커지고, duckAmbient()는 총성 때 잠깐 낮춘다.
@@ -228,6 +229,47 @@ const voiceCurve = () => curveOf((u) => { // 입력은 절반으로 줄여 들�
 });
 const shifted = (layers, by) => (by ? layers.map((layer) => ({ ...layer, at: (layer.at ?? 0) + by })) : layers);
 
+// ───────── 킬 연출의 소리 (연출 길이 1.3초 — src/ui/finisherFx.js 의 장면에 맞춘다) ─────────
+// 동전 · 탄피 하나가 부딪는 '짤랑': 정수배가 아닌 두 음 + 접촉음
+const coinPing = (at, freq, peak) => [
+  { at, osc: 'sine', freq, peak, attack: 0.001, decay: 0.12 },
+  { at, osc: 'sine', freq: freq * 1.52, peak: peak * 0.55, attack: 0.001, decay: 0.075 },
+  { at, filters: [['bandpass', Math.min(9000, freq * 1.9), 6]], peak: peak * 6, attack: 0.0005, decay: 0.014 },
+];
+const FINISHER_SOUNDS = Object.freeze({
+  finisher_blood_moon: () => [ // 묵직한 저음 임팩트 + 날카롭게 남는 잔향
+    { osc: 'sine', freq: 80, to: 31, glide: 0.5, peak: 0.6, attack: 0.004, decay: 1.05 },
+    { osc: 'triangle', freq: 160, to: 62, glide: 0.45, shape: true, peak: 0.1, attack: 0.004, decay: 0.7 },
+    { filters: [['lowpass', 1100, 0.8, 90, 0.5]], peak: 0.62, attack: 0.002, decay: 0.62 },
+    { filters: [['bandpass', 2600, 1.2]], peak: 0.7, attack: 0.002, decay: 0.1 },
+    { at: 0.03, filters: [['bandpass', 1500, 1.6, 600, 0.9]], peak: 0.24, attack: 0.04, decay: 0.95 }, // 울려 퍼지는 꼬리
+    // 불협한 쇳소리 세 음
+    { at: 0.02, osc: 'sine', freq: 1865, peak: 0.12, attack: 0.004, decay: 1.2 },
+    { at: 0.02, osc: 'sine', freq: 2637, peak: 0.09, attack: 0.004, decay: 0.95 },
+    { at: 0.02, osc: 'sine', freq: 3729, peak: 0.065, attack: 0.004, decay: 0.7 },
+    { at: 0.03, filters: [['bandpass', 4300, 14]], peak: 1.3, attack: 0.01, decay: 1 },
+    { at: 0.34, osc: 'sine', freq: 62, to: 34, glide: 0.22, peak: 0.34, attack: 0.006, decay: 0.4 }, // 늦게 닿는 두 번째 '쿵'
+  ],
+  finisher_gold_rush: () => [ // 황금 섬광 '펑' → 화음 팡파르 → 쏟아지는 동전 · 탄피
+    { filters: [['highpass', 2400, 0.7]], peak: 0.42, attack: 0.002, decay: 0.22 },
+    { osc: 'sine', freq: 120, to: 52, glide: 0.18, peak: 0.32, attack: 0.003, decay: 0.28 },
+    ...[523.25, 659.25, 783.99, 1046.5].flatMap((freq, i) => [ // 도 - 미 - 솔 - 높은 도
+      { at: 0.03 + i * 0.085, osc: 'triangle', freq, peak: 0.13, attack: 0.012, decay: i === 3 ? 0.95 : 0.5 },
+      { at: 0.03 + i * 0.085, osc: 'sawtooth', freq: freq * 1.004, filters: [['lowpass', 2600, 0.7]], peak: 0.045, attack: 0.016, decay: i === 3 ? 0.8 : 0.4 },
+    ]),
+    ...Array.from({ length: 30 }, (_, i) => coinPing(0.09 + i * 0.033 + (i % 3) * 0.008, 2400 + ((i * 977) % 2600), 0.06 * (1 - i * 0.017))).flat(),
+  ],
+  finisher_reaper_scythe: () => [ // 낫을 치켜드는 바람 → 공기를 가르는 참격 → 심장이 멎는 서브베이스 드롭
+    { filters: [['bandpass', 500, 1.4, 1900, 0.18]], peak: 0.35, attack: 0.12, decay: 0.07 },
+    { at: 0.17, filters: [['bandpass', 7200, 1.1, 900, 0.2]], peak: 1.5, attack: 0.035, decay: 0.2 },
+    { at: 0.2, filters: [['highpass', 5200, 0.8]], peak: 0.36, attack: 0.004, decay: 0.09 },
+    { at: 0.2, osc: 'sine', freq: 5400, to: 3900, glide: 0.24, peak: 0.045, attack: 0.002, decay: 0.34 },
+    { at: 0.3, osc: 'sine', freq: 112, to: 25, glide: 0.8, peak: 0.66, attack: 0.02, decay: 1 },
+    { at: 0.3, osc: 'triangle', freq: 224, to: 50, glide: 0.7, shape: true, peak: 0.075, attack: 0.02, decay: 0.7 },
+    ...beat(0.92, 52, 0.5), // 마지막 박동 하나
+  ],
+});
+
 const curveOf = (fn, n = 1024) => Float32Array.from({ length: n }, (_, i) => fn((i / (n - 1)) * 2 - 1)); // 입력 −1~1 → 출력 (WaveShaper 곡선)
 const softClipCurve = () => curveOf((x) => Math.tanh(GUN_CLIP_DRIVE * x) / Math.tanh(GUN_CLIP_DRIVE));
 const pageHidden = () => globalThis.document?.hidden === true; // 탭이 가려졌다 (화면 잠금 · 탭 내림 · 다른 앱) — 브라우저가 알려 주는 값
@@ -378,7 +420,7 @@ export class SoundEngine {
   }
 
   // 녹음 재생: 화면 밖 · 닫힘이면 나지 않는 것은 합성음과 같다 → 남은 길이(초)
-  #playShot(double, voice = null, delay = 0) {
+  #playShot(double, voice = null, delay = 0, limited = false) {
     const ctx = this.#ready();
     if (!ctx) return 0;
     const { buffer, offset, gain } = this.#shot;
@@ -389,7 +431,7 @@ export class SoundEngine {
     const amp = ctx.createGain();
     amp.gain.value = gain * (double ? SHOT_DOUBLE.gain : 1) * (voice?.gain ?? 1);
     src.connect(amp);
-    amp.connect(voice ? this.#voiceBus : this.#master); // 음량 · 음소거 · 화면 밖 무음은 마스터가
+    amp.connect(voice || limited ? this.#voiceBus : this.#master); // 음량 · 음소거 · 화면 밖 무음은 마스터가
     src.start(ctx.currentTime + 0.005 + delay, offset);
     this.#track(src);
     return delay + (buffer.duration - offset) / rate;
@@ -789,15 +831,16 @@ export class SoundEngine {
    *    직접음은 0.2초 안(더블샷 0.3초)에 지수 감쇠로 −80dB 까지 떨어지고, 그 뒤에는 어두운 방 울림만 0.65초까지 남는다 (멜로디 · '띠딩' 같은 꼬리 없음).
    *    저음(100Hz 이하)은 폰 스피커에서 거의 안 나오므로 포화시킨 배음과 클릭 · 폭발 노이즈가 존재감을 맡는다. → 소리가 끝날 때까지의 시간(초)
    *    skin = 지금 보이는 총기 스킨 id — 전용 소리가 있는 총(GUN_VOICES)이면 그 소리로.
+   *    kill = 킬 연출 소리가 곧 겹치는 결정타 — 녹음을 같은 리미터로 보낸다.
    */
-  playGunshot({ double = false, skin } = {}) {
+  playGunshot({ double = false, skin, kill = false } = {}) {
     if (!this.#inGame) return 0; // 잠금 2
-    return this.#gunshot(double, GUN_VOICES[skin] ?? null);
+    return this.#gunshot(double, GUN_VOICES[skin] ?? null, 0, kill);
   }
 
-  #gunshot(double, voice, delay = 0) {
+  #gunshot(double, voice, delay = 0, limited = false) {
     if (this.#shot) { // 실탄 녹음
-      const sample = this.#playShot(double, voice, delay);
+      const sample = this.#playShot(double, voice, delay, limited);
       if (!sample || !voice) return sample;
       return Math.max(sample, this.#play(shifted(voice.shot(), delay).map((layer) => ({ ...layer, out: this.#voiceBus }))));
     }
@@ -848,6 +891,25 @@ export class SoundEngine {
    * 다시 부르면 앞의 미리듣기는 끊는다. → 끝날 때까지의 시간(초), 낼 수 없으면 0
    */
   previewGun(skin) {
+    return this.#solo(() => {
+      const spin = this.playReload({ skin });
+      return Math.max(spin, this.#gunshot(false, GUN_VOICES[skin] ?? null, spin + 0.12));
+    });
+  }
+
+  /**
+   * 킬 연출의 소리 (id = 킬 연출). 대전의 결정타와 상점 [미리보기]에서 같이 쓰므로 잠금 1 만 건다 (게임 화면 확인은 부르는 쪽).
+   * 전용 소리가 없는 기본 처형은 원래의 총성 (미리보기용). → 끝날 때까지의 시간(초), 낼 수 없으면 0
+   */
+  playFinisher(id) {
+    const layers = FINISHER_SOUNDS[id];
+    return this.#solo(() => (layers
+      ? this.#play(layers().map((layer) => ({ ...layer, out: this.#voiceBus }))) // 겹친 총성의 꼬리와 함께 넘치지 않게 리미터를 지난다
+      : this.#gunshot(false, null)));
+  }
+
+  // 미리 듣기 · 결정타처럼 혼자 들려야 하는 소리: 앞서 이렇게 예약한 것은 끊고 새로
+  #solo(schedule) {
     if (!this.#ready()) return 0;
     for (const src of this.#previewing) {
       if (!this.#voices.delete(src)) continue;
@@ -858,10 +920,9 @@ export class SoundEngine {
       }
     }
     const before = new Set(this.#voices);
-    const spin = this.playReload({ skin });
-    const shot = this.#gunshot(false, GUN_VOICES[skin] ?? null, spin + 0.12);
+    const seconds = schedule();
     this.#previewing = [...this.#voices].filter((src) => !before.has(src));
-    return Math.max(spin, shot);
+    return seconds;
   }
 
   /**

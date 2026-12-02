@@ -22,6 +22,8 @@ import { checkNewNickname, nicknameKey } from '../src/engine/nicknameRules.js';
 import { AVATARS, AVATAR_IDS, DEFAULT_AVATAR_ID, BIO_MAX, checkBio, cleanBio, cleanAvatarId, FRAMES, FRAME_IDS, cleanFrameId, cleanUnlocked, findCosmetic, goalProgress, ownsCosmetic } from '../src/engine/profileRules.js';
 import { GOLD_PACKS } from '../src/engine/goldPacks.js';
 import { GOLD_SKINS, toGunSkinId, fromGunSkinId } from '../src/engine/goldSkins.js';
+import { DEFAULT_FINISHER_ID, isKillShot } from '../src/engine/finishers.js';
+import { FINISHER_MS, finisherMarkup, finisherThumb, createFinisherPlayer } from '../src/ui/finisherFx.js';
 import { EMOTES, EMOTE_PACKS, EMOTE_SHOW_MS, EMOTE_COOLDOWN_MS, findEmote, ownsEmote } from '../src/engine/emotes.js';
 import { emoteMarkup, EMOTE_DEFS } from '../src/ui/emoteArt.js';
 import { GUN_ART, GUN_ART_DEFS } from '../src/ui/gunArt.js';
@@ -31,7 +33,8 @@ import { updateProfile, shopCall, preparePayment } from '../src/ui/accountApi.js
 import { VERSUS_MS, versusRecord } from '../src/ui/versus.js';
 import { myStanding, rememberStanding, rankText, rateText, topRank } from '../src/ui/myStanding.js';
 import { fetchStanding } from '../src/ui/accountApi.js';
-import { CHEST_ITEMS, chestOdds, buildVirtualLadder, getItem } from '../src/ui/storeData.js';
+import { CHEST_ITEMS, chestOdds, buildVirtualLadder, getItem, FINISHERS, DEFAULT_ID } from '../src/ui/storeData.js';
+import { GameEngine } from '../src/engine/gameEngine.js';
 import { PlayerProfile, STORAGE_KEY, MMR as CLIENT_MMR, REWARD } from '../src/ui/storeData.js';
 import { parseInviteCode, buildInviteLink, rememberInvite, peekInvite, clearInvite, cleanInviteUrl, captureInvite, INVITE_KEY } from '../src/ui/invite.js';
 import { retryUntil } from '../src/ui/wake.js';
@@ -362,7 +365,7 @@ function memoryStorage(initial = {}) {
   ok(/async function endGame\([\s\S]{0,1800}?sound\.setInGame\(false\)/.test(app), '8 결과 화면에서 잠금을 다시 닫는다');
   ok(/setInGame\(false\)/.test(app.match(/function leaveAiGame\([^)]*\) \{[\s\S]*?\n\}\n/)?.[0] ?? ''), '8 AI 나가기에서도 잠금을 다시 닫는다');
   ok(/const gameSoundOk = \(token = gameId\) => onGameScreen\(token\) && documentFocused\(\)/.test(app) && /const gameSfx = \(play, token = gameId\) => \{ if \(gameSoundOk\(token\)\) play\(\); \}/.test(app), '8 게임 효과음 가드: 같은 판의 게임 화면 + 창 포커스');
-  ok(/if \(documentFocused\(\)\) \{[\s\S]{0,80}sound\.playGunshot\(\{ double: result\.damage > 1, skin: shownGun\(\) \}\)/.test(app) && /sound\.playBlank\(\)/.test(app), '8 총성도 포커스가 있을 때만');
+  ok(/if \(documentFocused\(\)\) \{[\s\S]{0,80}sound\.playGunshot\(\{ double: result\.damage > 1, skin: shownGun\(\), kill: Boolean\(kill\) \}\)/.test(app) && /sound\.playBlank\(\)/.test(app), '8 총성도 포커스가 있을 때만');
   ok(!/setTimeout\(\(\) => \(kind === 'item' \? sound\./.test(app) && /setTimeout\(\(\) => gameSfx\(/.test(app), '8 예약한 도발 효과음도 울리는 시점에 다시 가드 (판이 끝난 뒤에 새지 않는다)');
   // 게임 전용 소리 호출은 가드(gameSfx · onGameScreen · gameSoundOk) 안에서만 — 직접 호출 줄 수를 고정해 새 호출이 가드 없이 늘어나는 것을 잡는다
   const direct = app.split('\n').filter((l) => /sound\.(playGunshot|playDamage|playHeartbeat)\(/.test(l) && !/gameSfx\(/.test(l)).length;
@@ -829,7 +832,7 @@ function memoryStorage(initial = {}) {
   ok(!/title-btn|result-brass|i-brass/.test(result), '16 상자 버튼 · 탄피 아이콘 같은 장식은 없다');
   eq(['reward-lines', 'reward-streak', 'reward-mode', 'reward-rank', 'title-result', '획득 탄피'].filter((id) => html.includes(id)), [], '16 긴 설명 · 장식 문구는 없다');
   ok(!/SURVIVED|GAME<span>OVER|PLAY AGAIN/.test(app) && /setText\(el\.resultTitle, won \? 'VICTORY' : 'DEFEAT'\)/.test(fn('showResult')), '16 승패는 영문 타이틀로만');
-  ok(!/headline\([^\n]*'VICTORY'/.test(fn('endGame')) && /await wait\(RESULT_BEAT_MS\)/.test(fn('endGame')) && !/el\.title\.showModal/.test(fn('endGame')), '16 판이 끝나면 타이틀 창을 열지 않고, 승패 글자는 오버레이 한 번만');
+  ok(!/headline\([^\n]*'VICTORY'/.test(fn('endGame')) && /await wait\(killedIn === token \? KILL_BEAT_MS : RESULT_BEAT_MS\)/.test(fn('endGame')) && !/el\.title\.showModal/.test(fn('endGame')), '16 판이 끝나면 타이틀 창을 열지 않고, 승패 글자는 오버레이 한 번만');
   ok(/\.result\.is-win \.result-title \{ color: #E5C158; \}/.test(css) && /\.result\.is-lose \.result-title \{ color: #C94A4A; \}/.test(css) && /rgba\(0, 0, 0, \.75\);\n  -webkit-backdrop-filter: blur\(4px\);\n  backdrop-filter: blur\(4px\);/.test(css) && /letter-spacing: \.35em;/.test(css) && !/is-result[^-]/.test(css), '16 승 · 패 색, 어둠 + 블러, 넓은 자간');
   ok(/body\.is-result-open [^{]*\{ animation-play-state: paused !important; \}/.test(css.replace(/,\n/g, ', ')) && /classList\.add\('is-result-open'\)/.test(fn('showResult')) && /classList\.remove\('is-result-open'\)/.test(fn('closeResult')), '16 블러 뒤의 판 화면은 멈춰 둔다 (깜빡임 방지)');
   ok(app.includes('const net = outcome.total + (outcome.refunded ?? 0) - fee;') && /tweenNumber\(el\.rewardTotal, 0, net, \{ format: shellText/.test(fn('showReward')), '16 탄피는 참가비 · 환불을 반영한 증감');
@@ -890,7 +893,7 @@ function memoryStorage(initial = {}) {
   ok(editor.indexOf("['shop', '상점'") < editor.indexOf("['achievement',") && editor.indexOf("['achievement',") < editor.indexOf("['free', '기본 제공']"), '17 상점 구역이 맨 위 (스크롤 없이 보인다)');
   ok(html.includes('id="btn-store-cosmetics"') && /closest\('#btn-store-cosmetics'\)[\s\S]{0,200}?lastchamber:edit-profile/.test(app), '17 무기고에서 아바타 · 프레임 상점으로');
   const premium5 = GOLD_SKINS.map((s) => [s.id, getItem(s.kind, s.id)?.price.gold === s.price]);
-  eq(premium5, [['gun_chrome', true], ['gun_gold', true], ['gun_reaper', true], ['gun_inferno', true], ['gun_nebula', true], ['gun_dragon', true], ['table_lava', true], ['table_marble', true]], '17 골드 전용 총 6 · 테이블 2 (서버와 같은 가격)');
+  eq(premium5, [['gun_chrome', true], ['gun_gold', true], ['gun_reaper', true], ['gun_inferno', true], ['gun_nebula', true], ['gun_dragon', true], ['table_lava', true], ['table_marble', true], ['finisher_blood_moon', true], ['finisher_gold_rush', true], ['finisher_reaper_scythe', true]], '17 골드 전용 총 6 · 테이블 2 · 킬 연출 3 (서버와 같은 가격)');
   // 리볼버 총기 스킨: 기본 1 + 골드 3
   eq(['steel', 'gun_chrome', 'gun_gold', 'gun_reaper'].map((id) => [getItem('gun', id).name, getItem('gun', id).price.gold ?? 0]), [['기본 리볼버', 0], ['크롬 실버', 250], ['황금 피스메이커', 350], ['사신의 리볼버', 450]], '19 총기 스킨 4종과 가격');
   eq([toGunSkinId('steel'), toGunSkinId('gun_gold'), toGunSkinId(null), fromGunSkinId('default'), fromGunSkinId('gun_reaper'), fromGunSkinId(undefined)], ['default', 'gun_gold', 'default', 'steel', 'gun_reaper', 'steel'], "19 gun_skin_id: 'default' = 기본 총");
@@ -899,7 +902,7 @@ function memoryStorage(initial = {}) {
   const pvpSource = read('../src/ui/pvpSession.js');
   ok(pvpSource.includes("const gun = typeof p.gunSkinId === 'string' ? fromGunSkinId(p.gunSkinId) : c.gun;") && /gun: getItem\(KIND\.GUN, gun\) \? gun : DEFAULT_ID\[KIND\.GUN\],/.test(pvpSource), '19 상대 총은 gunSkinId · 모르는 값은 기본');
   const shopTab = read('../src/ui/profileEditor.js');
-  ok(shopTab.includes('id="pe-tab-gun"') && shopTab.includes("hear.textContent = '♪ 사운드 미리듣기';") && shopTab.includes('await sharedWallet().equip(KIND.GUN, picked.gun)'), '19 상점 [총기 스킨] 탭: 미리듣기 · 저장하면 지갑에 장착');
+  ok(shopTab.includes('id="pe-tab-gun"') && shopTab.includes("demo: '♪ 사운드 미리듣기'") && shopTab.includes('await sharedWallet().equip(kind, picked[kind])'), '19 상점 [총기 스킨] 탭: 미리듣기 · 저장하면 지갑에 장착');
   ok(app.includes("window.addEventListener('lastchamber:gun-preview'") && app.includes('sound.previewGun(item.id)'), '19 그림 · 미리듣기는 app.js 가 처리');
   ok(html.includes('id="gunplate-foe"') && html.includes('id="gunplate-me"') && /\.gunplate \{[^}]*pointer-events: none;/.test(read('../style.css')), '19 테이블 위 · 아래의 총 이름표 (누르는 것을 막지 않는다)');
   const local = new PlayerProfile({ storage: mem2() });
@@ -949,6 +952,105 @@ function memoryStorage(initial = {}) {
   ok(html.indexOf('id="emote-foe"') > html.indexOf('class="dealer-row"') && html.indexOf('id="emote-foe"') < html.indexOf('class="dealer-portrait"') && /\.emote-bubble\.is-foe \{ left: 0; top: calc\(100% \+ 6px\);/.test(css), '18 상대 말풍선은 초상 아래 (체력 · 이름을 가리지 않는다)');
   const editor = read('../src/ui/profileEditor.js');
   ok(editor.includes('id="pe-tab-emote"') && /const KINDS = Object\.freeze\(\{ avatar: AVATARS, frame: FRAMES, emote: EMOTE_ITEMS \}\);/.test(editor) && editor.includes('findEmotePack(findEmote(picked.emote).pack)'), '18 상점의 이모티콘 탭 · 팩 단위 구매');
+}
+
+// ───────── 20. 킬 연출 (피니시 이펙트) ─────────
+{
+  const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const app = read('../src/ui/app.js');
+  const css = read('../src/ui/finishers.css');
+  const html = read('../index.html');
+  const IDS = ['finisher_blood_moon', 'finisher_gold_rush', 'finisher_reaper_scythe'];
+
+  // 카탈로그 · 지갑의 칸
+  eq(FINISHERS.map((f) => [f.id, f.name, f.price.gold ?? 0]), [['default', '기본 처형', 0], ['finisher_blood_moon', '블러드 문 처형', 400], ['finisher_gold_rush', '골드 러시 처형', 450], ['finisher_reaper_scythe', '사신의 심판', 500]], '20 킬 연출 4종과 가격');
+  const mem3 = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)) }; };
+  const fresh = new PlayerProfile({ storage: mem3() });
+  eq([DEFAULT_ID.finisher, DEFAULT_FINISHER_ID, fresh.equippedId('finisher'), fresh.owns('finisher', 'default')], ['default', 'default', 'default', true], '20 기본 처형은 누구나 · 처음부터 장착');
+  const old = mem3();
+  old.setItem(STORAGE_KEY, JSON.stringify({ v: 5, owned: { gun: ['steel'], table: ['obsidian'] }, equipped: { gun: 'steel', table: 'obsidian', finisher: 'finisher_gold_rush' } }));
+  eq(new PlayerProfile({ storage: old }).equippedId('finisher'), 'default', '20 갖지 않은 연출은 장착되지 않는다 · 예전 저장값은 기본 처형');
+  eq(cleanUnlocked(['finisher_blood_moon', 'finisher_x']), ['finisher_blood_moon'], '20 해금 기록에는 아는 연출 id 만');
+
+  // 결정타 판정: 실제 엔진으로 400판 — 마지막 격발이 상대를 맞힌 때만, 자폭 · 라운드만 끝낸 격발은 아니다
+  const seeded = (seed) => { let s = seed; return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; };
+  let kills = 0;
+  let suicides = 0;
+  const wrong = [];
+  for (let game = 1; game <= 400; game += 1) {
+    const rng = seeded(game * 7919);
+    const engine = new GameEngine({ players: ['a', 'b'], rng });
+    for (let turn = 0; turn < 300 && !engine.getPublicState('a').winner; turn += 1) {
+      const shooter = engine.getPublicState('a').turn.isMine ? 'a' : 'b';
+      const target = rng() < 0.65 ? 'opponent' : 'self';
+      const result = engine.shoot(shooter, target);
+      const kill = isKillShot({ shooter, target, shell: result.shell, log: result.events });
+      const { winner } = engine.getPublicState('a');
+      const expected = winner === shooter && target === 'opponent';
+      if (kill !== expected) wrong.push(`${game}:${turn}`);
+      if (kill) kills += 1;
+      if (winner && target === 'self') suicides += 1;
+    }
+  }
+  ok(wrong.length === 0 && kills > 100 && suicides > 40, `20 결정타 = 상대를 맞혀 승부를 끝낸 실탄만 (결정타 ${kills} · 자폭 ${suicides} · 어긋남 ${wrong.length})`);
+  const log = [{ type: 'SHOT' }, { type: 'TURN' }, { type: 'SHOT' }, { type: 'GAME_OVER', winner: 'a' }];
+  eq([isKillShot({ shooter: 'a', target: 'opponent', shell: 'LIVE', log }), isKillShot({ shooter: 'a', target: 'opponent', shell: 'BLANK', log: log.slice(2) }), isKillShot({ shooter: 'a', target: 'opponent', shell: 'LIVE', log: undefined })], [false, false, false], '20 뒤에 이어진 다른 격발의 승부는 이 격발의 것이 아니다');
+
+  // 화면: 마크업 · 썸네일 · 규칙
+  ok(IDS.every((id) => finisherMarkup(id).length > 1500 && finisherMarkup(id) === finisherMarkup(id) && !/undefined|NaN|<filter|filter=|<script/.test(finisherMarkup(id) + finisherThumb(id)) && finisherThumb(id).startsWith('<svg')), '20 세 연출의 그림 (늘 같은 모양 · 필터 없음) + 상점 정지 그림');
+  eq([finisherMarkup('nope'), finisherThumb('nope'), finisherMarkup('default').includes('fn-impact')], ['', '', true], '20 모르는 id 는 아무것도 · 기본 처형은 미리보기용 섬광');
+  const blood = finisherMarkup('finisher_blood_moon');
+  const gold = finisherMarkup('finisher_gold_rush');
+  ok(blood.includes('class="fn-moon"') && (blood.match(/class="fn-splat"/g) ?? []).length >= 5 && (gold.match(/fn-p is-casing/g) ?? []).length >= 20 && (gold.match(/fn-p is-chip/g) ?? []).length >= 15 && finisherMarkup('finisher_reaper_scythe').includes('class="fn-scythe"') && finisherMarkup('finisher_reaper_scythe').includes('class="fn-black"'), '20 붉은 달 · 핏자국 / 탄피 · 칩 / 낫 · 암전');
+  ok(FINISHER_MS === 1300 && css.includes('--fn-ms: 1300ms;') && /\.finisher \{[^}]*pointer-events: none;/.test(css) && /\.finisher \* \{ pointer-events: none; \}/.test(css), '20 1.3초 · 누르는 것을 막지 않는다');
+  const rules = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  ok(!/(^|[^-])filter\s*:|backdrop-filter|infinite/.test(rules), '20 filter · backdrop-filter · 무한 애니메이션 없음');
+  ok(html.includes('./src/ui/finishers.css'), '20 index.html 이 모양을 부른다');
+
+  // 재생기: 1.3초 뒤 걷힌다 · 다시 부르거나 stop() 하면 바로 · 흔들림은 사신의 심판만 · 모션 줄이기에서는 흔들지 않는다
+  const element = () => { const set = new Set(); return { classList: { add: (c) => set.add(c), remove: (c) => set.delete(c), has: (c) => set.has(c) }, offsetWidth: 0 }; };
+  const made = [];
+  const doc = {
+    body: { append: (n) => { n.on = true; } },
+    createElement: () => { const n = { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; }, remove() { this.on = false; }, showPopover() { this.top = true; } }; made.push(n); return n; },
+    querySelector: () => null,
+  };
+  const player = createFinisherPlayer({ doc });
+  const screen = element();
+  const t0 = performance.now();
+  const first = player.play('finisher_reaper_scythe', { shake: screen });
+  eq([made[0].on, made[0].top, made[0].attrs.popover, made[0].className, screen.classList.has('finisher-shake'), player.playing], [true, true, 'manual', 'finisher is-reaper', true, true], '20 화면 맨 위에 올리고 흔든다');
+  await first;
+  const took = performance.now() - t0;
+  ok(took >= 1250 && took < 2000 && !made[0].on && !screen.classList.has('finisher-shake') && !player.playing, `20 ${Math.round(took)}ms 뒤에 흔적 없이 걷힌다`);
+  const cut = player.play('finisher_blood_moon', { shake: screen });
+  ok(!screen.classList.has('finisher-shake'), '20 블러드 문은 흔들지 않는다');
+  const next = player.play('finisher_gold_rush');
+  await cut;
+  eq([made[1].on, made[2].on], [false, true], '20 새로 부르면 앞의 것은 바로 걷고');
+  player.stop();
+  await next;
+  eq([made[2].on, player.playing], [false, false], '20 stop() 이면 바로 (판을 나갈 때)');
+  const calm = createFinisherPlayer({ doc, reducedMotion: () => true });
+  const quiet = element();
+  const still = calm.play('finisher_reaper_scythe', { shake: quiet });
+  eq([made[3].className, quiet.classList.has('finisher-shake')], ['finisher is-reaper is-calm', false], '20 모션 줄이기: 흔들지 않고 정지 그림');
+  calm.stop();
+  await still;
+  const blind = await player.play('nope');
+  eq([blind, made.length], [undefined, 4], '20 모르는 id 는 아무것도 만들지 않는다');
+
+  // 연결
+  ok(/const kill = result\.shell === SHELL\.LIVE && onGameScreen\(token\) \? killEffect\(shooter, target, result\) : null;/.test(app) && /await wait\(FINISHER_LEAD_MS\);\s*\n\s*if \(token !== gameId\) return null;\s*\n\s*await playKill\(kill, token\);/.test(app) && app.includes('if (!kill) await wait(AFTERMATH_MS);'), '20 격발 순간에 연출 (슬로모션 · 여운 대신)');
+  ok(app.includes("const id = online ? (shooter === PLAYER ? pvpSelf() : pvpOpponent())?.finisherId : shooter === PLAYER ? gameFinisher : DEFAULT_FINISHER_ID;") && app.includes('gameFinisher = profile.equippedId(KIND.FINISHER);'), '20 승자의 연출 (PvP 는 서버가 보낸 값 · AI 딜러는 기본)');
+  ok(/gameSfx\(\(\) => sound\.playFinisher\(id\), token\);\s*\n\s*await finisher\.play\(id, \{ shake: el\.app \}\);/.test(app), '20 소리는 게임 화면 가드 안에서, 화면과 같이');
+  eq((app.match(/if \(killedIn !== gameId\) await headline\(/g) ?? []).length, 2, '20 연출 뒤에는 BANG · ROUND WON 자막 없이');
+  const body = (name) => app.match(new RegExp(`function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}\\n`))?.[0] ?? '';
+  eq(['startGame', 'backToTitle', 'leaveAiGame'].filter((name) => !body(name).includes('finisher.stop();')), [], '20 판을 시작 · 나갈 때 남은 연출을 걷는다');
+  ok(app.includes("window.addEventListener('lastchamber:finisher-preview'") && app.includes('sound.playFinisher(item.id)'), '20 상점 [미리보기]는 app.js 가 처리');
+  ok(read('../src/ui/pvpSession.js').includes('finisherId: getItem(KIND.FINISHER, p.finisherId) ? p.finisherId : DEFAULT_ID[KIND.FINISHER],'), '20 모르는 finisherId 는 기본');
+  const editor = read('../src/ui/profileEditor.js');
+  ok(editor.includes('id="pe-tab-finisher"') && editor.includes("const TABS = Object.freeze(['avatar', 'frame', 'gun', 'finisher', 'emote']);") && editor.includes("demo: '▶ 미리보기'") && editor.includes("new CustomEvent('lastchamber:finisher-preview'"), '20 상점 [킬 연출] 탭: 미리보기 · 저장하면 지갑에 장착');
 }
 
 const ms = Math.round(performance.now() - T0);

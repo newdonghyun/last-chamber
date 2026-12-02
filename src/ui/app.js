@@ -50,6 +50,8 @@ import { myLook, LOOK_CHANGED } from './myCard.js'; // 내 아바타 · 프레�
 import { openOnTap } from './rankerCard.js'; // 순위표에서 누른 유저의 프로필 창
 import { shopState, refreshShop, buyItem, SHOP_CHANGED } from './shopClient.js'; // 골드 불릿 전용 스킨
 import { installGunArt } from './gunArt.js'; // 골드 전용 총의 그림
+import { createFinisherPlayer } from './finisherFx.js'; // 킬 연출 (결정타 순간의 화면)
+import { DEFAULT_FINISHER_ID, isKillShot } from '../engine/finishers.js';
 import { createEmoteUi } from './emoteUi.js'; // 도발 이모티콘 (말풍선)
 import { findEmote } from '../engine/emotes.js';
 import { showVersus } from './versus.js'; // 매칭 성사(VS) 연출
@@ -63,6 +65,8 @@ const URGENT_MS = 5000; // 이 이하부터 타이머 경고 점멸
 const TENSION_MS = 400; // 격발 직전 심장박동 + 줌인
 const AFTERMATH_MS = 600; // 격발 후 연출 유지
 const SLOWMO_MS = 420; // 실탄이 나가는 순간의 슬로모션 (화염·반동·연기가 느리게, 화면은 총구 쪽으로 당겨짐)
+const FINISHER_LEAD_MS = 180; // 결정타: 총구 섬광이 터지는 것까지 보여 준 뒤 킬 연출
+const KILL_BEAT_MS = 150; // 킬 연출 뒤에는 뜸 들이지 않고 결과 화면
 const SOUND_KEY = 'lastchamber.sound'; // 소리 설정 저장 키 (localStorage)
 const AI_STEP_MS = 900; // 딜러 행동 간격
 const REVEAL_MS = 1500; // 장전 공개 오버레이 표시 시간
@@ -311,6 +315,8 @@ const emotes = createEmoteUi({
 });
 let engine = null;
 let gameLoadout = null; // 이번 판에 내가 든 { gun, table, flame }
+let gameFinisher = DEFAULT_FINISHER_ID; // 이번 판의 내 킬 연출 (AI 연습 — PvP 는 서버가 보낸 값)
+let killedIn = 0; // 킬 연출을 보여 준 판(token) — 뒤이은 BANG · ROUND WON 자막 없이 바로 결과로
 let online = false; // 실시간 PvP 판인가 — true 면 engine 은 pvpSession.js 의 원격 엔진이고 딜러 AI · 로컬 규칙은 돌지 않는다
 let animatedIdx = -1; // PvP: 총 연출(격발)을 이미 보여 준 마지막 SHOT 로그 위치 — 내 격발은 입력 때, 상대 격발은 로그 연출 때 보여 주므로 겹치지 않게
 let dealer = null;
@@ -373,6 +379,7 @@ const wait = async (ms) => {
   while (isPaused()) await sleep(120);
 };
 const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+const finisher = createFinisherPlayer({ reducedMotion });
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 // 받침 유무에 맞는 조사: josa('딜러', '이', '가') → '딜러가'
 const josa = (word, withFinal, withoutFinal) => {
@@ -687,6 +694,7 @@ function showReward(outcome) {
 /** 결과 → 타이틀(로비) */
 function backToTitle() {
   if (!el.title.open) el.title.showModal(); // 타이틀을 먼저 올려, 오버레이를 걷을 때 판 화면이 번쩍이지 않게
+  finisher.stop();
   pvpLeaveRematch(); // 재대결을 기다리던 연결을 놓는다
   closeResult();
   applyLoadout(profile.activeLoadout()); // 1판 체험이 끝났으면 장착해 둔 스킨으로 복귀
@@ -1742,7 +1750,10 @@ function startGame(pvp = false) { // pvp: 실시간 PvP 판 (pvpSession.js 가 �
   if (el.title.open) el.title.close();
   setSoundPanel(false);
   stopTimer();
+  finisher.stop();
+  killedIn = 0;
   gameLoadout = profile.beginGame(); // 이번 판의 총기·테이블 스킨 (광고로 예약한 체험 스킨은 이 판으로 소모)
+  gameFinisher = profile.equippedId(KIND.FINISHER);
   applyLoadout(gameLoadout);
   closeResult();
   syncTitleExtras();
@@ -1899,7 +1910,7 @@ async function endGame(s, token) {
   say(pick(won ? LINES.gameWon : LINES.gameLost));
   subtitle(surrendered ? (won ? '상대가 항복했다 — 당신의 승리' : '당신은 항복했다 — 상대의 승리') : won ? '딜러가 쓰러졌다 — 당신의 승리' : '당신이 쓰러졌다 — 딜러의 승리', won ? 'info' : 'danger');
   if (token === gameId) platform.triggerHaptic(won ? 'win' : 'lose'); // 승패 확정: 진동 1회 (승리 Medium · 패배 Heavy)
-  await wait(RESULT_BEAT_MS); // 마지막 장면을 잠깐 보여 주고 (승패 글자는 결과 오버레이 한 번만)
+  await wait(killedIn === token ? KILL_BEAT_MS : RESULT_BEAT_MS); // 마지막 장면을 잠깐 보여 주고 (승패 글자는 결과 오버레이 한 번만). 킬 연출 뒤에는 바로
   if (token !== gameId) return;
   showResult(won, outcome, outcome?.mode ?? (online ? 'friendly' : 'practice'));
   syncTitleExtras();
@@ -2059,6 +2070,7 @@ async function confirmLeave() {
 // AI 연습에서 나가기: 진행 중인 연출 · 타이머 · 딜러 턴을 토큰으로 끊고 타이틀로. 결과를 기록하지 않는다 (recordedGame 은 그대로 → 지급 · 전적 없음)
 function leaveAiGame() {
   ++gameId; // 이 판의 비동기 흐름(연출 · 딜러 턴 · 타이머)이 다음 확인에서 모두 멈춘다
+  finisher.stop();
   busy = true;
   setInMatch(false);
   stopTimer();
@@ -2195,6 +2207,25 @@ async function runAITurn(token) {
 
 // ───────── 격발 시퀀스 (플레이어·딜러 공용) ─────────
 
+// 이 격발이 승부를 끝냈으면 승자(쏜 사람)가 장착한 킬 연출 id, 아니면 null. 자기를 쏴서 진 판은 해당 없고, 기본 처형은 원래의 흐름 그대로라 null
+function killEffect(shooter, target, result) {
+  const log = result.events ?? (Number.isInteger(result.idx) ? engine.getLog(PLAYER, result.idx) : []);
+  if (!isKillShot({ shooter, target, shell: result.shell, log })) return null;
+  const id = online ? (shooter === PLAYER ? pvpSelf() : pvpOpponent())?.finisherId : shooter === PLAYER ? gameFinisher : DEFAULT_FINISHER_ID;
+  return id !== DEFAULT_FINISHER_ID && getItem(KIND.FINISHER, id) ? id : null;
+}
+
+// 승자의 연출을 이 화면에 (승자 · 패자 두 화면이 각자 부른다). 승부는 났으니 [항복] · [나가기]는 치운다
+async function playKill(id, token) {
+  killedIn = token;
+  setInMatch(false);
+  closeLeave();
+  stopTimer();
+  gameSfx(() => sound.playFinisher(id), token);
+  await finisher.play(id, { shake: el.app });
+  await wait(0); // 그사이 화면을 벗어났다면 돌아올 때까지
+}
+
 // known = PvP 에서 서버가 이미 확정한 격발 결과({ ok, shell, idx }) — 있으면 엔진을 부르지 않고 연출만 한다 (상대 · 시간 초과 격발)
 async function fireSequence(shooter, target, token, known = null) {
   const atDealer = (shooter === AI) === (target === 'self'); // 총구가 딜러(위)를 향하는가
@@ -2214,6 +2245,7 @@ async function fireSequence(shooter, target, token, known = null) {
   }
   if (Number.isInteger(result.idx)) animatedIdx = Math.max(animatedIdx, result.idx); // PvP: 이 격발의 총 연출은 지금 한다 (로그 연출에서 또 하지 않게)
   forget(); // 알고 있던 약실 탄은 방금 소모됨
+  const kill = result.shell === SHELL.LIVE && onGameScreen(token) ? killEffect(shooter, target, result) : null;
   if (result.shell === SHELL.LIVE) {
     const slow = !reducedMotion();
     if (slow) { // 슬로모션: 효과 배속(--slow)을 먼저 걸고 화면을 총구 쪽으로 당긴다 (격발 직전 줌인에서 이어짐)
@@ -2222,18 +2254,22 @@ async function fireSequence(shooter, target, token, known = null) {
     }
     if (onGameScreen(token)) { // 실제 게임 화면에서만 총성 · 진동
       if (documentFocused()) { // 포커스가 없으면 소리는 내지 않는다 (진동은 그대로)
-        sound.playGunshot({ double: result.damage > 1, skin: shownGun() }); // 더블샷은 저음 · 폭발이 더 크다 · 총마다 다른 소리
+        sound.playGunshot({ double: result.damage > 1, skin: shownGun(), kill: Boolean(kill) }); // 더블샷은 저음 · 폭발이 더 크다 · 총마다 다른 소리
         sound.playDamage();
         sound.duckAmbient(); // 배경음을 잠깐 낮춰 총성이 살게
       }
       platform.triggerHaptic(atDealer ? 'shot' : 'hit'); // 실탄 1회: 상대가 맞으면 실탄 발사(Medium) · 내가 맞으면 피격(Heavy) — 300ms 쿨타임으로 중복 수신도 한 번만
     }
     restartClasses([[el.gun, 'fire'], [el.app, 'shake-hard'], [el.flash, 'flash-red']]); // 강제 리플로우 1번으로 세 연출을 함께 시작
-    if (slow) await wait(SLOWMO_MS);
+    if (kill) { // 결정타: 슬로모션 대신 승자의 킬 연출
+      await wait(FINISHER_LEAD_MS);
+      if (token !== gameId) return null;
+      await playKill(kill, token);
+    } else if (slow) await wait(SLOWMO_MS);
   } else {
     gameSfx(() => sound.playBlank(), token); // 공포탄: 빈 쇳소리 '찰칵' + 공기 빠지는 소리만 (진동 없음)
   }
-  await wait(AFTERMATH_MS);
+  if (!kill) await wait(AFTERMATH_MS);
   el.gun.classList.remove('fire', 'aim-up', 'aim-down');
   el.app.classList.remove('shake-hard');
   el.flash.classList.remove('flash-red');
@@ -2312,7 +2348,7 @@ async function presentEntry(e, rest, index) {
       score.textContent = String(Number(score.textContent) + 1);
       say(pick(won ? LINES.roundWon : LINES.roundLost));
       subtitle(`라운드 ${e.round} ${won ? '승리' : '패배'}`, won ? 'info' : 'danger');
-      await headline(won ? 'ROUND WON' : 'ROUND LOST', won ? 'info' : 'danger', 1600);
+      if (killedIn !== gameId) await headline(won ? 'ROUND WON' : 'ROUND LOST', won ? 'info' : 'danger', 1600);
       break;
     }
     default: // GAME_OVER는 advance()에서 결과 화면으로 처리
@@ -2337,7 +2373,7 @@ async function presentShot(e, rest) {
   subtitle(`${josa(shooter, '이', '가')} ${aimed}에게 격발 — ${outcome}`, live ? 'danger' : 'blank');
   say(pick(shotLines(byMe, self, live)));
   const word = live ? (e.damage > 1 ? `−${e.damage} DOUBLE SHOT` : 'BANG!') : turnKept ? 'CLICK · AGAIN' : 'CLICK';
-  await headline(word, live ? 'danger' : 'blank', 1000);
+  if (killedIn !== gameId) await headline(word, live ? 'danger' : 'blank', 1000);
 }
 
 function shotLines(byMe, self, live) {
@@ -3083,6 +3119,13 @@ window.addEventListener('lastchamber:gun-sound', (ev) => { // 상점 [사운드 
   if (!item) return;
   ev.detail.muted = soundPrefs.muted;
   guardUi(sound.unlock().then(() => sound.previewGun(item.id)));
+});
+window.addEventListener('lastchamber:finisher-preview', (ev) => { // 상점 [킬 연출]의 [미리보기] — 인게임과 같은 1.3초 화면 + 소리
+  const item = getItem(KIND.FINISHER, ev.detail?.id);
+  if (!item) return;
+  ev.detail.muted = soundPrefs.muted;
+  guardUi(sound.unlock().then(() => sound.playFinisher(item.id)));
+  guardUi(finisher.play(item.id, { shake: ev.detail.shake }));
 });
 window.addEventListener('lastchamber:emote-preview', (ev) => { // 상점에서 골라 보기 — 소리만
   const emote = findEmote(ev.detail?.id);

@@ -30,7 +30,7 @@
 import { AVATAR_IDS } from '../engine/profileRules.js';
 import { findGoldSkin } from '../engine/goldSkins.js';
 
-export const KIND = Object.freeze({ GUN: 'gun', TABLE: 'table' });
+export const KIND = Object.freeze({ GUN: 'gun', TABLE: 'table', FINISHER: 'finisher' }); // 지갑의 owned · equipped 칸 (players.equipped_skin)
 export const BRASS_START = 300; // 첫 지급 탄피
 export const REWARD = Object.freeze({ win: 150, streakStep: 30, loss: 40 });
 export const STORAGE_KEY = 'lastchamber.profile';
@@ -464,8 +464,16 @@ export const TABLE_THEMES = Object.freeze([
   },
 ]);
 
-export const CATALOG = Object.freeze({ [KIND.GUN]: GUN_SKINS, [KIND.TABLE]: TABLE_THEMES });
-export const DEFAULT_ID = Object.freeze({ [KIND.GUN]: 'steel', [KIND.TABLE]: 'obsidian' });
+/** 킬 연출(피니시 이펙트): 결정타 순간 양쪽 화면에 재생 — 그림 src/ui/finisherFx.js · 소리 src/ui/soundEngine.js · 규칙 src/engine/finishers.js */
+export const FINISHERS = Object.freeze([
+  { id: 'default', name: '기본 처형', en: 'Standard', blurb: '실탄 피격 섬광 뒤 바로 결과 화면', price: { free: true }, chips: ['#d92626', '#5a0808', '#ffcf5a'] },
+  { id: 'finisher_blood_moon', name: '블러드 문 처형', en: 'Blood Moon', blurb: '화면이 핏빛으로 뒤집히고 거대한 붉은 달이 떠오른다', price: goldPrice('finisher_blood_moon'), chips: ['#e01b26', '#5a0008', '#0b0003'] },
+  { id: 'finisher_gold_rush', name: '골드 러시 처형', en: 'Gold Rush', blurb: '황금 섬광이 터지고 탄피와 카지노 칩이 쏟아진다', price: goldPrice('finisher_gold_rush'), chips: ['#ffd75a', '#c38c14', '#d2162a'] },
+  { id: 'finisher_reaper_scythe', name: '사신의 심판', en: 'Reaper Scythe', blurb: '보랏빛 낫이 화면을 가르고, 모든 것이 암전한다', price: goldPrice('finisher_reaper_scythe'), chips: ['#b9a2ff', '#6c4cc0', '#020104'] },
+].map((f) => Object.freeze({ ...f, vars: Object.freeze({}) })));
+
+export const CATALOG = Object.freeze({ [KIND.GUN]: GUN_SKINS, [KIND.TABLE]: TABLE_THEMES, [KIND.FINISHER]: FINISHERS });
+export const DEFAULT_ID = Object.freeze({ [KIND.GUN]: 'steel', [KIND.TABLE]: 'obsidian', [KIND.FINISHER]: 'default' });
 
 // 총구 화염(암시장)이 덮어쓰는 CSS 변수 5개 — 총기 스킨의 화염 색과 같은 변수다 (화염이 스킨 위에 얹힌다)
 const FLAME_KEYS = Object.freeze(['--muzzle-core', '--muzzle-color', '--muzzle-hot', '--muzzle-edge', '--smoke-color']);
@@ -701,9 +709,9 @@ function freshData() {
   return {
     v: 5,
     brass: BRASS_START,
-    owned: { [KIND.GUN]: [DEFAULT_ID.gun], [KIND.TABLE]: [DEFAULT_ID.table] },
+    owned: { [KIND.GUN]: [DEFAULT_ID.gun], [KIND.TABLE]: [DEFAULT_ID.table], [KIND.FINISHER]: [DEFAULT_ID.finisher] },
     equipped: { ...DEFAULT_ID },
-    trial: { [KIND.GUN]: null, [KIND.TABLE]: null }, // 다음 1판에만 적용되는 체험 스킨
+    trial: { [KIND.GUN]: null, [KIND.TABLE]: null, [KIND.FINISHER]: null }, // 다음 1판에만 적용되는 체험 스킨 (킬 연출은 체험 없음)
     adViews: {}, // 항목 id → 광고 누적 시청 횟수 (adUnlock 항목만)
     // 랭킹 기록 = 온라인 랭킹전(무작위 매칭)만. 서버(Supabase players)가 원본 — 판이 끝나거나 로비에 들어갈 때 서버 값으로 맞춘다 (syncRanked)
     streak: 0,
