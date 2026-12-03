@@ -133,19 +133,19 @@ function tagOf(item) {
   if (tab === 'emote') {
     if (item.via === 'free') return ['', ''];
     if (emoteOwned(item.id)) return ['is-owned', '보유'];
-    return ['is-price', `${icon(CURRENCY.gold.icon)}${fmt(item.price)}`];
+    return ['is-price is-gold', `${icon(CURRENCY.gold.icon)}${fmt(item.price)}`];
   }
   if (isLoadout(tab)) {
     if (worn(tab) === item.id) return ['is-on', '장착 중'];
     if (item.via === 'free') return ['', ''];
-    return has(tab, item.id) ? ['is-owned', '보유'] : ['is-price', `${icon(CURRENCY.gold.icon)}${fmt(item.price)}`];
+    return has(tab, item.id) ? ['is-owned', '보유'] : ['is-price is-gold', `${icon(CURRENCY.gold.icon)}${fmt(item.price)}`];
   }
   if (equipped()[tab] === item.id) return ['is-on', '장착 중'];
   if (shut(item.id)) return ['is-locked', '준비 중'];
   if (item.via === 'free') return ['', ''];
   if (owned(item.id)) return ['is-owned', '보유'];
   if (item.via === 'achievement') return ['is-locked', goalProgress(item, stats()).text];
-  return ['is-price', `${icon(CURRENCY[item.via].icon)}${fmt(item.price)}`];
+  return [item.via === 'gold' ? 'is-price is-gold' : 'is-price', `${icon(CURRENCY[item.via].icon)}${fmt(item.price)}`];
 }
 
 // 총 그림은 인게임 총 SVG 의 복제라 무겁다 — 한 번 만들어 두고 다시 쓴다

@@ -13,9 +13,8 @@
 import { userSession } from './session.js';
 import { sharedWallet, WALLET_CHANGED } from './walletClient.js';
 import { peekInvite } from './invite.js';
-import { autoOpenKey, bookHeading, claimedDays, claimFeedback, rewardName } from './attendanceRules.js';
+import { autoOpenKey, bookHeading, claimedDays, claimFeedback, itemChips, rewardName, slotLabel } from './attendanceRules.js';
 import { ART_DEFS, artFor, weeklyArt, STAMP } from './attendanceArt.js';
-import { getFlame, getItem } from './storeData.js';
 
 const OPEN_DAILY = 'lastchamber:open-daily';
 const CLOSE_AFTER_MS = 1600; // 획득 안내를 보여 주고 저절로 닫히기까지
@@ -65,18 +64,21 @@ function slot(reward, done, att) {
   const today = reward.day === att.todayDay;
   li.className = `daily-slot${claimed ? ' is-claimed' : ''}${today ? ' is-today' : ''}${reward.day === att.rewards.length ? ' is-special' : ''}${reward.day === justClaimed ? ' is-fresh' : ''}`;
   li.dataset.day = String(reward.day);
-  const name = rewardName(reward);
-  li.setAttribute('aria-label', `${reward.day}일차 ${name}${claimed ? ' · 수령 완료' : today ? ' · 오늘' : ''}`);
+  const owned = Boolean(reward.owned) && !claimed; // 이미 가진 스킨: 그림은 흐리게, 대신 받는 탄피만
+  if (owned) li.classList.add('is-owned');
+  const name = slotLabel(reward);
+  li.setAttribute('aria-label', `${reward.day}일차 ${rewardName(reward)}${owned ? ' (이미 가진 스킨 — 탄피로 지급)' : ''}${claimed ? ' · 수령 완료' : today ? ' · 오늘' : ''}`);
   const day = document.createElement('b');
   day.textContent = `${reward.day}일차`;
   const picture = document.createElement('span');
   picture.className = 'daily-art';
   // 이 파일들이 만든 고정 SVG — 첫 출석부(1주차)는 손으로 그린 일곱 장, 정기 출석부는 탄피 단계 + 7일차 스킨
-  picture.innerHTML = att.week > 1 ? weeklyArt(reward, reward.item ? (reward.item.kind === 'flame' ? getFlame(reward.item.id) : getItem(reward.item.kind, reward.item.id))?.chips : []) : artFor(reward.day);
+  picture.innerHTML = att.week > 1 ? weeklyArt(reward, itemChips(reward.item)) : artFor(reward.day);
   const label = document.createElement('span');
   label.className = 'daily-name';
   label.textContent = name;
   li.append(day, picture, label);
+  if (owned) li.insertAdjacentHTML('beforeend', '<em class="daily-own">보유 중</em>');
   if (claimed) li.insertAdjacentHTML('beforeend', STAMP);
   return li;
 }
@@ -104,6 +106,7 @@ function render() {
   const heading = bookHeading(att);
   weekBadge.textContent = heading.badge;
   weekBadge.classList.toggle('is-weekly', heading.weekly);
+  weekBadge.dataset.theme = heading.theme; // 주마다 머리말 색이 다르다 (첫 출석부 · 총 · 테이블 · 킬 연출 · 도발 · 탄피)
   subLine.textContent = heading.sub;
   const done = claimedDays(att);
   grid.replaceChildren(...att.rewards.map((reward) => slot(reward, done, att)));

@@ -156,11 +156,11 @@ dialog.innerHTML = `
       <div class="mp-head-text">
         <p class="mp-eyebrow" data-ui="eyebrow">SELECT MODE</p>
         <h2 class="mp-title" id="mp-title" data-ui="title">대전 모드 선택</h2>
-        <p class="mp-online" data-ui="online" aria-live="off">접속자 수를 불러오는 중…</p>
       </div>
       <button class="mp-sound" type="button" data-sound-toggle aria-pressed="false" aria-label="소리 끄기" title="소리 끄기"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-sound"></use></svg></button>
       <button class="mp-close" type="button" data-act="close" aria-label="닫기">&#10005;</button>
     </header>
+    <p class="mp-online" data-ui="online" aria-live="off">접속자 수를 불러오는 중…</p>
 
     <div class="mp-view" data-ui="menu">
       <!-- 모드만 고른다 (프로필 · 상점은 홈 화면의 따로 있는 메뉴): 연습(손님도) · 랭킹전(공개 방 · 빠른 매칭 — MMR) · 친선전(비밀방 코드 — MMR 미반영) · 순위(TOP 10) -->
@@ -186,7 +186,7 @@ dialog.innerHTML = `
           <button class="mp-btn mp-btn--soft" type="button" data-act="wallet-retry" data-ui="wallet-retry" hidden><span class="mp-btn-main">다시 불러오기</span></button>
         </section>
         <div class="mp-lead-row">
-          <p class="mp-lead">랭킹 반영 · 승리 +${RANKED_MMR.win} · 패배 −${RANKED_MMR.loss} MMR</p>
+          <p class="mp-lead">MMR · 승리 +${RANKED_MMR.win} · 패배 −${RANKED_MMR.loss}</p>
           <span class="mp-cash">보유 탄피<b data-ui="brass">0</b></span>
         </div>
         <div class="mp-lock" data-ui="lock-ranked" hidden>

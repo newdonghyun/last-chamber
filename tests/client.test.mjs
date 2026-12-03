@@ -40,7 +40,7 @@ import { PlayerProfile, STORAGE_KEY, MMR as CLIENT_MMR, REWARD } from '../src/ui
 import { parseInviteCode, buildInviteLink, rememberInvite, peekInvite, clearInvite, cleanInviteUrl, captureInvite, INVITE_KEY } from '../src/ui/invite.js';
 import { retryUntil } from '../src/ui/wake.js';
 import { WalletClient } from '../src/ui/walletClient.js';
-import { autoOpenKey, bookHeading, claimedDays, claimFeedback, rewardName } from '../src/ui/attendanceRules.js';
+import { autoOpenKey, bookHeading, bookTheme, claimedDays, claimFeedback, rewardName, slotLabel } from '../src/ui/attendanceRules.js';
 import { ART_DEFS, artFor, weeklyArt, STAMP } from '../src/ui/attendanceArt.js';
 import { GuideState, GUIDE_KEY, GUIDED_TURN_MS, RULE_LINES, COACH_STEPS } from '../src/ui/guide.js';
 import { MMR_RULE as SERVER_MMR } from '../server/userStore.js';
@@ -675,15 +675,22 @@ function memoryStorage(initial = {}) {
   eq([used.length > 5, used.filter((id) => !defined.has(id))], [true, []], '11 그림이 쓰는 그라디언트는 모두 정의돼 있다');
   ok(STAMP.includes('수령 완료') && STAMP.includes('CLAIMED') && STAMP.includes('#ff3b47'), '11 수령 완료 칸의 붉은 도장');
 
-  // 첫 출석부(1주차)는 한 번뿐 · 이후 정기 출석부 — 머리말 · 완주 안내 · 7일차 그림
+  // 첫 출석부(1주차)는 한 번뿐 · 이후 정기 출석부는 주마다 다르다 — 머리말 · 완주 안내 · 칸의 이름과 그림
+  const week3 = [{ day: 1, brass: 200 }, { day: 2, brass: 250 }, { day: 3, brass: 300 }, { day: 4, item: { kind: 'gun', id: 'cyber' } }, { day: 5, brass: 400 }, { day: 6, brass: 450 }, { day: 7, brass: 700, item: { kind: 'table', id: 'lab' } }];
   const bookOf = (extra) => ({ days: 2, claimedToday: false, week: 1, rewards, ...extra });
-  eq([bookHeading(bookOf({})).badge, bookHeading(bookOf({})).weekly, bookHeading(bookOf({ week: 3 })).badge, bookHeading(bookOf({ week: 3 })).weekly], ['1주차 · 첫 출석부', false, '3주차 · 정기 출석부', true], '11 머리말: 1주차 첫 출석부 · 2주차부터 정기 출석부');
-  eq([bookHeading(bookOf({ days: 7, claimedToday: true })).badge, bookHeading(bookOf({ days: 7, claimedToday: true, week: 2 })).sub.includes('3주차 정기 출석부')], ['첫 출석부 · 완주', true], '11 7일을 다 받은 날: 완주 · 내일부터 다음 주차 안내');
+  const heading3 = bookHeading(bookOf({ week: 3, title: '폐쇄된 연구소 주간', rewards: week3 }));
+  eq([bookHeading(bookOf({})).badge, bookHeading(bookOf({})).weekly, bookHeading(bookOf({})).theme, heading3.badge, heading3.weekly, heading3.theme], ['1주차 · 첫 출석부', false, 'first', '3주차 · 폐쇄된 연구소 주간', true, 'gun'], '11 머리말: 1주차 첫 출석부 · 2주차부터 그 주의 이름(예: 폐쇄된 연구소 주간) · 보상 종류별 색');
+  ok(heading3.sub.includes('네온 사이버') && heading3.sub.includes('폐쇄된 연구소'), '11 머리말 안내: 이번 주에 받는 스킨 이름을 미리 보여 준다');
+  eq([bookTheme(bookOf({ week: 4, rewards: [{ day: 7, brass: 700, item: { kind: 'finisher', id: 'finisher_blood_moon' } }, { day: 4, item: { kind: 'table', id: 'velvet' } }] })), bookTheme(bookOf({ week: 5, rewards: [{ day: 4, item: { kind: 'taunt', id: 'knock' } }] })), bookTheme(bookOf({ week: 8, rewards: [{ day: 7, brass: 1200 }] }))], ['finisher', 'taunt', 'brass'], '11 주의 분위기: 킬 연출 > 총 > 테이블 > 도발 > 탄피');
+  eq([bookHeading(bookOf({ days: 7, claimedToday: true })).badge, bookHeading(bookOf({ days: 7, claimedToday: true, week: 2 })).sub.includes('3주차의 새 보상')], ['첫 출석부 · 완주', true], '11 7일을 다 받은 날: 완주 · 내일부터 다음 주차 안내');
   ok(claimFeedback({ week: 1, completed: true, reward: { brass: 500, item: { kind: 'gun', id: 'phantom_black' }, duplicate: false } }).endsWith('첫 출석부 완주! 내일부터 새 보상이 열려요') && claimFeedback({ week: 3, completed: true, reward: { brass: 600, item: { kind: 'table', id: 'emerald' }, duplicate: false } }).includes('3주차 완주!') && !claimFeedback({ week: 1, completed: false, reward: { brass: 100, item: null, duplicate: false } }).includes('완주'), '11 수령 안내: 한 출석부를 끝낸 날에만 완주 문구');
-  const weekly = [1, 2, 3, 4, 5, 6].map((day) => weeklyArt({ day, brass: 100 * day }));
-  const special = [weeklyArt({ day: 7, brass: 600, item: { kind: 'gun', id: 'gold' } }, ['#fff4c2', '#e6b73a', '#ffd84a']), weeklyArt({ day: 7, brass: 600, item: { kind: 'table', id: 'emerald' } }, ['#136a4b', '#e0bb62', '#46e09c']), weeklyArt({ day: 7, brass: 800 })];
-  ok(weekly.every((s) => s.startsWith('<svg viewBox=')) && new Set(weekly).size === 3 && special.every((s) => s.startsWith('<svg viewBox=') && s.endsWith('</svg>') && !/NaN|undefined/.test(s)) && new Set(special).size === 3 && special[0].includes('#e6b73a') && special[1].includes('#e0bb62'), '11 정기 출석부 그림: 탄피는 세 단계 · 7일차는 총 스킨 · 테이블 스킨 · 탄피만 (스킨 색으로 칠한다)');
-  const usedWeekly = [...new Set([...[...weekly, ...special].join('').matchAll(/url\(#(att-[a-z-]+)\)/g)].map((m) => m[1]))];
+  eq([rewardName({ brass: 700, item: { kind: 'finisher', id: 'finisher_blood_moon' } }), rewardName({ item: { kind: 'taunt', id: 'knock' } }) !== 'knock' && rewardName({ item: { kind: 'taunt', id: 'knock' } }).length > 1, slotLabel({ day: 4, brass: 450, owned: true, item: { kind: 'gun', id: 'cyber' } }), slotLabel({ day: 4, item: { kind: 'gun', id: 'cyber' } })], ['탄피 700 + 블러드 문 처형', true, '탄피 450', '네온 사이버'], '11 칸의 이름: 킬 연출 · 도발 이름 · 이미 가진 스킨은 대신 받는 탄피만');
+  const weekly = [{ day: 1, brass: 150 }, { day: 2, brass: 200 }, { day: 3, brass: 300 }, { day: 5, brass: 400 }, { day: 6, brass: 500 }].map((r) => weeklyArt(r));
+  const itemArts = [['gun', 4, ['#fff4c2', '#e6b73a', '#ffd84a']], ['table', 4, ['#136a4b', '#e0bb62', '#46e09c']], ['finisher', 4, ['#ffd75a', '#c38c14', '#d2162a']], ['taunt', 4, []], ['gun', 7, ['#fff4c2', '#e6b73a', '#ffd84a']], ['table', 7, ['#136a4b', '#e0bb62', '#46e09c']], ['finisher', 7, ['#ffd75a', '#c38c14', '#d2162a']], ['taunt', 7, []]].map(([kind, day, chips]) => weeklyArt({ day, brass: day === 7 ? 700 : undefined, item: { kind, id: 'x' } }, chips));
+  const allWeekly = [...weekly, ...itemArts, weeklyArt({ day: 7, brass: 1200 })];
+  ok(weekly.every((s) => s.startsWith('<svg viewBox=')) && new Set(weekly).size === 3 && new Set(itemArts).size === 8 && allWeekly.every((s) => s.startsWith('<svg viewBox=') && s.endsWith('</svg>') && !/NaN|undefined/.test(s)), '11 정기 출석부 그림: 탄피 세 단계 · 총 · 테이블 · 킬 연출 · 도발이 작은 칸과 넓은 칸으로 모두 다르게');
+  ok(itemArts[0].includes('#e6b73a') && itemArts[1].includes('#e0bb62') && itemArts[2].includes('#d2162a') && itemArts[0].includes('viewBox="0 0 64 48"') && itemArts[4].includes('viewBox="0 0 136 56"'), '11 그림은 아이템 색으로 칠하고, 7일차만 두 칸짜리 넓은 그림');
+  const usedWeekly = [...new Set([...allWeekly.join('').matchAll(/url\(#(att-[a-z-]+)\)/g)].map((m) => m[1]))];
   eq(usedWeekly.filter((id) => !defined.has(id)), [], '11 정기 출석부 그림이 쓰는 그라디언트도 모두 정의돼 있다');
 
   // 계정을 바꾸면 앞 계정의 출석 상태는 보이지 않는다
@@ -698,7 +705,7 @@ function memoryStorage(initial = {}) {
 
   const popup = readFileSync(new URL('../src/ui/attendance.js', import.meta.url), 'utf8');
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  ok(popup.includes('일일 출석 보상') && popup.includes('출석 보상 받기') && popup.includes('closeTimer = setTimeout(close, CLOSE_AFTER_MS)') && popup.includes('await wallet.checkIn()') && popup.includes('weeklyArt(reward') && popup.includes('bookHeading(att)'), '11 [일일 출석 보상] 팝업 · [출석 보상 받기] → 서버 수령 후 자동 닫힘');
+  ok(popup.includes('일일 출석 보상') && popup.includes('출석 보상 받기') && popup.includes('closeTimer = setTimeout(close, CLOSE_AFTER_MS)') && popup.includes('await wallet.checkIn()') && popup.includes('weeklyArt(reward, itemChips(reward.item))') && popup.includes('bookHeading(att)') && popup.includes('daily-own'), '11 [일일 출석 보상] 팝업 · [출석 보상 받기] → 서버 수령 후 자동 닫힘');
   ok(popup.includes('wallet.lastError') && popup.includes('data-daily="retry"'), '11 팝업도 지갑 실패 코드와 [다시 불러오기] 를 보인다');
   ok(html.includes('id="btn-daily"') && html.includes('src="./src/ui/attendance.js"') && html.includes('href="./src/ui/attendance.css"'), '11 타이틀 우상단 [출석] 버튼 · 모듈 · 스타일 연결');
 }

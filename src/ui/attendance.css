@@ -29,7 +29,15 @@
 .daily-eyebrow { margin: 0; font: 700 10px/1 var(--font-tech, sans-serif); letter-spacing: .38em; color: var(--brass, #c9a35b); }
 .daily-card h2 { margin: 0; font: 800 23px/1.2 var(--font-display, serif); letter-spacing: .06em; color: var(--brass-hi, #f4dda2); }
 .daily-week { justify-self: center; margin: 2px 0 0; padding: 5px 13px; border-radius: 999px; font: 800 12px/1.2 var(--font-ui, sans-serif); letter-spacing: .06em; color: var(--brass-hi, #f4dda2); background: rgba(201, 163, 91, .12); box-shadow: inset 0 0 0 1px rgba(201, 163, 91, .5); }
-.daily-week.is-weekly { color: #bfe6ff; background: rgba(90, 170, 255, .1); box-shadow: inset 0 0 0 1px rgba(120, 190, 255, .5); } /* 정기 출석부(2주차부터)는 푸른 빛 — 첫 출석부와 한눈에 구분 */
+/* 주마다 머리말 색이 다르다: 총 · 테이블 · 킬 연출 · 도발 · 탄피 */
+.daily-week[data-theme="gun"] { color: #ffe08a; background: rgba(255, 196, 64, .12); box-shadow: inset 0 0 0 1px rgba(255, 196, 64, .6); }
+.daily-week[data-theme="table"] { color: #a6f0c4; background: rgba(70, 224, 156, .1); box-shadow: inset 0 0 0 1px rgba(70, 224, 156, .5); }
+.daily-week[data-theme="finisher"] { color: #ffb4ae; background: rgba(255, 80, 70, .12); box-shadow: inset 0 0 0 1px rgba(255, 110, 100, .6); }
+.daily-week[data-theme="taunt"] { color: #d9c6ff; background: rgba(160, 120, 255, .12); box-shadow: inset 0 0 0 1px rgba(170, 135, 255, .55); }
+.daily-week[data-theme="brass"] { color: #f0c79a; background: rgba(214, 160, 106, .12); box-shadow: inset 0 0 0 1px rgba(214, 160, 106, .55); }
+.daily-slot { position: relative; }
+.daily-slot.is-owned .daily-art { opacity: .38; filter: saturate(.5); }
+.daily-own { position: absolute; top: 24px; left: 50%; transform: translateX(-50%); padding: 3px 7px; border-radius: 999px; font: 800 10px/1 var(--font-ui, sans-serif); font-style: normal; white-space: nowrap; color: #1a1408; background: #e8bd4e; box-shadow: 0 0 0 1px #000; }
 .daily-sub { margin: 0 0 4px; font: 500 11.5px/1.4 var(--font-ui, sans-serif); color: var(--ink-dim, #9a9284); word-break: keep-all; }
 
 .daily-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }

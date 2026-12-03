@@ -882,7 +882,7 @@ async function phase11() {
   const c1 = await claim();
   eq([c1.ok, c1.day, c1.reward.brass, await brassOf(D)], [true, 1, 100, 400], '63 1일차: 탄피 100 (날짜를 속여 보내도 서버 시계)');
   eq([(await claim()).error, await brassOf(D)], ['ALREADY_CHECKED_IN', 400], '63 같은 날 두 번째는 거절 — 탄피 그대로');
-  eq((await w(D.token, 'get')).state.attendance, { days: 1, claimedToday: true, todayDay: 1, week: 1, weeksDone: 0, rewards: (await w(D.token, 'get')).state.attendance.rewards }, '63 오늘 받았다는 상태');
+  eq((await w(D.token, 'get')).state.attendance, { days: 1, claimedToday: true, todayDay: 1, week: 1, title: '첫 출석부', weeksDone: 0, rewards: (await w(D.token, 'get')).state.attendance.rewards }, '63 오늘 받았다는 상태');
   clockMs = Date.parse('2026-11-10T14:59:00Z'); // 한국 시간 23:59 — 아직 같은 날
   eq((await claim()).error, 'ALREADY_CHECKED_IN', '63 한국 시간 23:59 는 아직 같은 날');
   clockMs = Date.parse('2026-11-10T15:01:00Z'); // 한국 시간 다음 날 00:01 — 새 날
@@ -899,7 +899,7 @@ async function phase11() {
   eq([lastBook.week, lastBook.weeksDone, lastBook.days, lastBook.claimedToday, lastBook.rewards[6].item], [1, 1, 7, true, { kind: 'gun', id: 'phantom_black' }], '63 7일을 다 받은 날: 아직 1주차 화면 (도장 일곱 개) · 완주 1회');
   clockMs += DAY;
   const next = (await w(D.token, 'get')).state.attendance;
-  eq([next.week, next.todayDay, next.rewards.map((r) => r.brass ?? 0), next.rewards[6].item], [2, 1, [150, 200, 250, 300, 350, 400, 600], { kind: 'gun', id: 'gold' }], '63 다음 날: 2주차 정기 출석부 — 탄피 150~400 · 7일차에 아직 없는 스킨(골드 에디션)');
+  eq([next.week, next.title, next.todayDay, next.rewards.map((r) => r.brass ?? 0), next.rewards[2].item, next.rewards[6].item], [2, '골드 에디션 주간', 1, [150, 200, 0, 300, 350, 400, 600], { kind: 'table', id: 'emerald' }, { kind: 'gun', id: 'gold' }], '63 다음 날: 2주차 — 골드 에디션 주간 (3일차 에메랄드 서재 · 7일차 600 + 골드 에디션)');
   eq(next.rewards.some((r) => ['silver_roulette', 'blue_flame', 'blood_gold', 'phantom_black'].includes(r.item?.id)), false, '63 첫 출석부의 한정 스킨은 정기 출석부에 다시 나오지 않는다');
   const c8 = await claim();
   eq([c8.day, c8.week, c8.completed, c8.reward.brass, c8.reward.item], [1, 2, false, 150, null], '63 7일 다음은 정기 출석부 1일차 (탄피 150 — 첫 출석부의 100 이 아니다)');
@@ -909,32 +909,37 @@ async function phase11() {
   clockMs += 3 * DAY; // 며칠 빠뜨려도 이어진다
   eq((await claim()).day, 3, '63 빠뜨린 날이 있어도 출석부는 이어진다 (3일차)');
 
-  // 63-b. 정기 출석부: 주마다 7일차 스킨이 바뀐다 (회전표 순서 · 가진 스킨은 건너뜀 · 다 가지면 탄피 800)
+  // 63-b. 정기 출석부: 주마다 보상이 다르다 (총 · 테이블 · 킬 연출 · 도발) — 편성표 · 이미 가진 스킨 표시 · 받은 날 화면 · 편성표를 다 돌면 처음부터
   {
-    const { defaultWallet, checkIn: claimDay, walletStatus: statusOf, WEEKLY_SPECIALS, WEEKLY_REWARDS } = await import('../server/wallet.js');
+    const { defaultWallet, checkIn: claimDay, walletStatus: statusOf, WEEKLY_PLAN } = await import('../server/wallet.js');
+    const itemsOf = (week) => week.days.filter((r) => r.item).map((r) => `${r.day}:${r.item.kind}/${r.item.id}`);
+    eq(WEEKLY_PLAN.map((wk) => wk.title), ['골드 에디션 주간', '폐쇄된 연구소 주간', '블러드 문 처형 주간', '크롬 실버 주간', '용암 균열 주간', '골드 러시 처형 주간', '탄피 대방출 주간'], '63-b 7주짜리 편성표: 주마다 이름이 다르다');
+    eq(WEEKLY_PLAN.map(itemsOf), [['3:table/emerald', '7:gun/gold'], ['4:gun/cyber', '7:table/lab'], ['7:finisher/finisher_blood_moon'], ['4:taunt/knock', '7:gun/gun_chrome'], ['4:taunt/smoke', '7:table/table_lava'], ['4:taunt/flick', '7:finisher/finisher_gold_rush'], ['7:table/velvet']], '63-b 주마다 큰 보상이 다르다: 골드 에디션 · 연구소 · 블러드 문 처형 · 크롬 실버 · 용암 균열 · 골드 러시 처형 · 탄피 대방출(+ 블러드 문 테이블)');
+    eq(WEEKLY_PLAN.every((wk) => wk.days.length === 7 && wk.days.every((r, i) => r.day === i + 1 && (r.brass || r.item))), true, '63-b 모든 주가 7칸 · 칸마다 탄피나 아이템');
     const wal = defaultWallet();
     let ms = Date.parse('2026-12-01T03:00:00Z');
     const play = (days) => { const out = []; for (let i = 0; i < days; i += 1) { out.push(claimDay(wal, ms)); ms += DAY; } return out; };
-    const weekSpecials = [];
-    for (let week = 1; week <= 7; week += 1) {
-      const days = play(7);
-      const last = days.at(-1);
-      weekSpecials.push([last.week, last.completed, last.reward.item?.id ?? null, last.reward.brass]);
-    }
-    eq(weekSpecials, [[1, true, 'phantom_black', 500], [2, true, 'gold', 600], [3, true, 'emerald', 600], [4, true, 'cyber', 600], [5, true, 'lab', 600], [6, true, 'velvet', 600], [7, true, null, 800]], '63-b 7일차 보상: 1주차 팬텀 블랙 · 이후 골드 에디션 → 에메랄드 서재 → 네온 사이버 → 폐쇄된 연구소 → 블러드 문 · 다 모으면 탄피 800');
-    eq([WEEKLY_REWARDS.length, WEEKLY_SPECIALS.length, wal.extra.weeks], [7, 5, 7], '63-b 정기 출석부는 7칸 · 회전표 5종 · 마친 출석부 7번');
-    // 이미 가진 스킨은 건너뛴다 · 받은 날에도 같은 스킨이 보인다
-    const other = defaultWallet();
-    other.owned.gun.push('gold'); // 상점에서 미리 샀다
+    play(7); // 첫 출석부
+    const got = [];
+    for (let week = 2; week <= 8; week += 1) { const days = play(7); got.push(days.filter((r) => r.reward.item).map((r) => `${r.day}:${r.reward.item.id}`)); }
+    eq(got, [['3:emerald', '7:gold'], ['4:cyber', '7:lab'], ['7:finisher_blood_moon'], ['4:knock', '7:gun_chrome'], ['4:smoke', '7:table_lava'], ['4:flick', '7:finisher_gold_rush'], ['7:velvet']], '63-b 실제로 받는 보상이 편성표와 같다 (도발 · 킬 연출도 지갑에 들어간다)');
+    eq([wal.owned.finisher, wal.owned.gun.includes('gun_chrome'), wal.owned.table.includes('table_lava'), wal.extra.taunts, wal.extra.weeks], [['default', 'finisher_blood_moon', 'finisher_gold_rush'], true, true, ['knock', 'smoke', 'flick'], 8], '63-b 지갑: 킬 연출 2종 · 골드 전용 총 · 테이블 · 도발 3종 · 출석부 8권');
+    // 편성표를 다 돌면 처음부터 — 이미 가진 것은 보유 중으로 미리 보이고 탄피 150 으로 바뀐다
+    const loop = statusOf(wal, ms).attendance;
+    eq([loop.week, loop.title, loop.rewards[2].owned, loop.rewards[6].owned, loop.rewards[2].brass, loop.rewards[6].brass], [9, '골드 에디션 주간', true, true, 150, 750], '63-b 9주차는 처음부터: 이미 가진 에메랄드 서재 · 골드 에디션은 보유 중 → 탄피 150 이 더해져 보인다');
+    const dup = play(7).map((r) => [r.reward.duplicate, r.reward.brass]);
+    eq([dup[2], dup[6], wal.extra.weeks], [[true, 150], [true, 750], 9], '63-b 보유 중인 스킨은 받으면 탄피로 (3일차 150 · 7일차 600 + 150)');
+    // 받은 날 화면은 그날 받은 보상 그대로 (보유 중 표시로 바뀌지 않는다)
+    const fresh = defaultWallet();
     let t2 = Date.parse('2026-12-01T03:00:00Z');
-    for (let i = 0; i < 7; i += 1) { claimDay(other, t2); t2 += DAY; }
-    const book2 = statusOf(other, t2).attendance;
-    eq([book2.week, book2.rewards[6].item], [2, { kind: 'table', id: 'emerald' }], '63-b 이미 산 스킨(골드 에디션)은 건너뛰고 에메랄드 서재');
-    for (let i = 0; i < 7; i += 1) { claimDay(other, t2); t2 += DAY; }
-    const shown = statusOf(other, t2 - DAY).attendance; // 7일차를 막 받은 날
-    eq([shown.week, shown.claimedToday, shown.days, shown.rewards[6].item], [2, true, 7, { kind: 'table', id: 'emerald' }], '63-b 7일차를 받은 날에도 그 주의 화면은 받은 스킨 그대로 (다음 스킨으로 바뀌지 않는다)');
-    const fresh = statusOf(other, t2).attendance;
-    eq([fresh.week, fresh.todayDay, fresh.rewards[6].item?.id], [3, 1, 'cyber'], '63-b 다음 날은 3주차 1일차 · 7일차 스킨은 네온 사이버');
+    for (let i = 0; i < 7 + 3; i += 1) { claimDay(fresh, t2); t2 += DAY; } // 첫 출석부 + 2주차 3일차(에메랄드 서재)
+    const shown = statusOf(fresh, t2 - DAY).attendance;
+    eq([shown.week, shown.claimedToday, shown.rewards[2].item?.id, shown.rewards[2].owned ?? false], [2, true, 'emerald', false], '63-b 스킨을 받은 날에도 그 칸은 받은 스킨 그대로 (보유 중으로 바뀌지 않는다)');
+    const mid = statusOf(fresh, t2).attendance;
+    eq([mid.todayDay, mid.rewards[6].owned ?? false, mid.rewards[6].item?.id], [4, false, 'gold'], '63-b 아직 못 받은 칸 (골드 에디션) 은 보유 중이 아니다');
+    fresh.owned.gun.push('gold'); // 그 사이에 상점에서 샀다
+    const bought = statusOf(fresh, t2).attendance;
+    eq([bought.rewards[6].owned, bought.rewards[6].brass], [true, 750], '63-b 미리 산 스킨은 아직 못 받은 칸에서 보유 중으로 바뀐다');
   }
 
   // 64. 긴급 보급: 탄피가 가장 싼 유료 테이블 참가비(200) 미만일 때 하루 3번 +50
@@ -973,7 +978,7 @@ async function phase11() {
   const again = testServer(options);
   const port2 = await again.start(0, '127.0.0.1');
   const back = await apiOf(port2)('wallet', { token: D.token, action: 'get' });
-  eq([back.wallet.brass, back.wallet.owned.gun, back.state.attendance.days], [afterCycle.wallet.brass + 150 + 200 + 250, ['steel', 'blood_gold', 'phantom_black'], 3], '67 서버를 다시 켜도 탄피 · 스킨 · 출석 그대로 (Supabase 에서)');
+  eq([back.wallet.brass, back.wallet.owned.gun, back.state.attendance.days], [afterCycle.wallet.brass + 150 + 200, ['steel', 'blood_gold', 'phantom_black'], 3], '67 서버를 다시 켜도 탄피 · 스킨 · 출석 그대로 (Supabase 에서)');
   await again.stop();
 
   // 68. 지갑 컬럼이 아직 없는 DB: 지갑만 꺼지고(503) 가입 · 로그인 · 대전은 그대로, 참가비는 클라이언트가 (feePaid false)

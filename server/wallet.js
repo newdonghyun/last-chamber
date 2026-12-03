@@ -39,28 +39,24 @@ export const ATTENDANCE_REWARDS = Object.freeze([
   Object.freeze({ day: 7, brass: 500, item: Object.freeze({ kind: 'gun', id: 'phantom_black' }) }), // 500 탄피 + 팬텀 블랙 스킨
 ]);
 
+const item = (kind, id) => Object.freeze({ kind, id });
+const reward = (brass, it) => ({ ...(brass ? { brass } : {}), ...(it ? { item: it } : {}) });
 /**
- * 정기 출석부 (첫 출석부를 마친 뒤 매주 이어진다): 탄피가 조금씩 오르고, 7일차에는 아직 없는 스킨 하나가 나온다.
- *   스킨은 회전표 순서대로 — 이 주차 자리부터 아직 가지지 않은 첫 스킨 (다 가졌으면 탄피 SPECIAL_FALLBACK).
- *   첫 출석부의 한정 스킨(실버 실린더 · 블루 플레임 · 블러드 골드 · 팬텀 블랙)은 다시 나오지 않는다 → 7일이 끝나도 같은 보상이 되풀이되지 않는다.
+ * 정기 출석부 (첫 출석부를 마친 뒤 이어진다): 7주짜리 편성표 — 주마다 큰 보상이 다르다 (총기 · 테이블 · 킬 연출 · 도발).
+ *   · 4일차(또는 3일차)에 작은 보상 하나, 7일차에 그 주의 큰 보상 + 탄피. 나머지 날은 탄피 (주가 갈수록 많아진다).
+ *   · 편성표가 끝나면 처음부터 다시 돈다 — 이미 가진 스킨은 150 탄피로 바뀐다 (화면에 '보유 중'으로 미리 보인다).
+ *   · 첫 출석부의 한정 스킨(실버 실린더 · 블루 플레임 · 블러드 골드 · 팬텀 블랙)과 가장 비싼 골드 전용 아이템은 나오지 않는다 — 맛보기만.
  */
-export const WEEKLY_REWARDS = Object.freeze([
-  Object.freeze({ day: 1, brass: 150 }),
-  Object.freeze({ day: 2, brass: 200 }),
-  Object.freeze({ day: 3, brass: 250 }),
-  Object.freeze({ day: 4, brass: 300 }),
-  Object.freeze({ day: 5, brass: 350 }),
-  Object.freeze({ day: 6, brass: 400 }),
-  Object.freeze({ day: 7, brass: 600 }), // + 이 주차의 스킨 (WEEKLY_SPECIALS)
-]);
-export const WEEKLY_SPECIALS = Object.freeze([
-  Object.freeze({ kind: 'gun', id: 'gold' }),
-  Object.freeze({ kind: 'table', id: 'emerald' }),
-  Object.freeze({ kind: 'gun', id: 'cyber' }),
-  Object.freeze({ kind: 'table', id: 'lab' }),
-  Object.freeze({ kind: 'table', id: 'velvet' }),
-]);
-const SPECIAL_FALLBACK = 800; // 회전표의 스킨을 다 가진 사람의 7일차 탄피
+const PLAN = [
+  ['골드 에디션 주간', [reward(150), reward(200), reward(0, item('table', 'emerald')), reward(300), reward(350), reward(400), reward(600, item('gun', 'gold'))]],
+  ['폐쇄된 연구소 주간', [reward(200), reward(250), reward(300), reward(0, item('gun', 'cyber')), reward(400), reward(450), reward(700, item('table', 'lab'))]],
+  ['블러드 문 처형 주간', [reward(200), reward(250), reward(300), reward(350), reward(400), reward(450), reward(700, item('finisher', 'finisher_blood_moon'))]],
+  ['크롬 실버 주간', [reward(250), reward(300), reward(350), reward(0, item('taunt', 'knock')), reward(450), reward(500), reward(800, item('gun', 'gun_chrome'))]],
+  ['용암 균열 주간', [reward(250), reward(300), reward(350), reward(0, item('taunt', 'smoke')), reward(450), reward(500), reward(800, item('table', 'table_lava'))]],
+  ['골드 러시 처형 주간', [reward(300), reward(350), reward(400), reward(0, item('taunt', 'flick')), reward(500), reward(550), reward(900, item('finisher', 'finisher_gold_rush'))]],
+  ['탄피 대방출 주간', [reward(400), reward(450), reward(500), reward(550), reward(600), reward(700), reward(1200, item('table', 'velvet'))]],
+];
+export const WEEKLY_PLAN = Object.freeze(PLAN.map(([title, days]) => Object.freeze({ title, days: Object.freeze(days.map((r, i) => Object.freeze({ day: i + 1, ...r }))) })));
 
 const KST_MS = 9 * 60 * 60 * 1000;
 /** 한국 시간 날짜 'YYYY-MM-DD' */
@@ -116,17 +112,8 @@ function fromSnapshot(snap, prev = {}) {
       chest: { pity: snap.chest.pity, opened: snap.chest.opened },
       practice: { date: cleanDate(practice.date), count: int(practice.count, 0, 999) },
       weeks: int(prev.extra?.weeks, 0, 9999), // 끝까지 받은 출석부(7일) 수 — 0 이면 아직 첫 출석부
-      special: normalizeSpecial(prev.extra?.special), // 방금 마친 정기 출석부의 7일차 스킨 (받은 직후 화면이 같은 스킨을 보이게)
     },
   };
-}
-
-function normalizeSpecial(raw) {
-  if (!isObject(raw)) return null;
-  const book = int(raw.book, 0, 9999, -1);
-  if (book < 1) return null;
-  const item = isObject(raw.item) && WEEKLY_SPECIALS.some((s) => s.kind === raw.item.kind && s.id === raw.item.id) ? { kind: raw.item.kind, id: raw.item.id } : null;
-  return { book, item };
 }
 
 /** 저장된 값(DB · 파일)을 믿지 않고 검증한다 — 카탈로그에 없는 스킨 · 잘못된 장착은 PlayerProfile 의 규칙대로 걸러진다. 아무것도 없으면 새 지갑 */
@@ -158,28 +145,24 @@ export function walletView(w) {
 
 const publicReward = (r) => ({ day: r.day, ...(r.brass ? { brass: r.brass } : {}), ...(r.item ? { item: { ...r.item } } : {}) });
 
-const owns = (w, { kind, id }) => (kind === 'flame' ? w.extra.flames.includes(id) : Boolean(w.owned[kind]?.includes(id)));
+const owns = (w, { kind, id }) => (kind === 'flame' ? w.extra.flames.includes(id) : kind === 'taunt' ? w.extra.taunts.includes(id) : Boolean(w.owned[kind]?.includes(id)));
 
 /** 지금 화면에 보일(또는 오늘 받을) 출석부의 번호: 0 = 첫 출석부 · 1 이상 = 정기 출석부. 7일차를 오늘 막 받았다면 그 출석부를 계속 보여 준다 */
 function bookOf(w, today) {
   return w.lastCheckin === today && w.attendanceDays === CYCLE ? Math.max(0, w.extra.weeks - 1) : w.extra.weeks;
 }
 
-/** 이 주차의 7일차 스킨: 회전표에서 이 주차 자리부터 아직 없는 첫 스킨 | null */
-function pickSpecial(w, book) {
-  for (let i = 0; i < WEEKLY_SPECIALS.length; i += 1) {
-    const candidate = WEEKLY_SPECIALS[(book - 1 + i) % WEEKLY_SPECIALS.length];
-    if (!owns(w, candidate)) return candidate;
-  }
-  return null;
-}
+/** 출석부 한 권의 보상표 (7칸): 0 = 첫 출석부 · 1 이상 = 정기 출석부 (편성표를 돌며) */
+const planOf = (book) => WEEKLY_PLAN[(book - 1) % WEEKLY_PLAN.length];
+const bookRewards = (book) => (book === 0 ? ATTENDANCE_REWARDS : planOf(book).days);
+const bookTitle = (book) => (book === 0 ? '첫 출석부' : planOf(book).title);
 
-/** 출석부 하나의 보상표 (7칸) */
-function bookRewards(w, book, today) {
-  if (book === 0) return ATTENDANCE_REWARDS;
-  const done = w.lastCheckin === today && w.attendanceDays === CYCLE && w.extra.special?.book === book;
-  const item = done ? w.extra.special.item : pickSpecial(w, book); // 오늘 받았다면 그때 준 스킨 그대로 (이미 가졌으니 다시 고르면 다른 스킨이 된다)
-  return WEEKLY_REWARDS.map((r) => (r.day === CYCLE ? Object.freeze({ day: CYCLE, brass: item ? r.brass : SPECIAL_FALLBACK, ...(item ? { item } : {}) }) : r));
+/** 화면에 보일 보상표: 아직 못 받은 칸의 스킨을 이미 가졌다면 owned 로 알리고, 대신 받을 탄피를 합쳐 보인다 */
+function shownRewards(w, rewards, claimedUpTo) {
+  return rewards.map((r) => {
+    if (r.day <= claimedUpTo || !r.item || !owns(w, r.item)) return publicReward(r);
+    return { ...publicReward(r), brass: (r.brass ?? 0) + WALLET_RULES.duplicateSkinBrass, owned: true };
+  });
 }
 
 /** 출석 · 긴급 보급 · 연습 보상의 지금 상태 (로비 화면이 그린다). minFee = 유료 테이블의 최소 참가비 */
@@ -190,6 +173,7 @@ export function walletStatus(w, now = Date.now(), minFee = 0) {
   const left = Math.max(0, WALLET_RULES.emergencyPerDay - used);
   const practiceUsed = w.extra.practice.date === today ? w.extra.practice.count : 0;
   const book = bookOf(w, today);
+  const claimedUpTo = claimedToday ? w.attendanceDays : w.attendanceDays >= CYCLE ? 0 : w.attendanceDays; // 이 출석부에서 이미 받은 칸
   return {
     today,
     attendance: {
@@ -197,8 +181,9 @@ export function walletStatus(w, now = Date.now(), minFee = 0) {
       claimedToday,
       todayDay: claimedToday ? w.attendanceDays : (w.attendanceDays % CYCLE) + 1, // 오늘 받은(또는 받을) 출석부의 몇째 날
       week: book + 1, // 몇 주차 (1 = 첫 출석부 · 2 부터 정기 출석부)
+      title: bookTitle(book), // '첫 출석부' | '골드 에디션 주간' …
       weeksDone: w.extra.weeks, // 끝까지 받은 출석부 수
-      rewards: bookRewards(w, book, today).map(publicReward),
+      rewards: shownRewards(w, bookRewards(book), claimedUpTo),
     },
     emergency: { amount: WALLET_RULES.emergencyAmount, perDay: WALLET_RULES.emergencyPerDay, used, left, minFee, eligible: minFee > 0 && w.brass < minFee && left > 0 },
     practice: { perDay: WALLET_RULES.practicePerDay, left: Math.max(0, WALLET_RULES.practicePerDay - practiceUsed) },
@@ -253,6 +238,11 @@ export function runStoreAction(w, stats, action, args, rng) {
 // ───────── 출석 · 긴급 보급 · 연습 보상 ─────────
 
 function giveItem(w, { kind, id }) {
+  if (kind === 'taunt') {
+    if (w.extra.taunts.includes(id)) return false;
+    w.extra.taunts.push(id);
+    return true;
+  }
   if (kind === 'flame') {
     if (w.extra.flames.includes(id)) return false;
     w.extra.flames.push(id);
@@ -265,7 +255,7 @@ function giveItem(w, { kind, id }) {
 
 /**
  * 출석 체크: 한국 시간 하루 한 번. 오늘 받을 날 = 이번 출석부에서 마지막으로 받은 날 + 1.
- * 첫 출석부(7일)를 마치면 정기 출석부로 넘어가 보상이 달라진다 — 7일마다 같은 보상이 되풀이되지 않는다 (WEEKLY_REWARDS).
+ * 첫 출석부(7일)를 마치면 정기 출석부로 넘어가 주마다 보상이 달라진다 — 7일마다 같은 보상이 되풀이되지 않는다 (WEEKLY_PLAN).
  * 빠뜨린 날이 있어도 이어진다 (연속이 끊겨도 처음부터 다시 하지 않는다). 이미 가진 스킨이면 duplicateSkinBrass 탄피로 대신한다.
  * → { ok: true, day, today, week, completed, reward: { brass, item, duplicate } } | { ok: false, error: 'ALREADY_CHECKED_IN' }
  */
@@ -274,7 +264,7 @@ export function checkIn(w, now = Date.now()) {
   if (w.lastCheckin === today) return { ok: false, error: 'ALREADY_CHECKED_IN' };
   const book = bookOf(w, today); // 오늘은 아직 안 받았으므로 마친 출석부 수 그대로
   const day = (w.attendanceDays % CYCLE) + 1;
-  const entry = bookRewards(w, book, today)[day - 1];
+  const entry = bookRewards(book)[day - 1];
   let brass = entry.brass ?? 0;
   let item = null;
   let duplicate = false;
@@ -289,10 +279,7 @@ export function checkIn(w, now = Date.now()) {
   w.attendanceDays = day;
   w.lastCheckin = today;
   const completed = day === CYCLE;
-  if (completed) { // 한 출석부를 끝까지 받았다 → 다음 날부터 정기 출석부
-    w.extra.weeks += 1;
-    w.extra.special = book > 0 ? { book, item: entry.item ? { kind: entry.item.kind, id: entry.item.id } : null } : null;
-  }
+  if (completed) w.extra.weeks += 1; // 한 출석부를 끝까지 받았다 → 다음 날부터 다음 주차 (첫 출석부 다음은 정기 출석부)
   return { ok: true, day, today, week: book + 1, completed, reward: { brass, item, duplicate } };
 }
 

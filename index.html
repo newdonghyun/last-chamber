@@ -80,7 +80,7 @@
     <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3.5 21.5 20h-19z"/><path d="M12 9.5v5"/><circle cx="12" cy="17.2" r=".9" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-brass" viewBox="0 0 24 24"><path d="M9.3 8.4V6.5c0-1.9 1.1-3.4 2.7-4.2 1.6.8 2.7 2.3 2.7 4.2v1.9"/><path d="M8.4 8.4h7.2l.8 10.8H7.6z" fill="currentColor" fill-opacity=".16"/><path d="M8.7 11.6h6.6"/><path d="M6.2 19.2h11.6v2.3H6.2z"/><circle cx="12" cy="20.35" r=".7" fill="currentColor" stroke="none"/></symbol>
     <!-- 골드 불릿 (유료 재화 — 치장 전용) -->
-    <symbol id="i-gold" viewBox="0 0 24 24"><path d="M12 1.8C9.4 3.8 7.9 6.8 7.9 10v.8h8.2V10c0-3.200-1.500-6.200-4.1-8.200z"/><path d="M7.9 12.200h8.2v6.6H7.9z"/><path d="M6.5 19.800h11v2.4h-11z"/></symbol>
+    <symbol id="i-gold" viewBox="0 0 24 24"><path d="M12 1.500 21 6.700V17.300L12 22.500 3 17.300V6.700Z" fill="#ffd54a" stroke="#7a4e00" stroke-width="1.100" stroke-linejoin="round"/><path d="M12 4.200 18.700 8V16L12 19.800 5.300 16V8Z" fill="#e8ad14" stroke="#8a5a00" stroke-width=".7" stroke-linejoin="round"/><path d="M12 6.400C10.300 7.700 9.200 9.700 9.200 11.800V12.600H14.800V11.800C14.800 9.700 13.700 7.700 12 6.400Z" fill="#fff6c8"/><rect x="9.200" y="13.400" width="5.600" height="3.600" rx=".7" fill="#fff6c8"/><path d="M6.800 5.600 9.200 4.300" stroke="#fff" stroke-width="1.200" stroke-linecap="round" opacity=".8"/></symbol>
     <symbol id="i-ad" viewBox="0 0 24 24"><rect x="3" y="4.6" width="18" height="12.4" rx="2.2"/><path d="m10.3 8.3 4.6 2.5-4.6 2.5z" fill="currentColor" stroke-linejoin="round"/><path d="M8 20.2h8M12 17v3.2"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5.6 12.6 4.2 4.2 8.6-9.4"/></symbol>
     <symbol id="i-knock" viewBox="0 0 24 24"><rect x="4.6" y="3.6" width="9.4" height="8.6" rx="2.6"/><path d="M7.7 3.8v3.9m3.2-3.9v3.9"/><path d="M6.9 12.2v3.4h5.2v-3.4"/><path d="M3 19.2h18"/><path d="M16.8 7.4a4.6 4.6 0 0 1 0 5.2"/><path d="M19.4 5.2a8 8 0 0 1 0 9.6"/></symbol>
@@ -449,13 +449,13 @@
         <div class="hud-right">
           <div class="wallet" id="wallet" role="img" aria-label="보유 탄피">
             <svg class="wallet-icon" aria-hidden="true"><use href="#i-brass"></use></svg>
-            <span class="wallet-text"><small>BRASS</small><b id="wallet-amount">0</b></span>
+            <span class="wallet-text"><small>탄피</small><b id="wallet-amount">0</b></span>
             <span class="wallet-streak" id="wallet-streak" hidden></span>
           </div>
           <!-- 골드 불릿(유료 재화): 로그인 + 서버 상점이 준비됐을 때만 (src/ui/goldShop.js) -->
           <div class="wallet is-gold" id="gold-wallet" role="group" aria-label="보유 골드 불릿" hidden>
             <svg class="gold-ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-gold"></use></svg>
-            <span class="wallet-text"><small>GOLD</small><b id="gold-amount">0</b></span>
+            <span class="wallet-text"><small>골드</small><b id="gold-amount">0</b></span>
             <button class="gold-plus" id="btn-gold-charge" type="button" aria-haspopup="dialog" aria-controls="gold-modal" aria-label="골드 불릿 충전소">+</button>
           </div>
           <button class="daily-btn" id="btn-daily" type="button" aria-haspopup="dialog" aria-controls="daily-modal" aria-label="출석 보상" hidden>

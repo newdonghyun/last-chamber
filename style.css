@@ -55,6 +55,12 @@
   --brass: #c9a35b;
   --brass-hi: #f4dda2;
   --brass-lo: #6c4f1f;
+  --shell: #e0a46a; /* 탄피(무상 재화) = 청동빛 — 골드 불릿(유료 재화)의 노란 금빛과 한눈에 구분 */
+  --shell-hi: #f7cba0;
+  --shell-lo: #8f5a2a;
+  --gold: #ffc933; /* 골드 불릿 = 꽉 찬 금빛 */
+  --gold-hi: #ffeaa0;
+  --gold-lo: #b57a12;
   --blood: #d92626;
   --blood-hi: #ff4d4d;
   --blood-deep: #5e0a0c;
@@ -1961,15 +1967,15 @@ button.card:disabled::after { /* 사용 불가 빗금 */
   gap: 8px;
   padding: 6px 12px 6px 8px;
   border-radius: 999px;
-  color: var(--brass-hi);
-  background: linear-gradient(180deg, rgba(42, 36, 24, .96), rgba(14, 12, 9, .97));
-  box-shadow: inset 0 0 0 1px rgba(201, 163, 91, .55), 0 0 0 1px #000, 0 6px 16px rgba(0, 0, 0, .65);
+  color: var(--shell-hi);
+  background: linear-gradient(180deg, rgba(44, 32, 22, .96), rgba(16, 11, 8, .97));
+  box-shadow: inset 0 0 0 1px rgba(224, 164, 106, .62), 0 0 0 1px #000, 0 6px 16px rgba(0, 0, 0, .65);
 }
 .wallet-icon,
 .wallet-chip svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.wallet-icon { flex: none; width: 24px; height: 24px; filter: drop-shadow(0 0 6px rgba(201, 163, 91, .55)); }
+.wallet-icon { flex: none; width: 24px; height: 24px; filter: drop-shadow(0 0 6px rgba(224, 164, 106, .5)); }
 .wallet-text { display: grid; gap: 3px; }
-.wallet-text small { font: 600 9px/1 var(--font-tech); letter-spacing: .34em; color: var(--brass); }
+.wallet-text small { font: 800 10.5px/1 var(--font-ui); letter-spacing: .08em; color: var(--shell); }
 .wallet-text b { font: 700 18px/1 var(--font-tech); font-variant-numeric: tabular-nums; color: var(--ink); text-shadow: 0 0 12px rgba(255, 216, 138, .4); }
 .wallet-streak {
   padding: 3px 8px;
@@ -2098,9 +2104,9 @@ body.is-result-open :is(.app, .atmosphere) *::after { animation-play-state: paus
   gap: 6px;
   padding: 7px 13px 7px 9px;
   border-radius: 999px;
-  color: var(--brass-hi);
-  background: linear-gradient(180deg, rgba(42, 36, 24, .96), rgba(14, 12, 9, .97));
-  box-shadow: inset 0 0 0 1px rgba(201, 163, 91, .55), 0 0 0 1px #000;
+  color: var(--shell-hi);
+  background: linear-gradient(180deg, rgba(44, 32, 22, .96), rgba(16, 11, 8, .97));
+  box-shadow: inset 0 0 0 1px rgba(224, 164, 106, .62), 0 0 0 1px #000;
 }
 .wallet-chip svg { width: 20px; height: 20px; flex: none; }
 .wallet-chip b { font: 700 16px/1 var(--font-tech); font-variant-numeric: tabular-nums; color: var(--ink); }
@@ -2202,8 +2208,8 @@ body.is-result-open :is(.app, .atmosphere) *::after { animation-play-state: paus
 .sk-btn:active:not(:disabled) { transform: translateY(1px); }
 .sk-btn:focus-visible { outline: 2px solid var(--brass-hi); outline-offset: 2px; }
 @media (hover: hover) { .sk-btn:hover:not(:disabled) { filter: brightness(1.14); } }
-.sk-buy { color: #241503; background: linear-gradient(180deg, var(--brass-hi), var(--brass) 55%, var(--brass-lo)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), 0 0 0 1px #000, 0 0 14px rgba(201, 163, 91, .3); }
-.sk-buy.is-short { color: var(--ink-dim); background: linear-gradient(180deg, #2a2823, #17160f); box-shadow: inset 0 0 0 1px rgba(201, 163, 91, .3), 0 0 0 1px #000; }
+.sk-buy { color: #261203; background: linear-gradient(180deg, var(--shell-hi), var(--shell) 55%, var(--shell-lo)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 0 0 1px #000, 0 0 14px rgba(224, 164, 106, .28); }
+.sk-buy.is-short { color: var(--ink-dim); background: linear-gradient(180deg, #2a2520, #17130f); box-shadow: inset 0 0 0 1px rgba(224, 164, 106, .32), 0 0 0 1px #000; }
 .sk-krw { color: #fff; background: linear-gradient(180deg, #e8403f 0%, var(--blood) 45%, #7d0f12 100%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), inset 0 -2px 0 rgba(0, 0, 0, .35), 0 0 0 1px #2a0405; }
 .sk-equip { color: #06121f; background: linear-gradient(180deg, #e6f3ff, var(--steel-hi) 50%, #2b557f); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), 0 0 0 1px #000; }
 .sk-equipped { cursor: default; color: var(--amber-hi); background: rgba(255, 181, 71, .08); box-shadow: inset 0 0 0 1px rgba(255, 181, 71, .5); }

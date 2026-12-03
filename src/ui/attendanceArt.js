@@ -3,7 +3,7 @@
  *
  *   ART_DEFS      모든 그림이 같이 쓰는 그라디언트 (모달에 한 번만 넣는다 — display:none 으로 감추면 일부 브라우저에서 칠이 사라지므로 크기 0 으로 둔다)
  *   artFor(day)   첫 출석부(1주차) 1~7일차 그림 (7일차는 두 칸짜리 넓은 그림)
- *   weeklyArt(reward, chips)   정기 출석부(2주차부터)의 그림 — 7일차는 그 주의 스킨 색으로 칠한다
+ *   weeklyArt(reward, chips)   정기 출석부(2주차부터)의 그림 — 총 · 테이블 · 킬 연출 · 도발은 그 색으로 칠한다 (7일차는 두 칸짜리 넓은 그림)
  *   STAMP         수령 완료 칸에 찍는 붉은 도장
  */
 
@@ -150,23 +150,39 @@ const BY_DAY = [DAY1, DAY2, DAY3, DAY4, DAY5, DAY6, DAY7];
 
 export const artFor = (day) => BY_DAY[day - 1] ?? DAY1;
 
-// ───────── 정기 출석부(2주차부터)의 그림: 탄피는 1~6일차를 단계별로, 7일차는 그 주의 스킨 ─────────
+// ───────── 정기 출석부(2주차부터)의 그림: 탄피는 단계별로, 스킨 · 킬 연출 · 도발은 그 색으로 칠한다 ─────────
 const COLOR = /^#[0-9a-f]{6}$/i;
 const pick = (chips, i, fallback) => (COLOR.test(chips?.[i] ?? '') ? chips[i] : fallback);
+const SMALL = '0 0 64 48';
+const WIDE = '0 0 136 56';
 
-// 7일차: 탄피만 (스킨을 다 모은 사람) — 탄피 더미
-const WEEK_CASINGS = art('0 0 136 56', `
+/** n 갈래 별 모양(폭발): 바깥 반지름 R · 안쪽 r */
+const burst = (cx, cy, R, r, n = 10) => `M${Array.from({ length: n * 2 }, (_, i) => {
+  const a = (i * Math.PI) / n - Math.PI / 2;
+  const rad = i % 2 ? r : R;
+  return `${Math.round((cx + Math.cos(a) * rad) * 10) / 10} ${Math.round((cy + Math.sin(a) * rad) * 10) / 10}`;
+}).join('L')}Z`;
+
+// 7일차: 탄피만 (탄피 대방출 주간 · 스킨을 다 가진 사람) — 탄피 더미
+const WEEK_CASINGS = art(WIDE, `
   <ellipse cx="68" cy="30" rx="64" ry="27" fill="url(#att-glow-gold)"/>
   ${shadow(68, 52, 40)}
   ${casing(38, 18, -14, 1.1)}${casing(52, 14, -4, 1.18)}${casing(66, 12, 2, 1.22)}${casing(80, 14, 8, 1.18)}${casing(94, 18, 16, 1.1)}${casing(60, 30, 78, 0.9)}${casing(74, 31, 96, 0.9)}
   ${spark(110, 12, 4.4)}${spark(24, 14, 3.2)}${spark(120, 40, 2.4)}`);
 
-// 7일차 총 스킨: 그 스킨 색으로 칠한 리볼버 + 탄피 (chips = [밝은색, 몸통색, 포인트색])
-const weekGun = (chips) => {
-  const light = pick(chips, 0, '#dfe6f0');
-  const body = pick(chips, 1, '#4a5260');
-  const accent = pick(chips, 2, '#ffd84a');
-  return art('0 0 136 56', `
+// 총 스킨 (chips = [밝은색, 몸통색, 포인트색])
+const gunColors = (chips) => ({ light: pick(chips, 0, '#dfe6f0'), body: pick(chips, 1, '#4a5260'), accent: pick(chips, 2, '#ffd84a') });
+const smallGun = (chips) => {
+  const { light, body, accent } = gunColors(chips);
+  return art(SMALL, `
+  <ellipse cx="32" cy="24" rx="27" ry="20" fill="${accent}" opacity=".16"/>
+  ${shadow(32, 44, 22)}
+  <g transform="translate(-1 3)">${revolver({ body, grip: '#1b1612', edge: light, line: accent })}</g>
+  ${spark(55, 8, 3.8, accent)}${spark(9, 38, 2.4)}`);
+};
+const wideGun = (chips) => {
+  const { light, body, accent } = gunColors(chips);
+  return art(WIDE, `
   <ellipse cx="68" cy="30" rx="64" ry="27" fill="${accent}" opacity=".16"/>
   <g stroke="${accent}" stroke-width="1" opacity=".3" stroke-linecap="round"><path d="M68 2V9M45 6 49 12M91 6 87 12M24 16 31 19M112 16 105 19M18 34H26M118 34H110"/></g>
   ${shadow(66, 52, 46)}
@@ -175,12 +191,22 @@ const weekGun = (chips) => {
   ${spark(108, 10, 4.4, accent)}${spark(25, 11, 3.2)}${spark(128, 40, 2.4)}`);
 };
 
-// 7일차 테이블 스킨: 위에서 본 테이블 (chips = [상판색, 테두리색, 빛색]) 위에 리볼버 한 자루
-const weekTable = (chips) => {
-  const felt = pick(chips, 0, '#1c1d22');
-  const rim = pick(chips, 1, '#c9a35b');
-  const glow = pick(chips, 2, '#ffd696');
-  return art('0 0 136 56', `
+// 테이블 스킨 (chips = [상판색, 테두리색, 빛색]) — 위에서 본 테이블 + 리볼버 한 자루
+const tableColors = (chips) => ({ felt: pick(chips, 0, '#1c1d22'), rim: pick(chips, 1, '#c9a35b'), glow: pick(chips, 2, '#ffd696') });
+const smallTable = (chips) => {
+  const { felt, rim, glow } = tableColors(chips);
+  return art(SMALL, `
+  <ellipse cx="32" cy="24" rx="29" ry="21" fill="${glow}" opacity=".13"/>
+  ${shadow(32, 44, 24)}
+  <ellipse cx="32" cy="24" rx="26" ry="15" fill="${felt}" stroke="${rim}" stroke-width="2.800"/>
+  <ellipse cx="32" cy="24" rx="21" ry="11" fill="none" stroke="${rim}" stroke-width=".7" opacity=".7"/>
+  <ellipse cx="32" cy="22" rx="16" ry="7" fill="${glow}" opacity=".22"/>
+  <g transform="translate(18 10) scale(.46)">${revolver({ body: 'url(#att-chrome)', grip: 'url(#att-black)', edge: '#2c333f', line: '#4d5766' })}</g>
+  ${spark(55, 8, 3.4, glow)}`);
+};
+const wideTable = (chips) => {
+  const { felt, rim, glow } = tableColors(chips);
+  return art(WIDE, `
   <ellipse cx="68" cy="30" rx="64" ry="27" fill="${glow}" opacity=".13"/>
   ${shadow(68, 52, 50)}
   <ellipse cx="68" cy="29" rx="52" ry="21.500" fill="${felt}" stroke="${rim}" stroke-width="3.400"/>
@@ -191,13 +217,54 @@ const weekTable = (chips) => {
   ${spark(110, 8, 4.2, glow)}${spark(22, 12, 3, '#fff3c4')}`);
 };
 
-/** 정기 출석부 한 칸의 그림. reward = { day, brass?, item? } · chips = 7일차 스킨의 색(storeData 의 chips) */
+// 킬 연출 (chips = [밝은색, 중간색, 포인트색]) — 결정타의 폭발
+const fxColors = (chips) => ({ a: pick(chips, 0, '#ffd75a'), b: pick(chips, 1, '#c38c14'), c: pick(chips, 2, '#d2162a') });
+const smallFinisher = (chips) => {
+  const { a, b, c } = fxColors(chips);
+  return art(SMALL, `
+  <ellipse cx="32" cy="24" rx="28" ry="21" fill="${c}" opacity=".2"/>
+  <path d="${burst(32, 24, 22, 9.500, 10)}" fill="${b}" stroke="${a}" stroke-width="1" stroke-linejoin="round"/>
+  <path d="${burst(32, 24, 14, 6, 10)}" fill="${a}"/>
+  <circle cx="32" cy="24" r="6" fill="#fff" opacity=".92"/>
+  ${casing(6, 8, -30, 0.5)}${casing(52, 28, 40, 0.5)}${spark(10, 38, 2.6, a)}${spark(56, 8, 3.2, '#fff')}`);
+};
+const wideFinisher = (chips) => {
+  const { a, b, c } = fxColors(chips);
+  return art(WIDE, `
+  <ellipse cx="68" cy="30" rx="64" ry="27" fill="${c}" opacity=".2"/>
+  <g stroke="${a}" stroke-width="1" opacity=".35" stroke-linecap="round"><path d="M68 2V8M40 6 44 12M96 6 92 12M14 22 22 24M122 22 114 24M10 38H20M126 38H116"/></g>
+  ${shadow(68, 52, 42)}
+  <path d="${burst(68, 28, 28, 12, 12)}" fill="${b}" stroke="${a}" stroke-width="1.200" stroke-linejoin="round"/>
+  <path d="${burst(68, 28, 18, 8, 12)}" fill="${a}"/>
+  <circle cx="68" cy="28" r="8" fill="#fff" opacity=".92"/>
+  ${casing(14, 20, -12, 0.9)}${casing(24, 26, 6, 0.86)}${casing(104, 25, -6, 0.86)}${casing(114, 20, 12, 0.9)}
+  ${spark(112, 8, 4.4, a)}${spark(24, 9, 3.2, '#fff')}${spark(126, 42, 2.4, a)}`);
+};
+
+// 도발: 말풍선 + 튕겨 나가는 탄피
+const TAUNT = { bubble: '#1f1a14', line: '#e8bd4e', dot: '#fbe7a8' };
+const smallTaunt = () => art(SMALL, `
+  <ellipse cx="32" cy="24" rx="27" ry="20" fill="url(#att-glow-gold)"/>
+  <path d="M9 9H55Q60 9 60 14V30Q60 35 55 35H34L24 43L26 35H9Q4 35 4 30V14Q4 9 9 9Z" fill="${TAUNT.bubble}" stroke="${TAUNT.line}" stroke-width="1.600" stroke-linejoin="round"/>
+  <g fill="${TAUNT.dot}"><circle cx="20" cy="22" r="3"/><circle cx="32" cy="22" r="3"/><circle cx="44" cy="22" r="3"/></g>
+  ${casing(48, 24, 38, 0.55)}${spark(8, 6, 2.6)}${spark(58, 40, 2.6)}`);
+const wideTaunt = () => art(WIDE, `
+  <ellipse cx="68" cy="30" rx="64" ry="27" fill="url(#att-glow-gold)"/>
+  ${shadow(68, 52, 40)}
+  <path d="M22 6H114Q124 6 124 16V36Q124 46 114 46H78L62 55L65 46H22Q12 46 12 36V16Q12 6 22 6Z" fill="${TAUNT.bubble}" stroke="${TAUNT.line}" stroke-width="2" stroke-linejoin="round"/>
+  <g fill="${TAUNT.dot}"><circle cx="46" cy="26" r="4.600"/><circle cx="68" cy="26" r="4.600"/><circle cx="90" cy="26" r="4.600"/></g>
+  ${casing(100, 10, 30, 0.8)}${casing(112, 18, 60, 0.7)}${casing(8, 24, -20, 0.7)}
+  ${spark(124, 6, 4.2)}${spark(10, 8, 3)}${spark(126, 46, 2.6)}`);
+
+const BY_KIND = { gun: [smallGun, wideGun], table: [smallTable, wideTable], finisher: [smallFinisher, wideFinisher], flame: [smallFinisher, wideFinisher], taunt: [smallTaunt, wideTaunt] };
+
+/** 정기 출석부 한 칸의 그림. reward = { day, brass?, item? } · chips = 보상 아이템의 색(storeData 의 chips) */
 export function weeklyArt(reward, chips = []) {
-  if (reward.day >= 7) {
-    if (!reward.item) return WEEK_CASINGS;
-    return reward.item.kind === 'table' ? weekTable(chips) : weekGun(chips);
-  }
-  return reward.day <= 2 ? DAY1 : reward.day <= 4 ? DAY3 : DAY5; // 150~200 · 250~300 · 350~400 탄피를 한 개 · 세 개 · 상자로
+  const wide = reward.day >= 7;
+  const build = reward.item ? BY_KIND[reward.item.kind] : null;
+  if (build) return build[wide ? 1 : 0](chips);
+  if (wide) return WEEK_CASINGS;
+  return (reward.brass ?? 0) <= 250 ? DAY1 : (reward.brass ?? 0) <= 450 ? DAY3 : DAY5; // 탄피 한 개 · 세 개 · 상자
 }
 
 export const STAMP = `<svg class="daily-stamp" viewBox="0 0 64 44" aria-hidden="true" focusable="false">
