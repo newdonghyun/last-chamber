@@ -20,7 +20,7 @@
  *   클릭(playClick)    화면 조작용 '딸깍' (0.06초 · 음정 없음).
  *   총기 스킨(GUN_VOICES) 기본 총을 뺀 모든 스킨은 제 격발 소리가 있다: playGunshot({ skin }) — 녹음의 높낮이 · 필터 · 메아리를 바꾸고 전용 겹을 얹는다. 크롬 · 황금 · 사신은 약실 소리도 다르다: playReload({ skin }).
  *                      상점의 [사운드 미리듣기]는 previewGun(skin) (격발음만, 잠금 1 만). 기본 총의 소리는 그대로.
- *   킬 연출(FINISHER_SOUNDS) 블러드 문(저음 임팩트 · 핏방울 · 달의 심장 박동 · 박쥐) · 골드 러시(묵직한 황동 일격 + 쏟아지는 탄피) · 사신의 심판(참격 · 서브베이스 · 영혼 · 닫히는 쾅): playFinisher(id). 결정타에서만 난다.
+ *   킬 연출(FINISHER_SOUNDS) 블러드 문(저음 임팩트 · 핏방울 · 달의 심장 박동 · 박쥐) · 골드 러시(묵직한 황동 일격 + 쏟아지는 탄피) · 사신의 심판(참격 · 서브베이스 · 영혼 · 닫히는 쾅) · 낙뢰(하늘이 찢어지는 소리 · 우르릉 · 지직이는 전류) · 화이트 크리스마스(눈보라 · 썰매 방울 · 맑은 종의 짧은 캐럴): playFinisher(id). 결정타에서만 난다.
  *   그 밖의 소리도 길게 울리는 고음은 없다: 배경 소리는 1kHz 미만, 장전 '철컥'의 금속 울림은 0.06초 이하, 총성의 2kHz 위 금속 클릭은 0.015초뿐 (tests/sound.test.mjs 가 지킨다).
  * - 배경 앰비언트(startAmbient)는 음악이 아니라 저음 드론·실내 소음·전등 험·드문 먼 소리를 합성해 까는 소리 바닥이다.
  *   setTension(0~1)으로 긴장도에 따라 서서히 커지고, duckAmbient()는 총성 때 잠깐 낮춘다.
@@ -315,6 +315,44 @@ const GUN_VOICES = Object.freeze({
       ...[1318.5, 1760, 2093, 2637, 3136].map((f, i) => sweep(0.1 + i * 0.065, f, f, 0.15 - i * 0.014, 0.65, { glide: 0.5, attack: 0.012 })), // 별이 반짝이며 오른다
     ],
   },
+  midnight_viper: { // 미드나이트 바이퍼: 독사가 '쉬익' 숨을 들이켜고, 물기 직전 꼬리를 떤다
+    rate: 1.12,
+    gain: 1.05,
+    clip: 0.3,
+    tone: [['highpass', 700, 0.7], ['peaking', 3600, 1.2, 4]],
+    shot: () => [
+      hiss(0, ['bandpass', 4800, 1.1, 8600, 0.34], 0.7, 0.42, { attack: 0.07 }), // 쉬익
+      ...Array.from({ length: 12 }, (_, i) => hiss(0.1 + i * 0.027, ['bandpass', 5600 + (i % 2) * 900, 5], 0.26 * (1 - Math.abs(i - 5) / 9), 0.016, { attack: 0.0006 })), // 꼬리 떨림 (방울뱀)
+      sweep(0.02, 330, 190, 0.1, 0.34),
+    ],
+  },
+  rose_veil: { // 로즈 베일: 오르골처럼 맑은 음이 장미 꽃잎처럼 한 계단씩 내려온다
+    rate: 1,
+    gain: 1,
+    clip: 0.34,
+    tone: [['lowpass', 3200, 0.7]],
+    echo: [[0.14, 0.22, 3200]],
+    shot: () => [
+      ...[1760, 1397, 1175, 880].flatMap((freq, i) => [
+        { at: 0.012 + i * 0.075, osc: 'sine', freq, peak: 0.13 - i * 0.012, attack: 0.002, decay: 0.5 },
+        { at: 0.012 + i * 0.075, osc: 'triangle', freq: freq * 2.76, peak: 0.02, attack: 0.001, decay: 0.07 }, // 오르골 쇠판의 '딩' 끝
+      ]),
+      hiss(0.03, ['bandpass', 2400, 0.8], 0.18, 0.3, { attack: 0.08 }), // 꽃잎이 날리는 숨결
+    ],
+  },
+  candy_cane: { // 캔디 케인: 썰매 방울이 '짤랑' — 높은 방울 여섯 개가 어긋나게 울린다
+    rate: 1.2,
+    gain: 1,
+    clip: 0.3,
+    tone: [['highpass', 900, 0.7]],
+    shot: () => [
+      ...[3136, 3951, 3322, 4186, 2794, 3729].flatMap((freq, i) => [
+        { at: 0.006 + i * 0.034, osc: 'sine', freq, peak: 0.1, attack: 0.001, decay: 0.34 - i * 0.02 },
+        { at: 0.006 + i * 0.034, osc: 'sine', freq: freq * 2.76, peak: 0.04, attack: 0.001, decay: 0.12 },
+      ]),
+      hiss(0.004, ['highpass', 6800, 0.8], 0.3, 0.12),
+    ],
+  },
   gun_dragon: { // 흑룡: 으르렁대는 포효 뒤에 숨결이 뿜어진다
     rate: 0.7,
     gain: 0.95,
@@ -369,6 +407,33 @@ const FINISHER_SOUNDS = Object.freeze({
     ...brassBell(0.03, 440, 0.07, 0.9),
     ...Array.from({ length: 16 }, (_, i) => casingPing(0.1 + i * 0.065 + (i % 3) * 0.011, 1500 + ((i * 811) % 1600), 0.09 * (1 - i * 0.025))).flat(),
     { at: 0.08, filters: [['bandpass', 5200, 2]], peak: 0.09, attack: 0.05, decay: 0.8 }, // 흩날리는 금속 가루
+  ],
+  finisher_thunder: () => [ // 번쩍 '쾅' → 하늘이 울린다 → 되울리는 두 번째 · 세 번째 낙뢰 → 지직거리는 전류가 사그라든다
+    { filters: [['highpass', 3200, 0.7]], peak: 1, attack: 0.001, decay: 0.07 }, // 하늘이 찢어지는 소리
+    { filters: [['bandpass', 6500, 1.2, 1800, 0.2]], peak: 0.8, attack: 0.002, decay: 0.22 },
+    { osc: 'sine', freq: 74, to: 28, glide: 0.5, peak: 0.7, attack: 0.003, decay: 1.1 }, // 땅이 꺼지는 저음
+    { at: 0.02, filters: [['lowpass', 420, 0.9, 140, 0.6]], peak: 0.6, attack: 0.05, decay: 0.95 }, // 우르릉
+    { at: 0.2, filters: [['lowpass', 320, 0.9, 120, 0.6]], peak: 0.4, attack: 0.1, decay: 0.8 }, // 되울리는 천둥
+    ...[[0.13, 0.62], [0.26, 0.46]].flatMap(([at, peak]) => [
+      { at, filters: [['highpass', 3600, 0.7]], peak, attack: 0.001, decay: 0.05 },
+      { at, osc: 'sine', freq: 3200, to: 220, glide: 0.1, peak: 0.07, attack: 0.001, decay: 0.12 },
+    ]),
+    ...Array.from({ length: 9 }, (_, i) => hiss(0.3 + i * 0.075, ['bandpass', 2600 + ((i * 1237) % 4200), 6], 0.2 * (1 - i / 11), 0.02, { attack: 0.0005 })), // 지직
+    { at: 0.5, osc: 'sine', freq: 52, to: 30, glide: 0.6, peak: 0.3, attack: 0.02, decay: 0.7 },
+    { at: 0.05, filters: [['highpass', 5200, 0.7]], peak: 0.07, attack: 0.12, decay: 1 }, // 쏟아지는 빗소리
+  ],
+  finisher_white_xmas: () => [ // 눈보라가 휘몰아치고 → 장식 구슬이 '퐁' 터지며 → 썰매 방울이 짤랑 → 맑은 종소리가 짧은 캐럴을 탄다
+    { filters: [['bandpass', 600, 0.9, 2600, 0.5]], peak: 0.34, attack: 0.16, decay: 0.7 }, // 눈보라
+    { osc: 'sine', freq: 230, to: 92, glide: 0.2, peak: 0.34, attack: 0.003, decay: 0.3 }, // 구슬이 터지는 '퐁'
+    { filters: [['highpass', 2800, 0.7]], peak: 0.4, attack: 0.002, decay: 0.16 },
+    ...[3136, 3951, 3322, 4186, 2794, 3729, 3520, 4435, 3136].flatMap((freq, i) => [ // 썰매 방울
+      { at: 0.05 + i * 0.07, osc: 'sine', freq, peak: 0.07, attack: 0.001, decay: 0.3 },
+      { at: 0.05 + i * 0.07, osc: 'sine', freq: freq * 2.76, peak: 0.03, attack: 0.001, decay: 0.1 },
+    ]),
+    ...[[0.3, 1318.5], [0.4, 1318.5], [0.5, 1318.5], [0.72, 1568], [0.84, 1046.5], [0.94, 1174.7], [1.04, 1318.5]].flatMap(([at, freq]) => [ // 맑은 종 (짧은 캐럴 한 소절)
+      { at, osc: 'sine', freq, peak: 0.1, attack: 0.002, decay: at > 1 ? 0.3 : 0.24 },
+      { at, osc: 'triangle', freq: freq * 2.01, peak: 0.02, attack: 0.001, decay: 0.08 },
+    ]),
   ],
   finisher_reaper_scythe: () => [ // 낫을 치켜드는 바람 → 공기를 가르는 참격 → 서브베이스 드롭 → 영혼이 오른다 → 쾅 닫힌다
     { filters: [['bandpass', 500, 1.4, 1900, 0.18]], peak: 0.35, attack: 0.12, decay: 0.07 },

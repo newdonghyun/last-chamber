@@ -112,7 +112,7 @@ export class WalletClient {
   /** 상자: 서버가 추첨한다 (결과의 item 은 id 만 오므로 이 기기의 카탈로그 항목으로 되돌려 준다) */
   async openChest() {
     const r = await this.#op('chest', {}, () => this.#profile.openChest());
-    if (r?.ok && r.item && Object.keys(r.item).length === 1) return { ...r, item: getChestItem(r.item.id) ?? r.item };
+    if (r?.ok && r.item && !r.item.name) return { ...r, item: getChestItem(r.item.id) ?? r.item }; // 서버는 { id, kind } 만 보낸다
     return r;
   }
 

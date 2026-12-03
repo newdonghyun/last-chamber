@@ -9,7 +9,7 @@
  *   3) rewardFor(): 경기 종료 보상 계산 (승리 150 + 연승×30 · 패배 40).
  *   4) 티어(TIERS · tierOf) · 닉네임 규칙(cleanNickname) · 승률(formatWinRate)
  *   5) 리더보드: Leaderboard(UI가 쓰는 창구) + VirtualLadder(가상 라이벌 150명). Step B에서 서버 소스로 갈아끼운다 → 아래 '리더보드' 구역 참고.
- *   6) 암시장: 낡은 탄약 상자(rollChest · 천장/중복 환급) · 총구 화염 3종 · 도발 액션 3종 + 도발 이벤트 형식(makeTauntEvent / validateTauntEvent)
+ *   6) 암시장: 낡은 탄약 상자(rollChest · 천장/중복 환급) · 총구 화염 · 총기 스킨 · 테이블 · 킬 연출 (등급 · 시즌 한정) · 도발 액션 3종 + 도발 이벤트 형식(makeTauntEvent / validateTauntEvent)
  *   7) 유료 상품 2종: VIP 광고 스킵 패스(NO_ADS_PASS) · 초보자 스타터 팩(STARTER_PACK) — 구매 여부(hasNoAdsPass · starterPurchased) · 연승 보호권(streakShields)을 저장하고
  *      결제 성공 뒤의 지급만 맡는다 (grantNoAdsPass · grantStarterPack · useStreakShield). 결제 화면과 광고 INSTANT 훅은 src/ui/monetization.js.
  *
@@ -89,6 +89,11 @@ const LAVA_CORNERS = corners(`<path d='M0 0L26 3L14 7L21 15L11 13L13 22L6 14L3 2
 // 대리석: 금빛 리볼버 실린더 + 아르데코 모서리
 const MARBLE_EMBLEM = surfaceArt('0 0 100 100', `<g stroke='#f0c96a' opacity='.36'><circle cx='50' cy='50' r='40' stroke-width='1.3' stroke-opacity='.85'/><circle cx='50' cy='50' r='34.500' stroke-width='.6' stroke-opacity='.7'/>${around(6, (i, a) => `<g transform='rotate(${a} 50 50)'><circle cx='50' cy='26' r='8.500' stroke-width='1.1' stroke-opacity='.8'/><circle cx='50' cy='26' r='3' fill='#f0c96a' fill-opacity='.4' stroke='none'/><path d='M50 8V14' stroke-width='1.8' stroke-opacity='.75'/></g>`)}<circle cx='50' cy='50' r='8' stroke-width='.8' stroke-opacity='.6'/><circle cx='50' cy='50' r='3.200' fill='#f0c96a' fill-opacity='.55' stroke='none'/></g>`, 'center / 90% 90%');
 const MARBLE_CORNERS = corners(`<g stroke='#f0c96a' opacity='.65'><path d='M2 34A32 32 0 0 1 34 2' stroke-width='1.1'/><path d='M2 25A23 23 0 0 1 25 2' stroke-width='.7'/><path d='M2 15A13 13 0 0 1 15 2' stroke-width='1.4'/><path d='M2 2L25 25M2 2L12 31M2 2L31 12' stroke-width='.6'/><path d='M2 38V2H38' stroke-width='1.6'/></g><circle cx='5' cy='5' r='2.4' fill='#fff1b8' fill-opacity='.7'/>`, '24%');
+// 심해: 번지는 물결 + 떠오르는 기포
+const RIPPLE_EMBLEM = surfaceArt('0 0 100 100', `<g stroke='#7fe6ff' fill='none' opacity='.34'><circle cx='50' cy='50' r='40' stroke-width='1.2' stroke-opacity='.8'/><circle cx='50' cy='50' r='30' stroke-width='1' stroke-opacity='.7'/><circle cx='50' cy='50' r='20' stroke-width='.9' stroke-opacity='.6'/><circle cx='50' cy='50' r='10' stroke-width='.8' stroke-opacity='.55'/>${around(8, (i, a) => `<circle cx='50' cy='13' r='${1.2 + (i % 3) * 0.7}' fill='#bff4ff' stroke='none' transform='rotate(${a} 50 50)' opacity='.7'/>`)}</g>`, 'center / 86% 86%');
+// 크리스마스: 눈 결정 + 모서리의 호랑가시 · 장식 구슬
+const SNOW_EMBLEM = surfaceArt('0 0 100 100', `<g stroke='#ffffff' stroke-linecap='round' fill='none' opacity='.42'>${around(6, (i, a) => `<g transform='rotate(${a} 50 50)'><path d='M50 50V10' stroke-width='1.8'/><path d='M50 24l-7-7M50 24l7-7M50 36l-5-5M50 36l5-5' stroke-width='1.4'/></g>`)}<circle cx='50' cy='50' r='3' fill='#fff' stroke='none'/></g>`, 'center / 70% 70%');
+const XMAS_CORNERS = corners(`<path d='M2 2c8 1 14 6 16 14c-8-1-14-6-16-14zM2 2c1 8 6 14 14 16' fill='#2ea35a' fill-opacity='.85' stroke='none'/><circle cx='11' cy='11' r='3.8' fill='#e0303a' stroke='none'/><circle cx='9.800' cy='9.800' r='1.200' fill='#fff' fill-opacity='.85' stroke='none'/><circle cx='20' cy='6' r='2.200' fill='#f2c14e' stroke='none'/>`, '22%');
 
 /** 테이블 테마의 CSS 변수 묶음. spot = [r, g, b] 하나로 스포트라이트 관련 변수를 모두 맞춘다. */
 function tableVars({ rim, surface, edge, spot, glow = 0.14, lamp, flicker }) {
@@ -356,6 +361,70 @@ export const GUN_SKINS = Object.freeze([
       fx: 'dragon',
     }),
   },
+  // ── 암시장 상자 전용 (price.limited = 'chest' — 탄피 · 결제로는 팔지 않는다. 그림은 총기 SVG + 색 변수 · 소리는 soundEngine.js GUN_VOICES) ──
+  {
+    id: 'midnight_viper',
+    name: '미드나잇 바이퍼',
+    en: 'Midnight Viper',
+    blurb: '칠흑 같은 총신에 독 같은 초록 불빛이 흐른다. 쏘면 뱀이 문다',
+    price: { limited: 'chest' },
+    chips: ['#7dff82', '#25302c', '#58ff6a'],
+    vars: gunVars({
+      metal: ['#6b7a74', '#25302c', '#101614', '#070a09', '#020303'],
+      cyl: ['#7d8e86', '#2a3833', '#111a17', '#040706'],
+      grip: ['#1c2a1f', '#0c130e', '#040604'],
+      hammer: ['#d6ffd0', '#52d65a', '#17731e', '#062a0a'],
+      accent: ['#e8ffe0', '#6bff6f', '#0f5a14'],
+      edge: '#7dff82',
+      rib: '#0d1511',
+      cap: '#1d4a22',
+      flash: ['#f2fff0', '#8dff7a', '#27d63a', '#0a6a16'],
+      smoke: '#bfe8b6',
+      neon: '#58ff6a',
+    }),
+  },
+  {
+    id: 'rose_veil',
+    name: '로즈 베일',
+    en: 'Rose Veil',
+    blurb: '장밋빛 금속에 진주 손잡이. 아름다울수록 위험한 총',
+    price: { limited: 'chest' },
+    chips: ['#fff0ec', '#e0a398', '#ff6f9a'],
+    vars: gunVars({
+      metal: ['#fff0ec', '#f0b4a8', '#c47f74', '#7c4a44', '#2a1613'],
+      cyl: ['#ffe3dc', '#e0a398', '#8f5a52', '#2a1714'],
+      grip: ['#fbf3ee', '#d8c3b8', '#8a7468'],
+      hammer: ['#fff4f0', '#e8a79c', '#9c5a52', '#33191a'],
+      accent: ['#fff6f2', '#f2b8ae', '#7c3f3a'],
+      edge: '#fff4ee',
+      rib: '#8f5a52',
+      cap: '#c47f74',
+      flash: ['#fff7f4', '#ffc2d1', '#ff6f9a', '#a3144a'],
+      smoke: '#f6d8e0',
+      laser: '#ff6f9a',
+    }),
+  },
+  // ── 크리스마스 한정 (상자 · 12/1 ~ 1/4) ──
+  {
+    id: 'candy_cane',
+    name: '캔디 케인',
+    en: 'Candy Cane',
+    blurb: '빨강과 하양 줄무늬, 초록 손잡이에 금빛 방울. 쏘면 썰매 방울이 울린다',
+    price: { limited: 'chest', season: 'xmas' },
+    chips: ['#ffffff', '#d93a3f', '#2ea35a'],
+    vars: gunVars({
+      metal: ['#ffffff', '#f4f0ef', '#d93a3f', '#8a1218', '#2a0508'],
+      cyl: ['#ffffff', '#e8e0dc', '#c22a31', '#3a0a0d'],
+      grip: ['#1f6b3a', '#0f3d21', '#06180d'],
+      hammer: ['#fff6d6', '#f2c14e', '#9a6a10', '#2f1c03'],
+      accent: ['#fffbe8', '#2ea35a', '#0d4a25'],
+      edge: '#ffffff',
+      rib: '#a3141b',
+      cap: '#f2c14e',
+      flash: ['#ffffff', '#ffe9a8', '#ff4a4a', '#2ea35a'],
+      smoke: '#ffffff',
+    }),
+  },
 ]);
 
 export const TABLE_THEMES = Object.freeze([
@@ -462,6 +531,38 @@ export const TABLE_THEMES = Object.freeze([
       glow: 0.16,
     }),
   },
+  // ── 암시장 상자 전용 ──
+  {
+    id: 'abyss',
+    name: '심해 라운지',
+    en: 'Abyss Lounge',
+    blurb: '깊은 바닷속 같은 청록빛 상판. 물결이 번지고 기포가 떠오른다',
+    price: { limited: 'chest' },
+    chips: ['#0a3a46', '#3a7a86', '#46d8ff'],
+    vars: tableVars({
+      rim: 'linear-gradient(180deg, rgba(190, 240, 255, .22), transparent 26%, transparent 80%, rgba(0, 0, 0, .45)), repeating-linear-gradient(90deg, rgba(255, 255, 255, .06) 0 1px, transparent 1px 4px), linear-gradient(135deg, #3a7a86 0%, #1c4651 40%, #0c2128 70%, #2c6270 100%)',
+      surface: `${RIPPLE_EMBLEM}, radial-gradient(circle at 20% 78%, rgba(120, 230, 255, .22), transparent 24%), radial-gradient(circle at 82% 24%, rgba(120, 230, 255, .18), transparent 22%), radial-gradient(ellipse 100% 90% at 50% 45%, #14606e 0%, #0a3a46 55%, #03151b 100%)`,
+      edge: 'rgba(120, 230, 255, .55)',
+      spot: [120, 230, 255],
+      glow: 0.17,
+    }),
+  },
+  // ── 크리스마스 한정 (상자 · 12/1 ~ 1/4) ──
+  {
+    id: 'xmas_lounge',
+    name: '눈 내리는 거실',
+    en: 'Snowy Parlor',
+    blurb: '초록 펠트 위로 눈이 내리고, 빨강 · 하양 사탕 줄무늬 테두리에 금빛 장식이 반짝인다',
+    price: { limited: 'chest', season: 'xmas' },
+    chips: ['#0f4a2a', '#d3202a', '#ffe9a8'],
+    vars: tableVars({
+      rim: 'linear-gradient(180deg, rgba(255, 255, 255, .3), transparent 24%, transparent 80%, rgba(0, 0, 0, .42)), repeating-linear-gradient(135deg, #c1222c 0 11px, #f6f1e8 11px 22px)',
+      surface: `${XMAS_CORNERS}, ${SNOW_EMBLEM}, radial-gradient(circle at 12% 30%, rgba(255, 255, 255, .55) 0 1.2px, transparent 2px) 0 0 / 38px 38px, radial-gradient(circle at 62% 70%, rgba(255, 255, 255, .4) 0 1px, transparent 1.8px) 0 0 / 27px 27px, radial-gradient(ellipse 100% 90% at 50% 45%, #1f7a46 0%, #0f4a2a 55%, #04180d 100%)`,
+      edge: 'rgba(255, 233, 168, .7)',
+      spot: [255, 226, 160],
+      glow: 0.17,
+    }),
+  },
 ]);
 
 /** 킬 연출(피니시 이펙트): 결정타 순간 양쪽 화면에 재생 — 그림 src/ui/finisherFx.js · 소리 src/ui/soundEngine.js · 규칙 src/engine/finishers.js */
@@ -470,6 +571,8 @@ export const FINISHERS = Object.freeze([
   { id: 'finisher_blood_moon', name: '블러드 문 처형', en: 'Blood Moon', blurb: '화면이 핏빛으로 뒤집히고 거대한 붉은 달이 떠오른다', price: goldPrice('finisher_blood_moon'), chips: ['#e01b26', '#5a0008', '#0b0003'] },
   { id: 'finisher_gold_rush', name: '골드 러시 처형', en: 'Gold Rush', blurb: '황금 섬광이 터지고 황동 탄피와 탄두가 쏟아진다', price: goldPrice('finisher_gold_rush'), chips: ['#ffd75a', '#c38c14', '#d2162a'] },
   { id: 'finisher_reaper_scythe', name: '사신의 심판', en: 'Reaper Scythe', blurb: '보랏빛 낫이 화면을 가르고, 모든 것이 암전한다', price: goldPrice('finisher_reaper_scythe'), chips: ['#b9a2ff', '#6c4cc0', '#020104'] },
+  { id: 'finisher_thunder', name: '낙뢰 처형', en: 'Thunderbolt', blurb: '하늘이 하얗게 갈라지며 번개가 내리꽂힌다 — 암시장 상자 전용', price: { limited: 'chest' }, chips: ['#cfe3ff', '#5b8dff', '#ffd75a'] },
+  { id: 'finisher_white_xmas', name: '화이트 크리스마스 처형', en: 'White Christmas', blurb: '눈보라가 몰아치고 빨강 · 초록 장식 구슬이 터진다 — 크리스마스 한정 · 암시장 상자 전용', price: { limited: 'chest', season: 'xmas' }, chips: ['#ffffff', '#d3202a', '#2ea35a'] },
 ].map((f) => Object.freeze({ ...f, vars: Object.freeze({}) })));
 
 export const CATALOG = Object.freeze({ [KIND.GUN]: GUN_SKINS, [KIND.TABLE]: TABLE_THEMES, [KIND.FINISHER]: FINISHERS });
@@ -584,51 +687,88 @@ export function cleanNickname(raw) {
 
 /**
  * 낡은 탄약 상자: 한 번 열 때마다 price 탄피. 이미 가진 것이 나오면 payback 탄피를 돌려받고 천장 게이지 +1,
- * 게이지가 pity 에 닿으면 다음 상자는 미보유 희귀 등급 확정 (희귀를 모두 모았다면 미보유 아이템 확정) 후 게이지 0.
+ * 게이지가 pity 에 닿으면 다음 상자는 아직 없는 에픽 · 한정 아이템 확정 (없으면 희귀 → 아무거나) 후 게이지 0.
+ * 상자 안에는 총구 화염 · 총기 스킨 · 테이블 · 킬 연출이 섞여 있다 — 모두 상자에서만 얻는 것들이고 상점에서는 팔지 않는다.
+ * 한정(시즌) 아이템은 그 기간에만 풀에 들어온다 (이미 얻은 것은 기간이 끝나도 그대로).
  */
 export const CHEST = Object.freeze({ price: 300, payback: 120, pity: 5 });
 export const RARITY = Object.freeze({
   common: Object.freeze({ id: 'common', ko: '일반', en: 'COMMON' }),
   rare: Object.freeze({ id: 'rare', ko: '희귀', en: 'RARE' }),
+  epic: Object.freeze({ id: 'epic', ko: '에픽', en: 'EPIC' }),
+  limited: Object.freeze({ id: 'limited', ko: '한정', en: 'LIMITED' }),
 });
 export const DEFAULT_FLAME_ID = 'native'; // 총기 스킨 고유의 화염 (아무것도 덮어쓰지 않음)
 export const NATIVE_FLAME = Object.freeze({ id: DEFAULT_FLAME_ID, type: 'flame', name: '스킨 고유 화염', tone: '기본', blurb: '장착한 총기 스킨 본래의 총구 화염 색', chips: [], vars: {} });
 
+// 한정 시즌 (한국 시간 날짜 'YYYY-MM-DD' · 끝 날짜 포함)
+export const CHEST_SEASONS = Object.freeze({
+  xmas: Object.freeze({ id: 'xmas', ko: '크리스마스', from: '2026-12-01', to: '2027-01-04' }),
+});
+const kstDay = (ms) => new Date(ms + 9 * 3600_000).toISOString().slice(0, 10);
+/** 그 시즌이 지금(now = ms) 열려 있는가 */
+export function seasonActive(id, now = Date.now()) {
+  const season = CHEST_SEASONS[id];
+  if (!season) return false;
+  const day = kstDay(now);
+  return day >= season.from && day <= season.to;
+}
+/** 지금 열려 있는 시즌들 */
+export const activeSeasons = (now = Date.now()) => Object.values(CHEST_SEASONS).filter((s) => seasonActive(s.id, now));
+
 // 총구 화염 4단(--muzzle-core/-color/-hot/-edge) + 화약 연기. 장착하면 총기 스킨의 화염 색 위에 덮어쓴다 (키 목록은 FLAME_KEYS 하나만 쓴다).
 const flameVars = ([core, color, hot, edge], smoke) => Object.fromEntries(FLAME_KEYS.map((key, i) => [key, [core, color, hot, edge, smoke][i]]));
-/**
- * 상자에서 나오는 한정 총구 화염 3종. weight = 상자 한 번에 이 화염이 나올 확률(%) — 합계 100 (일반 79 · 희귀 21).
- * vars = 장착 시 덮어쓰는 CSS 변수.
- */
-export const CHEST_ITEMS = Object.freeze([
-  { id: 'goblin_fire', type: 'flame', name: '도깨비불', en: 'Goblin Fire', tone: '에메랄드 그린', blurb: '푸르게 일렁이는 도깨비불처럼 타오르는 총구 화염', rarity: 'common', weight: 42,
+/** 상자에서 나오는 총구 화염 (kind: 'flame'). weight = 뽑힐 가중치 · season = 그 시즌에만 */
+const FLAME_LOOT = [
+  { id: 'goblin_fire', type: 'flame', name: '도깨비불', en: 'Goblin Fire', tone: '에메랄드 그린', blurb: '푸르게 일렁이는 도깨비불처럼 타오르는 총구 화염', rarity: 'common', weight: 20,
     chips: ['#f0fff6', '#5dffa0', '#12c26a'], vars: flameVars(['#f0fff6', '#5dffa0', '#12c26a', '#06703a'], '#b8f0d0') },
-  { id: 'plasma', type: 'flame', name: '고압 플라즈마', en: 'High-Voltage Plasma', tone: '퍼플 바이올렛', blurb: '보랏빛 전하가 튀는 고압 플라즈마 화염', rarity: 'common', weight: 37,
+  { id: 'plasma', type: 'flame', name: '고압 플라즈마', en: 'High-Voltage Plasma', tone: '퍼플 바이올렛', blurb: '보랏빛 전하가 튀는 고압 플라즈마 화염', rarity: 'common', weight: 18,
     chips: ['#f6eeff', '#c08bff', '#8a3dff'], vars: flameVars(['#f6eeff', '#c08bff', '#8a3dff', '#4b1bb8'], '#d6c2ff') },
-  { id: 'solar_wind', type: 'flame', name: '태양풍', en: 'Solar Wind', tone: '블라인드 화이트', blurb: '눈이 멀 만큼 하얗게 터지는 총구 화염', rarity: 'rare', weight: 21,
+  { id: 'aurora', type: 'flame', name: '오로라', en: 'Aurora', tone: '시안 · 마젠타', blurb: '밤하늘의 오로라처럼 초록에서 보라로 번지는 총구 화염', rarity: 'common', weight: 16,
+    chips: ['#f2fff9', '#6dffd4', '#7a6bff'], vars: flameVars(['#f2fff9', '#6dffd4', '#7a6bff', '#1f8fff'], '#c9f5ff') },
+  { id: 'solar_wind', type: 'flame', name: '태양풍', en: 'Solar Wind', tone: '블라인드 화이트', blurb: '눈이 멀 만큼 하얗게 터지는 총구 화염', rarity: 'rare', weight: 9,
     chips: ['#ffffff', '#fffdf0', '#ffeeb0'], vars: flameVars(['#ffffff', '#fffdf0', '#ffeeb0', '#ffd36a'], '#ffffff') },
+  { id: 'sakura', type: 'flame', name: '벚꽃', en: 'Sakura', tone: '체리 핑크', blurb: '꽃잎이 흩날리듯 분홍빛으로 터지는 총구 화염', rarity: 'rare', weight: 9,
+    chips: ['#fff5f9', '#ffb8d2', '#ff6fa6'], vars: flameVars(['#fff5f9', '#ffb8d2', '#ff6fa6', '#b8205f'], '#ffd9e6') },
+  { id: 'tree_lights', type: 'flame', name: '트리 라이트', en: 'Tree Lights', tone: '빨강 · 초록 · 금', blurb: '크리스마스 트리 전구처럼 빨강과 초록으로 깜빡이는 총구 화염 — 크리스마스 한정', rarity: 'limited', weight: 8, season: 'xmas',
+    chips: ['#fffbe8', '#ff5252', '#2ea35a'], vars: flameVars(['#fffbe8', '#ff5252', '#2ea35a', '#f2c14e'], '#ffffff') },
+];
+/** 상자에서 나오는 것 하나 (kind = 'flame' | 'gun' | 'table' | 'finisher') — 총 · 테이블 · 킬 연출은 카탈로그 항목에 상자 정보를 덧붙인다 */
+const gear = (kind, id, rarity, weight, glow, season = null) => Object.freeze({ ...getItem(kind, id), kind, rarity, weight, glow, season });
+/** 상자 풀 전체 (모든 시즌). 지금 뽑히는 것은 chestPool(now) */
+export const CHEST_ITEMS = Object.freeze([
+  ...FLAME_LOOT.map((f) => Object.freeze({ ...f, kind: 'flame', glow: f.vars['--muzzle-hot'], season: f.season ?? null })),
+  gear('table', 'abyss', 'rare', 14, '#46d8ff'),
+  gear('gun', 'midnight_viper', 'epic', 5, '#58ff6a'),
+  gear('gun', 'rose_veil', 'epic', 5, '#ff8fb6'),
+  gear('finisher', 'finisher_thunder', 'epic', 4, '#8fb8ff'),
+  gear('gun', 'candy_cane', 'limited', 5, '#ff5a5a', 'xmas'),
+  gear('table', 'xmas_lounge', 'limited', 6, '#ffd88a', 'xmas'),
+  gear('finisher', 'finisher_white_xmas', 'limited', 4, '#cfe9ff', 'xmas'),
 ]);
 
 export const getChestItem = (id) => CHEST_ITEMS.find((it) => it.id === id) ?? null;
-/** 총구 화염 조회: 기본(스킨 고유) 또는 상자에서 나오는 화염. 화염이 아니면 null */
+/** 지금 뽑히는 상자 풀 (열려 있는 시즌의 한정 아이템 포함) */
+export const chestPool = (now = Date.now()) => CHEST_ITEMS.filter((it) => !it.season || seasonActive(it.season, now));
 /** 출석 체크 보상 화염 — 상자 추첨 풀(CHEST_ITEMS)에는 없고 출석 체크로만 얻는다 */
 export const LIMITED_FLAMES = Object.freeze([
   { id: 'blue_flame', type: 'flame', name: '블루 플레임', en: 'Blue Flame', tone: '아이스 블루', blurb: '차갑게 타오르는 푸른 총구 화염 — 출석 체크 4일차 보상', rarity: 'rare', limited: 'attendance', day: 4,
     chips: ['#f2fbff', '#74d4ff', '#1f7bff'], vars: flameVars(['#f2fbff', '#74d4ff', '#1f7bff', '#0b3aa8'], '#cfe8ff') },
 ]);
-const ALL_FLAME_ITEMS = Object.freeze([...CHEST_ITEMS, ...LIMITED_FLAMES]); // 지닐 수 있는 화염 전체 (상자 + 출석)
+const ALL_FLAME_ITEMS = Object.freeze([...CHEST_ITEMS.filter((it) => it.kind === 'flame'), ...LIMITED_FLAMES]); // 지닐 수 있는 화염 전체 (상자 + 출석)
 export const FLAMES = Object.freeze([NATIVE_FLAME, ...ALL_FLAME_ITEMS]);
 export const getFlame = (id) => FLAMES.find((f) => f.id === id) ?? null;
-/** 상자 아이템(화염)을 이 저장 데이터(d)가 이미 가졌는가 */
-const hasChestItem = (d, item) => d.flames.includes(item.id);
+/** 상자 아이템을 이 저장 데이터(d)가 이미 가졌는가 (화염은 flames · 총 · 테이블 · 킬 연출은 owned) */
+const hasChestItem = (d, item) => (item.kind === 'flame' ? d.flames.includes(item.id) : Boolean(d.owned[item.kind]?.includes(item.id)));
 
-/** 화면에 보여 줄 확률표: 등급별 합계와 아이템별 확률(%) */
-export function chestOdds() {
-  const total = CHEST_ITEMS.reduce((sum, it) => sum + it.weight, 0);
+/** 화면에 보여 줄 확률표: 등급별 합계와 아이템별 확률(%) — 지금 뽑히는 풀 기준 */
+export function chestOdds(now = Date.now()) {
+  const pool = chestPool(now);
+  const total = pool.reduce((sum, it) => sum + it.weight, 0);
   return Object.values(RARITY).map((rarity) => {
-    const items = CHEST_ITEMS.filter((it) => it.rarity === rarity.id).map((it) => ({ ...it, percent: Math.round((it.weight / total) * 1000) / 10 }));
+    const items = pool.filter((it) => it.rarity === rarity.id).map((it) => ({ ...it, percent: Math.round((it.weight / total) * 1000) / 10 }));
     return { rarity, percent: Math.round((items.reduce((sum, it) => sum + it.weight, 0) / total) * 1000) / 10, items };
-  });
+  }).filter((row) => row.items.length > 0);
 }
 
 // 가중치 추첨: rng() ∈ [0, 1) → 앞에서부터 가중치를 빼 가며 0 아래로 내려가는 항목
@@ -643,20 +783,22 @@ function pickWeighted(pool, rng) {
 
 /**
  * 상자 한 번의 결과를 정한다 (순수 함수 — 저장·탄피 처리는 PlayerProfile.openChest).
- *   owns(item) → 이미 가졌는가 · pity → 지금 천장 게이지 · rng → [0,1) 난수
- *   천장(pity ≥ CHEST.pity)이면 미보유 희귀만 추첨 (희귀를 다 모았으면 미보유 전체) → 중복 없음, 게이지 0
- *   그 밖에는 7종 전체에서 weight 대로 추첨 — 이미 가진 것이 나오면 duplicate, 게이지 +1 (최대 CHEST.pity)
- * → { item, duplicate, pityTriggered, guarantee('rare' | 'any' | null), pityAfter }
+ *   owns(item) → 이미 가졌는가 · pity → 지금 천장 게이지 · rng → [0,1) 난수 · now → 지금 시각(ms, 시즌 판단)
+ *   천장(pity ≥ CHEST.pity)이면 아직 없는 에픽 · 한정만 추첨 (없으면 희귀, 그것도 없으면 아직 없는 전체) → 중복 없음, 게이지 0
+ *   그 밖에는 풀 전체에서 weight 대로 추첨 — 이미 가진 것이 나오면 duplicate, 게이지 +1 (최대 CHEST.pity)
+ * → { item, duplicate, pityTriggered, guarantee('epic' | 'rare' | 'any' | null), pityAfter }
  */
-export function rollChest({ owns, pity = 0, rng = Math.random }) {
-  const unowned = CHEST_ITEMS.filter((it) => !owns(it));
+export function rollChest({ owns, pity = 0, rng = Math.random, now = Date.now() }) {
+  const all = chestPool(now);
+  const unowned = all.filter((it) => !owns(it));
   const triggered = pity >= CHEST.pity && unowned.length > 0;
-  let pool = CHEST_ITEMS;
+  let pool = all;
   let guarantee = null;
   if (triggered) {
+    const top = unowned.filter((it) => it.rarity === 'epic' || it.rarity === 'limited');
     const rares = unowned.filter((it) => it.rarity === 'rare');
-    pool = rares.length ? rares : unowned;
-    guarantee = rares.length ? 'rare' : 'any';
+    pool = top.length ? top : rares.length ? rares : unowned;
+    guarantee = top.length ? 'epic' : rares.length ? 'rare' : 'any';
   }
   const item = pickWeighted(pool, rng);
   const duplicate = owns(item);
@@ -1056,26 +1198,28 @@ export class PlayerProfile {
   // ── 암시장: 상자 · 화염 · 도발 ──
   /**
    * 낡은 탄약 상자를 연다 (CHEST.price 탄피). 어떤 아이템이 나올지는 rollChest 가 정한다.
-   *   새 화염이면 보관함에 수집, 이미 가진 것이면 CHEST.payback 탄피를 돌려받고 천장 게이지 +1.
-   *   모든 화염을 모았거나 탄피가 모자라면 아무것도 바뀌지 않는다.
-   * rng: [0, 1) 난수 함수 (테스트에서 시드 난수를 넣는다)
+   *   새 아이템이면 보관함에 수집 (화염은 flames · 총 · 테이블 · 킬 연출은 owned), 이미 가진 것이면 CHEST.payback 탄피를 돌려받고 천장 게이지 +1.
+   *   지금 풀의 아이템을 모두 모았거나 탄피가 모자라면 아무것도 바뀌지 않는다.
+   * rng: [0, 1) 난수 함수 (테스트에서 시드 난수를 넣는다) · now: 지금 시각(ms) — 한정 시즌 아이템이 풀에 있는지 정한다
    * → { ok: true, item, duplicate, payback, pityTriggered, guarantee, pity(열고 난 뒤 게이지), brass, opened } | { ok: false, reason: 'all_owned' | 'insufficient', short? }
    */
-  openChest(rng = Math.random) {
+  openChest(rng = Math.random, now = Date.now()) {
     return this.#mutate((d) => {
       const owns = (it) => hasChestItem(d, it);
-      if (CHEST_ITEMS.every(owns)) return { ok: false, reason: 'all_owned' };
+      if (chestPool(now).every(owns)) return { ok: false, reason: 'all_owned' };
       if (d.brass < CHEST.price) return { ok: false, reason: 'insufficient', short: CHEST.price - d.brass };
-      const roll = rollChest({ owns, pity: d.chest.pity, rng }); // 추첨은 상태를 바꾸기 전에 — rng 가 예외를 던져도 탄피는 그대로
+      const roll = rollChest({ owns, pity: d.chest.pity, rng, now }); // 추첨은 상태를 바꾸기 전에 — rng 가 예외를 던져도 탄피는 그대로
       const { item } = roll;
       d.brass -= CHEST.price;
       let payback = 0;
       if (roll.duplicate) {
         payback = CHEST.payback;
         d.brass = toInt(d.brass + payback, d.brass, MAX_BRASS);
-      } else {
+      } else if (item.kind === 'flame') {
         const got = new Set([...d.flames, item.id]);
         d.flames = ALL_FLAME_ITEMS.filter((it) => got.has(it.id)).map((it) => it.id);
+      } else {
+        d.owned[item.kind].push(item.id);
       }
       d.chest.pity = roll.pityAfter;
       d.chest.opened = Math.min(MAX_GAMES, d.chest.opened + 1);

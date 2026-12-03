@@ -19,6 +19,8 @@ const LOOKS = Object.freeze({
   finisher_blood_moon: { slug: 'blood-moon' },
   finisher_gold_rush: { slug: 'gold-rush' },
   finisher_reaper_scythe: { slug: 'reaper', shakes: true },
+  finisher_thunder: { slug: 'thunder', shakes: 'now' }, // 번개가 떨어지는 순간 바로 흔든다
+  finisher_white_xmas: { slug: 'white-xmas' },
 });
 
 // 같은 연출은 늘 같은 모양 (난수 씨앗 고정)
@@ -68,6 +70,8 @@ const MARKUP = Object.freeze({
   default: standard,
   finisher_blood_moon: () => '<div class="fn-grade"></div><canvas class="fn-canvas"></canvas><div class="fn-vignette"></div><div class="fn-flash"></div>',
   finisher_gold_rush: () => '<div class="fn-grade"></div><canvas class="fn-canvas"></canvas><div class="fn-sheen"></div><div class="fn-flash"></div>',
+  finisher_thunder: () => '<div class="fn-grade"></div><canvas class="fn-canvas"></canvas><div class="fn-flash"></div>',
+  finisher_white_xmas: () => '<div class="fn-grade"></div><canvas class="fn-canvas"></canvas><div class="fn-vignette"></div><div class="fn-flash"></div>',
   finisher_reaper_scythe: () => '<div class="fn-half is-a"></div><div class="fn-half is-b"></div><canvas class="fn-canvas"></canvas><div class="fn-flash"></div><div class="fn-black"></div>',
 });
 
@@ -86,6 +90,8 @@ const THUMBS = Object.freeze({
   finisher_blood_moon: () => `<rect width="160" height="100" fill="#170004"/><circle cx="80" cy="54" r="62" fill="#5e000b" opacity=".5"/><circle cx="80" cy="54" r="44" fill="#d3141f"/><circle cx="68" cy="43" r="13" fill="#ff7a62" opacity=".5"/><circle cx="96" cy="60" r="10" fill="#7c000d" opacity=".72"/><circle cx="72" cy="70" r="6" fill="#7c000d" opacity=".72"/><circle cx="92" cy="38" r="4.5" fill="#7c000d" opacity=".7"/>${bat(20, 14, 0.62)}${bat(112, 8, 0.7)}${bat(126, 62, 0.4)}${bat(40, 70, 0.34)}<g color="#cf1020" transform="translate(30 30) scale(.22)">${splat(7)}</g><g color="#b50d18" transform="translate(134 78) scale(.24)">${splat(97)}</g>`,
   finisher_gold_rush: () => `<rect width="160" height="100" fill="#1a1202"/>${GOLD_RAYS}<circle cx="80" cy="50" r="34" fill="#ffd75a" opacity=".24"/><circle cx="80" cy="50" r="14" fill="#fff3c4" opacity=".5"/>${THUMB_CASINGS}${THUMB_ROUNDS}`,
   finisher_reaper_scythe: () => '<rect width="160" height="100" fill="#0a0616"/><path d="M168-6C110 22 50 70-8 108L-8 130L168 130Z" fill="#05030c"/><path d="M168-6C110 22 50 70-8 108" fill="none" stroke="#7a58ff" stroke-width="9" opacity=".4"/><path d="M168-6C110 22 50 70-8 108" fill="none" stroke="#d9c8ff" stroke-width="4"/><path d="M168-6C110 22 50 70-8 108" fill="none" stroke="#fff" stroke-width="1.6"/><g fill="#cdbfff"><circle cx="56" cy="38" r="3.4" opacity=".9"/><circle cx="92" cy="30" r="2.4" opacity=".7"/><circle cx="40" cy="62" r="2.8" opacity=".6"/><circle cx="108" cy="46" r="2" opacity=".6"/></g>',
+  finisher_thunder: () => `<rect width="160" height="100" fill="#060b1c"/><ellipse cx="80" cy="30" rx="90" ry="46" fill="#17306a" opacity=".55"/><g stroke="#8fb0ff" stroke-width="1" opacity=".3">${each(16, (i) => `<path d="M${6 + i * 10} ${(i * 13) % 40}l-5 14"/>`)}</g><circle cx="66" cy="90" r="30" fill="#7da5ff" opacity=".4"/><circle cx="66" cy="90" r="12" fill="#fff" opacity=".7"/><g fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M88-4L76 20L90 27L72 52L86 58L66 92M72 52L50 62L44 82M76 20L100 32L106 50" stroke="#4f7dff" stroke-width="9" opacity=".32"/><path d="M88-4L76 20L90 27L72 52L86 58L66 92M72 52L50 62L44 82M76 20L100 32L106 50" stroke="#9fc0ff" stroke-width="4.2" opacity=".75"/><path d="M88-4L76 20L90 27L72 52L86 58L66 92M72 52L50 62L44 82M76 20L100 32L106 50" stroke="#fff" stroke-width="1.8"/></g><g stroke="#ffd75a" stroke-width="1.6" stroke-linecap="round"><path d="M66 92l-26-6M66 92l-18-16M66 92l30-8M66 92l22-18"/></g>`,
+  finisher_white_xmas: () => `<rect width="160" height="100" fill="#07162f"/><ellipse cx="80" cy="52" rx="86" ry="52" fill="#16406e" opacity=".5"/><g stroke="#fff" stroke-linecap="round" fill="none" opacity=".95">${each(6, (i) => `<g transform="rotate(${i * 60} 80 52)"><path d="M80 52V14" stroke-width="2.6"/><path d="M80 28l-8-7M80 28l8-7M80 40l-6-5M80 40l6-5" stroke-width="2"/></g>`)}</g><circle cx="80" cy="52" r="3.4" fill="#fff"/><g fill="#fff">${[[20, 26, 1.6], [136, 20, 1.8], [30, 74, 1.4], [128, 76, 1.8], [52, 14, 1.2], [108, 88, 1.4], [148, 50, 1.3], [12, 52, 1.5]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" opacity=".85"/>`).join('')}</g><path d="M-4 6Q80 24 164 6" fill="none" stroke="#1a4a30" stroke-width="1.6"/>${[[14, '#ff5050'], [36, '#46e182'], [58, '#ffcd5a'], [80, '#6eaaff'], [102, '#ff5050'], [124, '#46e182'], [146, '#ffcd5a']].map(([x, c], i) => `<circle cx="${x}" cy="${10 + Math.sin((x / 160) * Math.PI) * 8}" r="7" fill="${c}" opacity=".3"/><circle cx="${x}" cy="${10 + Math.sin((x / 160) * Math.PI) * 8}" r="3" fill="${c}"/>`).join('')}${[[34, 62, '#e0303a'], [126, 60, '#2ea35a'], [112, 36, '#f2c14e'], [48, 36, '#3a78e0']].map(([x, y, c]) => `<rect x="${x - 2.4}" y="${y - 12}" width="4.8" height="4" fill="#d9b44a"/><circle cx="${x}" cy="${y}" r="8" fill="${c}"/><ellipse cx="${x - 2.6}" cy="${y - 3}" rx="2.2" ry="3" fill="#fff" opacity=".55"/>`).join('')}`,
 });
 
 export const finisherThumb = (id) => (THUMBS[id] ? `<svg viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">${THUMBS[id]()}</svg>` : '');
@@ -165,7 +171,7 @@ export function createFinisherPlayer({ doc = globalThis.document, reducedMotion 
     current = null;
     clearTimeout(timer);
     halt?.();
-    shaken?.classList.remove('finisher-shake');
+    shaken?.classList.remove('finisher-shake', 'is-now');
     node.remove();
     resolve();
   }
@@ -190,9 +196,10 @@ export function createFinisherPlayer({ doc = globalThis.document, reducedMotion 
     const halt = calm ? null : runScene(node, id, doc);
     const shaken = !calm && LOOKS[id].shakes ? shake : null;
     if (shaken) {
-      shaken.classList.remove('finisher-shake');
+      shaken.classList.remove('finisher-shake', 'is-now');
       void shaken.offsetWidth; // 같은 흔들림을 다시 시작
       shaken.classList.add('finisher-shake');
+      if (LOOKS[id].shakes === 'now') shaken.classList.add('is-now');
     }
     return new Promise((resolve) => { current = { node, shaken, resolve, halt, timer: setTimeout(stop, FINISHER_MS) }; });
   }

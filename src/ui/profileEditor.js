@@ -30,7 +30,7 @@ const CURRENCY = Object.freeze({ shells: { name: '탄피', icon: 'i-brass' }, go
 const SECTIONS = Object.freeze([ // 파는 것이 맨 위 — 아래에 두면 스크롤해야 보여서 못 찾는다
   ['shop', '상점', '탄피 · 골드 불릿'],
   ['achievement', '업적 해금', '랭킹전 기록 기준'],
-  ['owned', '보유 중', '무기고에서 얻은 총'],
+  ['owned', '보유 중', '무기고 · 암시장 상자 · 출석에서 얻은 것'],
   ['free', '기본 제공'],
 ]);
 // 이모티콘은 한 개씩 판다 — 칸의 가격은 그 이모티콘의 가격

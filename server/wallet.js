@@ -215,7 +215,7 @@ const idOf = (v) => (typeof v === 'string' && v.length <= 40 ? v : null);
  * 구매 · 장착 · 상자 · 화염 · 도발. 결과는 PlayerProfile 메서드의 반환값 그대로 ({ ok, reason, short, brass, ... }) — 지갑(w)은 그 결과대로 바뀐다.
  * 알 수 없는 동작 · 모양이 틀린 인자는 { ok: false, reason: 'bad_request' }.
  */
-export function runStoreAction(w, stats, action, args, rng) {
+export function runStoreAction(w, stats, action, args, rng, now = Date.now()) {
   const profile = new PlayerProfile({ storage: memoryStorage(JSON.stringify(asProfileJson(w, stats))) });
   const kind = KINDS.has(args?.kind) ? args.kind : null;
   const id = idOf(args?.id);
@@ -223,7 +223,7 @@ export function runStoreAction(w, stats, action, args, rng) {
   switch (action) {
     case 'buy': result = kind && id ? profile.buyWithBrass(kind, id) : null; break;
     case 'equip': result = kind && id ? profile.equip(kind, id) : null; break;
-    case 'chest': result = profile.openChest(rng); break;
+    case 'chest': result = profile.openChest(rng, now); break; // 한정 시즌 아이템은 서버 시계로 풀에 들어온다
     case 'flame': result = id ? profile.equipFlame(id) : null; break;
     case 'taunt_buy': result = id ? profile.buyTaunt(id) : null; break;
     case 'taunt_equip': result = args?.id === null ? profile.equipTaunt(null) : id ? profile.equipTaunt(id) : null; break;
@@ -231,7 +231,7 @@ export function runStoreAction(w, stats, action, args, rng) {
   }
   if (!result) return { ok: false, reason: 'bad_request' };
   Object.assign(w, fromSnapshot(profile.snapshot(), w));
-  if (result.item) result = { ...result, item: { id: result.item.id } }; // 상자 결과는 id 만 — 화면은 자기 카탈로그로 그린다
+  if (result.item) result = { ...result, item: { id: result.item.id, kind: result.item.kind } }; // 상자 결과는 id · 종류만 — 화면은 자기 카탈로그로 그린다
   return result;
 }
 

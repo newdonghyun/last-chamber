@@ -621,10 +621,308 @@ function reaper(st, make) {
   };
 }
 
-/** 캔버스 해상도 배율의 상한 (장면별) — 화면을 덮는 빛이 많은 골드 러시는 낮게 잡아 그리는 화소를 줄인다 */
-export const SCENE_SCALE_CAP = Object.freeze({ finisher_blood_moon: 2, finisher_gold_rush: 1.3, finisher_reaper_scythe: 2 });
+// ═════════════════════ 낙뢰 처형 ═════════════════════
+// 하늘이 하얗게 갈라지며 번개가 내리꽂힌다(세 줄기가 잇달아) → 충격파 · 불꽃 · 사방으로 튀는 전류 → 빗줄기 속에 사그라든다
+const wrap = (v, m) => ((v % m) + m) % m;
+/** 번개 줄기: 시작에서 끝까지 중점을 옆으로 어긋나게 꺾어 간다 (같은 씨앗 → 같은 모양) */
+function boltPath(r, [x0, y0], [x1, y1], jag, levels = 6) {
+  let pts = [[x0, y0], [x1, y1]];
+  let amp = jag;
+  for (let level = 0; level < levels; level += 1) {
+    const next = [pts[0]];
+    for (let i = 1; i < pts.length; i += 1) {
+      const [ax, ay] = pts[i - 1];
+      const [bx, by] = pts[i];
+      const len = Math.hypot(bx - ax, by - ay) || 1;
+      const off = (r() - 0.5) * amp;
+      next.push([(ax + bx) / 2 - ((by - ay) / len) * off, (ay + by) / 2 + ((bx - ax) / len) * off], pts[i]);
+    }
+    pts = next;
+    amp *= 0.55;
+  }
+  return pts;
+}
+/** 점들 중 앞의 count 개를 한 획으로 이어 그린다 (이미 beginPath 한 경로에 덧붙인다) */
+function trace(g, pts, count) {
+  const n = Math.max(2, Math.min(pts.length, Math.ceil(count)));
+  g.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < n; i += 1) g.lineTo(pts[i][0], pts[i][1]);
+}
 
-export const SCENES = Object.freeze({ finisher_blood_moon: bloodMoon, finisher_gold_rush: goldRush, finisher_reaper_scythe: reaper });
+function thunder(st, make) {
+  const { w, h, S, D } = st;
+  const flare = glow(make, '150,190,255');
+  const core = glow(make, '255,255,255');
+  const r = seeded(41);
+  const cx = w / 2;
+  const cy = h * 0.52;
+  const strikes = [[0.02, cx + (r() - 0.5) * w * 0.12, -h * 0.05, 0.5], [0.13, w * 0.22, -h * 0.05, 0.36], [0.26, w * 0.78, -h * 0.05, 0.3]].map(([at, x, y, life]) => {
+    const main = boltPath(r, [x, y], [cx, cy], S * 0.22);
+    const branches = Array.from({ length: 5 }, (_, i) => {
+      const idx = Math.floor(main.length * between(r, 0.12 + i * 0.1, 0.22 + i * 0.12));
+      const [bx, by] = main[Math.min(idx, main.length - 2)];
+      const side = r() < 0.5 ? -1 : 1;
+      return { idx, t0: between(r, 0.02, 0.05), pts: boltPath(r, [bx, by], [bx + side * w * between(r, 0.1, 0.26), by + h * between(r, 0.08, 0.24)], S * 0.1, 4) };
+    });
+    return { at, life, main, branches };
+  });
+  const rain = Array.from({ length: 70 }, () => ({ x: r() * w * 1.2, y: r() * h * 1.1, v: h * between(r, 1.6, 2.6), len: S * between(r, 0.04, 0.1) }));
+  const sparks = Array.from({ length: 38 }, (_, i) => {
+    const a = -Math.PI / 2 + (r() - 0.5) * Math.PI * 1.7;
+    const speed = S * between(r, 0.6, 1.7);
+    return { vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, at: between(r, 0.04, 0.1), kind: i % 3 };
+  });
+  const arcs = Array.from({ length: 7 }, (_, i) => {
+    const a = (i / 7) * TAU + r() * 0.5;
+    const reach = S * between(r, 0.22, 0.5);
+    return { at: between(r, 0.07, 0.2), ph: r() * 3, pts: boltPath(r, [cx, cy], [cx + Math.cos(a) * reach, cy + Math.sin(a) * reach * 0.62], S * 0.09, 4) };
+  });
+  const COLORS = ['#ffffff', '#bcd4ff', '#ffd75a'];
+
+  return {
+    frame(g, t) {
+      st.reset(g);
+      g.globalCompositeOperation = 'lighter';
+      g.lineJoin = 'round';
+      g.lineCap = 'round';
+      const fade = 1 - seg(t, 0.9, 1.28);
+      // 빗줄기: 비스듬히 쏟아진다 (한 번에 그린다)
+      g.globalAlpha = 0.3 * fade * seg(t, 0, 0.1);
+      g.strokeStyle = '#b8ceff';
+      g.lineWidth = Math.max(1, S * 0.003);
+      g.beginPath();
+      for (const d of rain) {
+        const x = wrap(d.x - d.v * 0.28 * t, w * 1.2) - w * 0.1;
+        const y = wrap(d.y + d.v * t, h * 1.1) - h * 0.05;
+        g.moveTo(x, y);
+        g.lineTo(x - d.len * 0.28, y + d.len);
+      }
+      g.stroke();
+      // 번개 줄기들: 위에서 아래로 뻗고 → 깜빡이며 사그라든다
+      for (const s of strikes) {
+        const u = t - s.at;
+        if (u < 0 || u > s.life) continue;
+        const grow = seg(u, 0, 0.055);
+        const power = lerpTable(u, [[0, 1], [0.05, 0.9], [0.09, 1], [0.15, 0.4], [0.2, 0.75], [s.life, 0]]) * fade;
+        for (const [width, color, alpha] of [[S * 0.06, '#4f7dff', 0.2], [S * 0.026, '#9fc0ff', 0.55], [S * 0.009, '#ffffff', 1]]) {
+          g.strokeStyle = color;
+          g.globalAlpha = alpha * power;
+          g.lineWidth = width;
+          g.beginPath();
+          trace(g, s.main, s.main.length * grow);
+          g.stroke();
+          g.lineWidth = width * 0.42;
+          g.beginPath();
+          for (const b of s.branches) {
+            if (grow * s.main.length < b.idx) continue;
+            trace(g, b.pts, b.pts.length * seg(u, b.t0, b.t0 + 0.05));
+          }
+          g.stroke();
+        }
+      }
+      // 떨어진 자리: 빛 · 충격파
+      const hit = seg(t, 0.045, 0.4);
+      st.light(g, flare, cx, cy, S * (0.5 + 1.5 * outCubic(hit)), (1 - seg(t, 0.045, 0.62)) * 1.2);
+      st.light(g, core, cx, cy, S * (0.3 + 0.4 * hit), (1 - seg(t, 0.045, 0.24)) * 1.1);
+      st.base(g);
+      for (const from of [0.05, 0.16]) {
+        const u = seg(t, from, from + 0.5);
+        if (u <= 0 || u >= 1) continue;
+        g.globalAlpha = (1 - u) * 0.85;
+        g.strokeStyle = '#a9c6ff';
+        g.lineWidth = 2 + 9 * (1 - u);
+        g.beginPath();
+        g.ellipse(cx, cy, outCubic(u) * D * 0.5, outCubic(u) * D * 0.31, 0, 0, TAU);
+        g.stroke();
+      }
+      // 사방으로 튀는 전류 (깜빡깜빡)
+      g.strokeStyle = '#e4f0ff';
+      g.lineWidth = Math.max(1, S * 0.006);
+      g.globalAlpha = 0.9 * fade * (1 - seg(t, 0.55, 0.95));
+      g.beginPath();
+      for (const a of arcs) {
+        const u = t - a.at;
+        if (u < 0 || Math.floor(u * 24 + a.ph) % 3 === 0) continue;
+        trace(g, a.pts, a.pts.length * seg(u, 0, 0.06));
+      }
+      g.stroke();
+      // 불꽃: 위로 튀어 올랐다 떨어진다
+      const gravity = S * 3.2;
+      for (const kind of [0, 1, 2]) {
+        g.strokeStyle = COLORS[kind];
+        g.lineWidth = Math.max(1.4, S * 0.007);
+        g.globalAlpha = fade;
+        g.beginPath();
+        for (const p of sparks) {
+          const tau = t - p.at;
+          if (p.kind !== kind || tau <= 0 || tau > 0.62) continue;
+          const x = cx + p.vx * tau;
+          const y = cy + p.vy * tau + 0.5 * gravity * tau * tau;
+          g.moveTo(x, y);
+          g.lineTo(x - p.vx * 0.022, y - (p.vy + gravity * tau) * 0.022);
+        }
+        g.stroke();
+      }
+    },
+  };
+}
+
+// ═════════════════════ 화이트 크리스마스 처형 ═════════════════════
+// 눈보라가 휘몰아치고 큰 눈 결정이 피어나며 → 장식 구슬 · 금빛 별이 터져 나오고 → 위쪽 줄 전구가 하나씩 켜진다
+const ORNAMENTS = [['#e0303a', '#ff9a9a', '#7a0f16'], ['#2ea35a', '#9af0b8', '#0d4a26'], ['#f2c14e', '#fff0b0', '#8a6212'], ['#dfe9f5', '#ffffff', '#7a8aa0'], ['#3a78e0', '#a8c8ff', '#12306e']];
+const ornamentSprite = (make, [body, light, deep]) => cached(make, `orn-${body}`, () => paint(make, 72, 88, (g) => {
+  g.fillStyle = '#d9b44a'; // 윗 꼭지
+  g.fillRect(28, 8, 16, 12);
+  g.strokeStyle = '#c9a23a';
+  g.lineWidth = 3;
+  g.beginPath();
+  g.arc(36, 8, 6, Math.PI, TAU);
+  g.stroke();
+  const ball = g.createRadialGradient(26, 44, 4, 36, 54, 34);
+  ball.addColorStop(0, light);
+  ball.addColorStop(0.38, body);
+  ball.addColorStop(1, deep);
+  g.fillStyle = ball;
+  g.beginPath();
+  g.arc(36, 54, 32, 0, TAU);
+  g.fill();
+  g.strokeStyle = 'rgba(255,255,255,.34)'; // 가운데 띠
+  g.lineWidth = 4;
+  g.beginPath();
+  g.ellipse(36, 54, 32, 10, 0, 0.1, Math.PI - 0.1);
+  g.stroke();
+  g.strokeStyle = 'rgba(255,255,255,.6)'; // 윗 반사광
+  g.lineWidth = 4;
+  g.beginPath();
+  g.arc(36, 54, 24, Math.PI * 1.08, Math.PI * 1.42);
+  g.stroke();
+}));
+// 눈 결정 (여섯 갈래)
+const crystalSprite = (make) => cached(make, 'crystal', () => paint(make, 256, 256, (g) => {
+  g.translate(128, 128);
+  g.lineCap = 'round';
+  g.strokeStyle = '#ffffff';
+  for (let i = 0; i < 6; i += 1) {
+    g.save();
+    g.rotate((i * TAU) / 6);
+    g.lineWidth = 7;
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.lineTo(0, -120);
+    g.stroke();
+    g.lineWidth = 4.5;
+    for (const [y, len] of [[-44, 32], [-76, 24], [-102, 13]]) {
+      g.beginPath();
+      g.moveTo(-len * 0.8, y - len * 0.7);
+      g.lineTo(0, y);
+      g.lineTo(len * 0.8, y - len * 0.7);
+      g.stroke();
+    }
+    g.restore();
+  }
+  g.fillStyle = '#fff';
+  g.beginPath();
+  g.arc(0, 0, 10, 0, TAU);
+  g.fill();
+}));
+const gildedStar = (make) => cached(make, 'gilded-star', () => paint(make, 72, 72, (g) => {
+  const fill = g.createLinearGradient(8, 8, 64, 64);
+  fill.addColorStop(0, '#fff0a8');
+  fill.addColorStop(0.5, '#f2c14e');
+  fill.addColorStop(1, '#a9760f');
+  g.fillStyle = fill;
+  g.strokeStyle = '#7a5208';
+  g.lineWidth = 2;
+  g.beginPath();
+  for (let i = 0; i < 10; i += 1) {
+    const a = (i * Math.PI) / 5 - Math.PI / 2;
+    const rad = i % 2 ? 15 : 33;
+    g.lineTo(36 + Math.cos(a) * rad, 38 + Math.sin(a) * rad);
+  }
+  g.closePath();
+  g.fill();
+  g.stroke();
+}));
+
+function whiteXmas(st, make) {
+  const { w, h, S } = st;
+  const dot = glow(make, '255,255,255');
+  const cold = glow(make, '160,205,255');
+  const warm = glow(make, '255,214,140');
+  const crystal = crystalSprite(make);
+  const star5 = gildedStar(make);
+  const balls = ORNAMENTS.map((c) => ornamentSprite(make, c));
+  const lamps = ['255,80,80', '70,225,130', '255,205,90', '110,170,255'].map((c) => glow(make, c));
+  const r = seeded(31);
+  const cx = w / 2;
+  const cy = h * 0.5;
+  const flakes = Array.from({ length: 110 }, () => ({
+    x: r() * w * 1.4, y: r() * h * 1.1, v: h * between(r, 0.5, 1.2), drift: w * between(r, 0.7, 1.5),
+    size: S * between(r, 0.014, 0.045), ph: r() * TAU, hz: between(r, 2, 5), amp: S * between(r, 0.01, 0.035), big: r() < 0.13, spin: (r() - 0.5) * 3,
+  }));
+  const gravity = S * 2.5;
+  const pieces = Array.from({ length: 18 }, (_, i) => {
+    const a = -Math.PI / 2 + (r() - 0.5) * Math.PI * 1.7;
+    const speed = S * between(r, 0.7, 1.55);
+    return { star: i >= 11, sprite: balls[i % balls.length], at: between(r, 0.04, 0.1), vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, size: S * between(r, 0.07, 0.115), ph: r() * TAU, spin: (r() - 0.5) * 7 };
+  });
+  const LAMPS = 9;
+  const sag = (u) => h * (0.026 + 0.05 * Math.sin(Math.PI * u));
+
+  return {
+    frame(g, t) {
+      st.reset(g);
+      g.globalCompositeOperation = 'lighter';
+      const fade = 1 - seg(t, 0.9, 1.28);
+      const burst = seg(t, 0.02, 0.4);
+      st.light(g, warm, cx, cy, S * (0.5 + 1.4 * outCubic(seg(t, 0, 0.3))), (1 - seg(t, 0, 0.34)) * 1.1); // 터지는 빛
+      st.light(g, cold, cx, cy, S * (0.9 + 1.2 * burst), 0.55 * seg(t, 0.02, 0.15) * fade);
+      st.light(g, crystal, cx, cy, S * (0.25 + 0.95 * outBack(burst)), 0.95 * seg(t, 0.02, 0.1) * (1 - seg(t, 0.5, 0.95)), t * 0.55); // 피어나는 눈 결정
+      const wind = 1 - 0.38 * seg(t, 0.35, 1.3); // 눈보라는 점점 잦아든다
+      for (const f of flakes) { // 눈송이: 바람에 쓸려 비스듬히
+        const x = wrap(f.x - f.drift * t * wind, w * 1.4) - w * 0.2 + Math.sin(f.ph + f.hz * t) * f.amp;
+        const y = wrap(f.y + f.v * t, h * 1.1) - h * 0.05;
+        const a = (f.big ? 0.8 : 0.9) * seg(t, 0, 0.08) * fade;
+        if (f.big) st.light(g, crystal, x, y, f.size * 3.4, a * 0.7, f.ph + f.spin * t);
+        else st.light(g, dot, x, y, f.size * 2.3, a);
+      }
+      for (let i = 0; i < LAMPS; i += 1) { // 위쪽 줄 전구: 하나씩 켜지며 깜빡인다
+        const u = (i + 0.5) / LAMPS;
+        const on = seg(t, 0.1 + i * 0.03, 0.17 + i * 0.03);
+        st.light(g, lamps[i % lamps.length], w * u, sag(u) + S * 0.02, S * 0.2, on * (0.62 + 0.38 * Math.sin(t * 13 + i * 1.7)) * fade);
+      }
+      g.globalCompositeOperation = 'source-over';
+      st.base(g); // 줄
+      g.globalAlpha = 0.7 * seg(t, 0.08, 0.2) * fade;
+      g.strokeStyle = '#1a4a30';
+      g.lineWidth = Math.max(1.5, S * 0.006);
+      g.beginPath();
+      g.moveTo(-4, sag(0));
+      for (let i = 1; i <= 24; i += 1) g.lineTo((w + 8) * (i / 24) - 4, sag(i / 24));
+      g.stroke();
+      for (const p of pieces) { // 장식 구슬 · 금빛 별
+        const tau = t - p.at;
+        if (tau <= 0) continue;
+        const x = cx + p.vx * tau;
+        const y = cy + p.vy * tau + 0.5 * gravity * tau * tau;
+        if (y > h + p.size) continue;
+        g.globalAlpha = Math.min(1, tau / 0.04) * fade;
+        if (p.star) {
+          st.at(g, x, y, p.ph + p.spin * tau);
+          g.drawImage(star5, -p.size * 0.5, -p.size * 0.5, p.size, p.size);
+        } else {
+          st.at(g, x, y, Math.sin(p.ph + tau * 5) * 0.35);
+          g.drawImage(p.sprite, -p.size / 2, -p.size * 0.62, p.size, p.size * 1.22);
+        }
+      }
+    },
+  };
+}
+
+/** 캔버스 해상도 배율의 상한 (장면별) — 화면을 덮는 빛이 많은 골드 러시는 낮게 잡아 그리는 화소를 줄인다 */
+export const SCENE_SCALE_CAP = Object.freeze({ finisher_blood_moon: 2, finisher_gold_rush: 1.3, finisher_reaper_scythe: 2, finisher_thunder: 1.5, finisher_white_xmas: 1.5 });
+
+export const SCENES = Object.freeze({ finisher_blood_moon: bloodMoon, finisher_gold_rush: goldRush, finisher_reaper_scythe: reaper, finisher_thunder: thunder, finisher_white_xmas: whiteXmas });
 
 /**
  * 연출 하나의 장면 | null (캔버스 장면이 없는 연출 · 모르는 id).

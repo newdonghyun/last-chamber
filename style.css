@@ -35,7 +35,7 @@
                          떠 있는 동안 body.is-result-open — 뒤 판 화면의 애니메이션을 멈춘다
    · #store-modal        상점 & 무기고 (탭 #tab-guns / #tab-tables / #tab-chest / #tab-taunts · 카드 .skin-card.is-equipped / .is-locked / .is-rare · 버튼 .sk-btn)
    · #chest-stage        암시장 상자 무대: .is-spinning(덜컹, --spin-ms) → .is-open(뚜껑이 열리며 결과 공개, --chest-glow = 결과 색) · .is-rare
-   · #chest-pity         천장 게이지 .is-full · #chest-result 뽑기 결과 .is-new / .is-dup / .is-rare
+   · #chest-pity         천장 게이지 .is-full · #chest-result 뽑기 결과(상자 칸 안 · 등급 색 .is-r-common|rare|epic|limited · .is-new / .is-dup · src/ui/chest.css)
    · #btn-taunt          인게임 도발 버튼 (테이블 우상단, [hidden] 토글 · .is-cooling 쿨타임 · --tn-hi/--tn-main = 도발 색)
    · #taunt-fx           도발 연출 (.is-playing + .is-knock | .is-smoke | .is-flick · .from-me | .from-opponent · --tn-hi/--tn-main)
    · .sim-dialog         플랫폼 어댑터(src/platform/platformBridge.js)가 만드는 광고·결제 시뮬레이션 화면 (.sim-ad / .sim-pay)

@@ -26,8 +26,8 @@
  * 렌더링(모바일 WebView 깜빡임 방지): 같은 값이면 DOM 을 쓰지 않고(setText · setAttr · setHidden), 아이템 줄은 아이템이 바뀔 때만 새로 만든다
  *   (사용 가능 여부 · 설명은 버튼을 그대로 두고 속성만 고친다). 애니메이션 재시작은 강제 리플로우를 한 번으로 묶는다(restartClasses).
  *
- * 암시장(상점 탭 3 · 4): [낡은 탄약 상자] 300 탄피 → 상자가 덜컹거리다 뚜껑이 열린 뒤 한정 총구 화염 3종 중 하나. 이미 가진 것이면 120 탄피 환급 + 천장 게이지 +1, 5가 되면 다음 상자는
- *   미보유 희귀 확정 (규칙·확률표는 storeData.js CHEST / chestOdds · 화면에도 그대로 공개). 장착한 화염은 인게임 총구 화염의 CSS 변수(--muzzle-*)를 바꾼다.
+ * 암시장(상점 탭 3 · 4): [낡은 탄약 상자] 300 탄피 → 상자가 덜컹거리다 뚜껑이 열리고, 총구 화염 · 총기 스킨 · 테이블 · 킬 연출 중 하나가 상자 아래에 크게 공개된다 (등급 일반 · 희귀 · 에픽 · 한정 — 크리스마스 같은 시즌 한정품은 그 기간에만 풀에 들어온다).
+ *   이미 가진 것이면 120 탄피 환급 + 천장 게이지 +1, 5가 되면 다음 상자는 미보유 에픽 · 한정 확정 (규칙·확률표는 storeData.js CHEST / chestOdds · 화면에도 그대로 공개). 장착한 화염은 인게임 총구 화염의 CSS 변수(--muzzle-*)를 바꾼다.
  *   [도발 액션] 450 탄피씩 → 장착하면 테이블 우상단에 작은 도발 버튼이 생기고, 누르면 테이블 중앙에 네온 글자 + 이펙트 + 효과음, 딜러가 한마디 받아친다.
  *   온라인 대전(Step B) 연결 지점: 도발을 쓰면 document 에 CustomEvent('lastchamber:taunt-out', { detail: { type: 'TAUNT', id } }) 를 내보내고,
  *   상대가 보낸 도발은 같은 형태를 CustomEvent('lastchamber:taunt-in') 로 넘기면 같은 연출로 재생된다 (받는 쪽은 storeData.js validateTauntEvent 로 검증).
@@ -40,7 +40,7 @@ import { GuideState, RULE_LINES, COACH_STEPS, GUIDED_TURN_MS } from './guide.js'
 import { platformBridge as platform } from '../platform/platformBridge.js';
 import {
   KIND, CATALOG, SKIN_VAR_KEYS, PlayerProfile, getItem, loadoutVars, adGoalOf, tierOf, formatWinRate,
-  CHEST, CHEST_ITEMS, LIMITED_FLAMES, RARITY, DEFAULT_ID, DEFAULT_FLAME_ID, TAUNTS, chestOdds, getFlame, getTaunt, makeTauntEvent, validateTauntEvent,
+  CHEST, CHEST_ITEMS, CHEST_SEASONS, LIMITED_FLAMES, RARITY, DEFAULT_ID, DEFAULT_FLAME_ID, TAUNTS, chestOdds, chestPool, activeSeasons, seasonActive, getFlame, getTaunt, makeTauntEvent, validateTauntEvent,
 } from './storeData.js';
 import { initPvp, pvpEngine, pvpOpponent, pvpLoadoutFor, pvpRemainingMs, pvpSettle, pvpEnd, pvpSurrender, pvpMode, pvpOver, pvpSelf, pvpResumed, pvpRematch, pvpRematchState, pvpLeaveRematch, pvpSendEmote } from './pvpSession.js'; // 실시간 PvP: 소켓 · 상태 동기화는 전부 여기 (4-3단계)
 import { userSession, attachNicknameFilter, NICK_HINT } from './session.js';
@@ -50,7 +50,7 @@ import { myLook, LOOK_CHANGED } from './myCard.js'; // 내 아바타 · 프레�
 import { openOnTap } from './rankerCard.js'; // 순위표에서 누른 유저의 프로필 창
 import { shopState, refreshShop, buyItem, SHOP_CHANGED } from './shopClient.js'; // 골드 불릿 전용 스킨
 import { installGunArt } from './gunArt.js'; // 골드 전용 총의 그림
-import { createFinisherPlayer } from './finisherFx.js'; // 킬 연출 (결정타 순간의 화면)
+import { createFinisherPlayer, finisherThumb } from './finisherFx.js'; // 킬 연출 (결정타 순간의 화면 · 정지 그림)
 import { DEFAULT_FINISHER_ID, isKillShot } from '../engine/finishers.js';
 import { createEmoteUi } from './emoteUi.js'; // 도발 이모티콘 (말풍선)
 import { findEmote } from '../engine/emotes.js';
@@ -217,6 +217,7 @@ const el = {
   btnChest: $('btn-chest'),
   chestDrawLabel: $('chest-draw-label'),
   chestPrice: $('chest-price'),
+  chestEvent: $('chest-event'),
   chestPity: $('chest-pity'),
   pityCount: $('pity-count'),
   pityPips: [...$('pity-pips').children],
@@ -364,6 +365,7 @@ let toastTimer = 0;
 const tweens = new WeakMap(); // 숫자 카운트업 (노드별 진행 중인 애니메이션)
 let walletShown = null; // 지금 배지에 보이는 탄피 수 (카운트업 시작점)
 let previewSeq = 0; // 상점 미리보기 SVG의 id 접미사
+let newLootId = null; // 방금 얻은 아이템 (수집 도감에서 한 번 튀어나온다)
 let chestBusy = false; // 상자가 덜컹거리는 동안 중복 뽑기·상점 구매를 막는다
 let tauntReadyAt = 0; // 도발 쿨타임이 끝나는 시각 (performance.now 기준)
 let tauntCooldownTimer = 0;
@@ -1048,7 +1050,9 @@ let goldArmed = null; // 한 번 눌러 확인을 기다리는 골드 구매 (�
 
 function renderStore() {
   for (const kind of [KIND.GUN, KIND.TABLE]) {
-    const items = [...CATALOG[kind]].sort((a, b) => Boolean(b.price.gold) - Boolean(a.price.gold)); // 골드 전용을 맨 위에 (나머지는 카탈로그 순서)
+    const items = CATALOG[kind]
+      .filter((item) => !item.price.season || seasonActive(item.price.season) || profile.owns(kind, item.id)) // 시즌이 끝난 한정품은 가진 사람에게만 보인다
+      .sort((a, b) => Boolean(b.price.gold) - Boolean(a.price.gold)); // 골드 전용을 맨 위에 (나머지는 카탈로그 순서)
     el.storeLists[kind].replaceChildren(...items.map((item) => skinCard(kind, item)));
   }
   const shop = shopState();
@@ -1096,8 +1100,10 @@ function skinCard(kind, item) {
   const equipped = owned && profile.equippedId(kind) === item.id;
   const trialing = !owned && profile.trialId(kind) === item.id;
   const goal = adGoalOf(item);
+  const chestOnly = item.price.limited === 'chest';
   const li = h('li', equipped ? 'skin-card is-equipped' : 'skin-card');
   if (item.price.gold) li.classList.add('is-premium');
+  if (chestOnly) li.classList.add('is-chestonly');
   li.dataset.kind = kind;
   li.dataset.id = item.id;
   li.append(skinPreview(kind, item));
@@ -1106,7 +1112,7 @@ function skinCard(kind, item) {
   const name = h('h3', 'skin-name', item.name);
   name.append(h('small', '', item.en));
   head.append(name);
-  const pill = equipped ? ['is-on', '장착 중'] : trialing ? ['is-trial', '다음 1판 체험'] : owned ? ['', item.price.free ? '기본' : '보유'] : item.price.gold ? ['is-premium', '골드 전용'] : null;
+  const pill = equipped ? ['is-on', '장착 중'] : trialing ? ['is-trial', '다음 1판 체험'] : owned ? ['', item.price.free ? '기본' : '보유'] : item.price.gold ? ['is-premium', '골드 전용'] : chestOnly ? ['is-chest', '상자 전용'] : null;
   if (pill) head.append(h('span', `skin-pill ${pill[0]}`.trim(), pill[1]));
 
   const chips = h('div', 'skin-chips');
@@ -1154,6 +1160,10 @@ function skinCard(kind, item) {
   const body = h('div', 'skin-body');
   body.append(head, h('p', 'skin-blurb', item.blurb), chips);
   if (!owned && item.price.limited === 'attendance') body.append(h('p', 'skin-goal', `출석 체크 ${item.price.day}일차 보상 — 탄피 · 결제로는 살 수 없어요`));
+  if (!owned && chestOnly) {
+    const season = CHEST_SEASONS[item.price.season];
+    body.append(h('p', 'skin-goal', `${season ? `${season.ko} 한정 · ` : ''}암시장 상자에서만 얻어요 — 탄피 · 결제로는 살 수 없어요`));
+  }
   if (!owned && goal) body.append(h('p', 'skin-goal', `광고 ${goal}회 누적 시청하면 영구 해금 · 현재 ${profile.adViews(item.id)}/${goal}`));
   body.append(actions);
   li.append(body);
@@ -1306,33 +1316,55 @@ async function onStoreAction(act, kind, id) {
 
 // ───────── 암시장: 낡은 탄약 상자 · 총구 화염 · 도발 액션 (상점 탭 3 · 4) ─────────
 
-const rarityPill = (rarity) => h('span', `skin-pill ${rarity === 'rare' ? 'is-rare' : 'is-common'}`, RARITY[rarity].ko);
-const cardClass = ({ equipped = false, rare = false, locked = false } = {}) => ['skin-card', equipped && 'is-equipped', rare && 'is-rare', locked && 'is-locked'].filter(Boolean).join(' ');
-// 상자 결과를 비추는 빛 = 그 화염의 불꽃 색
-const glowOf = (item) => item.vars['--muzzle-hot'];
+const KIND_LABEL = Object.freeze({ flame: '총구 화염', gun: '총기 스킨', table: '테이블', finisher: '킬 연출' });
+const rarityPill = (rarity) => h('span', `skin-pill is-${rarity}`, RARITY[rarity].ko);
+// 상자 결과를 비추는 빛 = 그 아이템의 대표 색
+const glowOf = (item) => item.glow ?? '#ffd88a';
+const fmtDay = (ymd) => `${Number(ymd.slice(5, 7))}월 ${Number(ymd.slice(8, 10))}일`;
+/** 지금 상자에서 보이는 것: 열려 있는 시즌의 한정품 + (시즌이 끝났어도) 이미 얻은 것 */
+const visibleLoot = () => {
+  const pool = new Set(chestPool());
+  return CHEST_ITEMS.filter((it) => pool.has(it) || profile.ownsChestItem(it));
+};
 
-// 확률표 · 규칙 — 정적이라 시작할 때 한 번만 그린다. 숫자는 전부 storeData.js 의 CHEST · CHEST_ITEMS 에서 가져온다.
+// 시즌 배너: 열려 있는 한정 시즌이 있을 때만
+function renderChestEvent() {
+  const [season] = activeSeasons();
+  setHidden(el.chestEvent, !season);
+  if (!season) return;
+  const items = CHEST_ITEMS.filter((it) => it.season === season.id);
+  el.chestEvent.replaceChildren(
+    h('b', '', `${season.ko} 한정 이벤트 · ${fmtDay(season.to)}까지`),
+    h('small', '', `기간 한정 ${items.length}종이 상자에 더해졌어요 — ${items.map((it) => it.name).join(' · ')}`),
+  );
+}
+
+// 확률표 · 규칙 — 숫자는 전부 storeData.js 의 CHEST · CHEST_ITEMS 에서 가져온다. 시즌이 열리고 닫히면 풀이 달라지므로 상자를 그릴 때마다 다시 그린다.
 function renderOdds() {
   const rows = chestOdds().map(({ rarity, percent, items }) => {
     const row = h('div', 'odds-row');
-    row.append(h('span', `skin-pill ${rarity.id === 'rare' ? 'is-rare' : 'is-common'}`, `${rarity.ko} ${percent}%`), h('span', '', items.map((it) => `${it.name} ${it.percent}%`).join(' · ')));
+    row.append(h('span', `skin-pill is-${rarity.id}`, `${rarity.ko} ${percent}%`), h('span', '', items.map((it) => `${it.name} ${it.percent}%`).join(' · ')));
     return row;
   });
   const rules = h('ul', 'odds-rules');
   for (const text of [
     `상자 한 번에 탄피 ${fmt(CHEST.price)}`,
     `이미 가진 아이템이 나오면 탄피 ${fmt(CHEST.payback)}을 돌려받고 천장 게이지 +1`,
-    `천장 게이지가 ${CHEST.pity}가 되면 다음 상자는 안 가진 희귀 아이템이 확정으로 나와요 (희귀를 다 모았다면 안 가진 아이템) — 확정 상자를 열면 게이지는 0으로`,
-    `${CHEST_ITEMS.length}종을 모두 모으면 상자는 더 열 수 없어요`,
+    `천장 게이지가 ${CHEST.pity}가 되면 다음 상자는 안 가진 에픽 · 한정 아이템이 확정으로 나와요 (없으면 희귀, 그것도 없으면 안 가진 아이템) — 확정 상자를 열면 게이지는 0으로`,
+    '시즌 한정 아이템은 그 기간에만 상자에 나와요 — 한 번 얻은 것은 기간이 끝나도 그대로 남아요',
+    '상자의 아이템은 상점에서 팔지 않아요 — 탄피 · 골드 불릿으로 살 수 없고 상자에서만 얻어요',
+    `지금 뽑히는 ${chestPool().length}종을 모두 모으면 상자는 더 열 수 없어요`,
   ]) rules.append(h('li', '', text));
   el.oddsBody.replaceChildren(...rows, rules);
 }
 
-// 탭 3: 뽑기 버튼 · 천장 게이지 · 수집 현황. 뽑는 동안(chestBusy)에는 결과가 새지 않게 다시 그리지 않는다.
+// 탭 3: 뽑기 버튼 · 천장 게이지 · 수집 도감. 뽑는 동안(chestBusy)에는 결과가 새지 않게 다시 그리지 않는다.
 function renderChest() {
   if (chestBusy) return; // 도는 동안 다른 경로(탭 복귀 등)가 다시 그려도 결과가 미리 새지 않게 — 끝나면 onChestOpen 이 그린다
-  const owned = CHEST_ITEMS.filter((it) => profile.ownsChestItem(it)).length;
-  const all = owned === CHEST_ITEMS.length;
+  const pool = chestPool();
+  const all = pool.every((it) => profile.ownsChestItem(it));
+  const loot = visibleLoot();
+  const owned = loot.filter((it) => profile.ownsChestItem(it)).length;
   const short = profile.brass < CHEST.price;
   const pity = profile.chestPity;
   const full = pity >= CHEST.pity && !all;
@@ -1347,10 +1379,18 @@ function renderChest() {
   el.chestPity.classList.toggle('is-full', full);
   el.pityNote.textContent = all
     ? '모든 아이템을 모았어요 — 천장 게이지는 더 쌓이지 않아요'
-    : full ? '천장 도달 — 다음 상자는 안 가진 희귀 아이템이 확정으로 나와요'
-      : `이미 가진 아이템이 나오면 +1 · ${CHEST.pity}가 되면 다음 상자는 안 가진 희귀 아이템 확정`;
-  el.chestProgress.textContent = `${owned} / ${CHEST_ITEMS.length}`;
-  el.chestList.replaceChildren(flameCard(getFlame(DEFAULT_FLAME_ID)), ...LIMITED_FLAMES.filter((f) => profile.flames.includes(f.id)).map(flameCard), ...CHEST_ITEMS.map(flameCard));
+    : full ? '천장 도달 — 다음 상자는 안 가진 에픽 · 한정 아이템이 확정으로 나와요'
+      : `이미 가진 아이템이 나오면 +1 · ${CHEST.pity}가 되면 다음 상자는 안 가진 에픽 · 한정 아이템 확정`;
+  el.chestProgress.textContent = `${owned} / ${loot.length}`;
+  renderChestEvent();
+  renderOdds();
+  const order = { limited: 0, epic: 1, rare: 2, common: 3 };
+  const sorted = [...loot].sort((a, b) => order[a.rarity] - order[b.rarity]); // 한정 → 에픽 → 희귀 → 일반 (같은 등급은 선언 순서)
+  el.chestList.replaceChildren(
+    ...[getFlame(DEFAULT_FLAME_ID), ...LIMITED_FLAMES.filter((f) => profile.flames.includes(f.id))].map((f) => lootCard({ kind: 'flame', ...f })),
+    ...sorted.map((it) => lootCard(it, { fresh: newLootId === it.id })),
+  );
+  newLootId = null;
 }
 
 function chipRow(colors) {
@@ -1364,32 +1404,52 @@ function chipRow(colors) {
   return chips;
 }
 
-// 총구 화염 카드: 미리보기 = 내가 장착한 총기에 이 화염을 끼운 모습 (기본 카드는 그 총기 본래의 화염)
-function flameCard(flame) {
-  const native = flame.id === DEFAULT_FLAME_ID;
-  const owned = native || profile.ownsFlame(flame.id);
-  const equipped = owned && profile.equippedFlame === flame.id;
-  const li = h('li', cardClass({ equipped, rare: flame.rarity === 'rare', locked: !owned }));
-  li.dataset.kind = 'flame';
-  li.dataset.id = flame.id;
+// 상자 아이템의 그림: 총 · 테이블은 상점 카드와 같은 미리보기, 화염은 내 총에 끼운 모습, 킬 연출은 정지 그림
+function lootArt(item) {
+  if (item.kind === 'gun' || item.kind === 'table') return skinPreview(item.kind, item);
+  if (item.kind === 'finisher') {
+    const box = h('div', 'skin-preview is-finisher');
+    box.setAttribute('aria-hidden', 'true');
+    const art = h('div', 'pe-fn-art');
+    art.innerHTML = finisherThumb(item.id); // 고정된 그림
+    box.append(art);
+    return box;
+  }
   const gunVars = getItem(KIND.GUN, profile.equippedId(KIND.GUN))?.vars ?? {};
-  li.append(skinPreview(KIND.GUN, { vars: { ...gunVars, ...flame.vars } }));
+  return skinPreview(KIND.GUN, { vars: { ...gunVars, ...item.vars } });
+}
 
-  const head = h('div', 'skin-head');
-  const name = h('h3', 'skin-name', flame.name);
-  name.append(h('small', '', flame.en ?? 'DEFAULT'));
-  head.append(name, flame.rarity ? rarityPill(flame.rarity) : h('span', 'skin-pill', '기본'));
+const lootEquipped = (item) => (item.kind === 'flame' ? profile.equippedFlame === item.id : profile.equippedId(item.kind) === item.id);
+/** 아이템 밑 작은 버튼 하나: 킬 연출은 미리보기 · 총은 소리 듣기 (사지 않은 것도 볼 수 있다) */
+function lootPeek(item) {
+  if (item.kind === 'finisher') return skinButton('sk-btn is-ghost', 'preview', '▶ 미리보기', { aria: `${item.name} 미리보기` });
+  if (item.kind === 'gun') return skinButton('sk-btn is-ghost', 'hear', '♪ 소리', { aria: `${item.name} 격발 소리 듣기` });
+  return null;
+}
+
+// 수집 도감의 한 칸 (상자에서 나오는 것 + 기본 · 출석 화염)
+function lootCard(item, { fresh = false } = {}) {
+  const native = item.id === DEFAULT_FLAME_ID;
+  const owned = native || (item.kind === 'flame' ? profile.ownsFlame(item.id) : profile.ownsChestItem(item));
+  const equipped = owned && lootEquipped(item);
+  const li = h('li', ['loot-card', item.rarity ? `is-r-${item.rarity}` : 'is-plain', equipped && 'is-equipped', !owned && 'is-locked', fresh && 'is-new'].filter(Boolean).join(' '));
+  li.dataset.kind = item.kind;
+  li.dataset.id = item.id;
+  li.append(lootArt(item));
+
+  const name = h('h3', 'loot-name', item.name);
+  name.append(h('small', '', item.en ?? 'DEFAULT'));
+  const tags = h('div', 'loot-tags');
+  tags.append(item.rarity ? rarityPill(item.rarity) : h('span', 'skin-pill', '기본'), h('span', 'loot-tag', KIND_LABEL[item.kind]));
+  if (item.season) tags.append(h('span', 'loot-tag is-season', `${CHEST_SEASONS[item.season].ko} 한정`));
 
   const actions = h('div', 'skin-actions');
-  if (!owned) actions.append(skinButton('sk-btn sk-locked', 'noop', '상자에서 얻을 수 있어요', { disabled: true }));
+  if (!owned) actions.append(skinButton('sk-btn sk-locked', 'noop', '상자에서 얻어요', { disabled: true }));
   else if (equipped) actions.append(skinButton('sk-btn sk-equipped', 'noop', '장착 중', { icon: 'i-check', disabled: true }));
-  else actions.append(skinButton('sk-btn sk-equip', 'equip', '장착하기', { aria: `${flame.name} 장착하기` }));
-
-  const body = h('div', 'skin-body');
-  body.append(head, h('p', 'skin-blurb', native ? flame.blurb : `${flame.tone} — ${flame.blurb}`));
-  if (flame.chips.length) body.append(chipRow(flame.chips));
-  body.append(actions);
-  li.append(body);
+  else actions.append(skinButton('sk-btn sk-equip', 'equip', '장착하기', { aria: `${item.name} 장착하기` }));
+  const peek = lootPeek(item);
+  if (peek) actions.append(peek);
+  li.append(name, tags, h('p', 'loot-blurb', native ? item.blurb : item.tone ? `${item.tone} — ${item.blurb}` : item.blurb), actions);
   return li;
 }
 
@@ -1438,26 +1498,58 @@ function tauntCard(taunt) {
 
 // 처리 뒤 그 카드를 번쩍이고 포커스를 옮긴다 (다시 그린 뒤라 새 노드를 찾는다)
 function refocusCard(list, id, act) {
-  const card = list.querySelector(`.skin-card[data-id="${id}"]`);
+  const card = list.querySelector(`:is(.skin-card, .loot-card)[data-id="${id}"]`);
   if (!card) return;
   restartClass(card, 'is-flash');
   (card.querySelector(`button[data-act="${act}"]`) ?? card.querySelector('button:not(:disabled)'))?.focus({ preventScroll: true });
 }
 
+/** 총구 화염 장착 → 장착했는가 */
 async function onFlameAction(act, _kind, id) {
-  if (act !== 'equip') return;
+  if (act !== 'equip') return false;
   const flame = getFlame(id);
-  if (!flame) return;
+  if (!flame) return false;
   const r = await wallet.equipFlame(id);
   if (!r.ok) {
     toast(walletDown(r) ? WALLET_OFFLINE : '장착할 수 없는 화염이에요', true);
-    return;
+    return false;
   }
   sound.playClick();
   toast(id === DEFAULT_FLAME_ID ? '총기 스킨 고유 화염으로 되돌렸어요' : `${flame.name} 장착 — 다음 격발부터 총구 화염 색이 바뀝니다`);
   applyLoadout(profile.activeLoadout());
   renderStore();
   refocusCard(el.chestList, id, null);
+  return true;
+}
+
+/** 수집 도감 · 결과 카드의 버튼: 장착 (화염 · 총 · 테이블 · 킬 연출) · 킬 연출 미리보기 · 총 소리 듣기 → 장착했는가 */
+async function onLootAction(act, kind, id) {
+  if (act === 'preview') { // 킬 연출: 인게임과 같은 1.3초 화면 + 소리
+    window.dispatchEvent(new CustomEvent('lastchamber:finisher-preview', { detail: { id, shake: el.store.querySelector('.store-shell') } }));
+    return false;
+  }
+  if (act === 'hear') { // 총: 약실 → 격발음
+    const detail = { id };
+    window.dispatchEvent(new CustomEvent('lastchamber:gun-sound', { detail }));
+    if (detail.muted) toast('소리가 꺼져 있어요 — 소리를 켜면 들을 수 있어요', true);
+    return false;
+  }
+  if (act !== 'equip') return false;
+  if (kind === 'flame') return onFlameAction(act, kind, id);
+  const item = getItem(kind, id);
+  if (!item) return false;
+  const r = await wallet.equip(kind, id);
+  if (!r.ok) {
+    toast(walletDown(r) ? WALLET_OFFLINE : '장착할 수 없는 아이템이에요', true);
+    return false;
+  }
+  sound.playClick();
+  toast(`${item.name} 장착`);
+  applyLoadout(profile.activeLoadout());
+  syncTitleExtras();
+  renderStore();
+  refocusCard(el.chestList, id, null);
+  return true;
 }
 
 async function onTauntAction(act, _kind, id) {
@@ -1507,11 +1599,11 @@ async function onTauntAction(act, _kind, id) {
   refocusCard(el.tauntList, id, next);
 }
 
-// 낡은 탄약 상자 열기: 추첨·차감·저장을 먼저 끝내고(연출 도중 창을 닫거나 새로고침해도 결과가 남는다) 실린더를 돌린 뒤 결과를 공개한다.
+// 낡은 탄약 상자 열기: 추첨·차감·저장을 먼저 끝내고(연출 도중 창을 닫거나 새로고침해도 결과가 남는다) 상자를 덜컹거린 뒤 결과를 공개한다.
 async function onChestOpen() {
   if (chestBusy || adBusy) return;
   profile.reload();
-  if (CHEST_ITEMS.every((it) => profile.ownsChestItem(it))) {
+  if (chestPool().every((it) => profile.ownsChestItem(it))) {
     toast('모든 아이템을 이미 모았어요');
     renderChest();
     return;
@@ -1550,41 +1642,66 @@ async function onChestOpen() {
       restartClass(stage, 'is-spinning');
       await sleep(CHEST_SPIN_MS + 100);
     }
-    stage.classList.toggle('is-rare', item.rarity === 'rare');
+    const big = item.rarity !== 'common'; // 희귀 이상은 불꽃 · 빛줄기가 더 크게
+    stage.classList.toggle('is-rare', big);
     restartClass(stage, 'is-open');
-    sound.playCrateOpen(item.rarity === 'rare'); // 상자 연출은 소리만 (진동은 게임의 결정적인 순간에만)
+    sound.playCrateOpen(big); // 상자 연출은 소리만 (진동은 게임의 결정적인 순간에만)
+    if (!r.duplicate) newLootId = item.id;
     showChestResult(r);
     syncWallet({ animate: true }); // 환급이 있으면 지금 올라간다
   } finally {
     chestBusy = false;
-    renderChest(); // 천장 게이지 · 수집 현황 · 버튼 상태를 결과에 맞게
+    renderChest(); // 천장 게이지 · 수집 도감 · 버튼 상태를 결과에 맞게
   }
 }
 
-// 뽑기 결과 카드: 새 아이템 / 중복(환급 + 천장 +1) / 천장 확정
+const EQUIP_HINT = Object.freeze({
+  flame: '장착하면 다음 격발부터 총구 화염 색이 바뀝니다',
+  gun: '장착하면 내 차례에 테이블 중앙에 나오는 총이 바뀌어요 — 상대 화면에도 보여요',
+  table: '장착하면 게임 테이블이 이 모습으로 바뀌어요',
+  finisher: '장착하면 결정타로 이기는 순간 두 사람 화면에 터져요',
+});
+
+// 뽑기 결과 카드: 상자 바로 아래에 크게 — 그림 · 등급 색 · 이름 · 장착 버튼. 새 아이템 / 중복(환급 + 천장 +1) / 천장 확정
 function showChestResult(r) {
   const { item } = r;
   const box = el.chestResult;
-  box.className = ['chest-result', r.duplicate ? 'is-dup' : 'is-new', item.rarity === 'rare' && 'is-rare'].filter(Boolean).join(' ');
-  const name = h('p', 'cr-name');
-  name.append(h('b', '', item.name), rarityPill(item.rarity));
-  const lines = [];
-  if (r.duplicate) lines.push(`이미 가진 아이템이에요 — 탄피 ${fmt(r.payback)}을 돌려받았어요 · 천장 게이지 +1 (${r.pity}/${CHEST.pity})`);
-  else lines.push('장착하면 다음 격발부터 총구 화염 색이 바뀝니다');
-  if (r.pityTriggered) lines.push('천장 확정으로 나왔어요 — 게이지는 0으로 돌아갔어요');
-  box.replaceChildren(
+  box.className = ['chest-result', `is-r-${item.rarity}`, r.duplicate ? 'is-dup' : 'is-new', item.season && 'is-season'].filter(Boolean).join(' ');
+  const art = h('div', 'cr-art');
+  art.append(lootArt(item), h('span', 'cr-rar', RARITY[item.rarity].en));
+
+  const kind = h('p', 'cr-kind');
+  kind.append(rarityPill(item.rarity), h('span', '', [KIND_LABEL[item.kind], item.tone, item.season && `${CHEST_SEASONS[item.season].ko} 한정`].filter(Boolean).join(' · ')));
+  const main = h('div', 'cr-main');
+  main.append(
     h('p', 'cr-kicker', r.duplicate ? 'DUPLICATE · 중복' : r.pityTriggered ? 'PITY · 천장 확정' : 'NEW · 새 아이템'),
-    name,
-    h('p', 'cr-kind', `총구 화염 · ${item.tone}`),
-    ...lines.map((text) => h('p', 'cr-text', text)),
+    h('h3', 'cr-title', item.name),
+    kind,
+    h('p', 'cr-text', item.blurb),
   );
+  if (r.duplicate) main.append(h('p', 'cr-text is-hot', `이미 가진 아이템이에요 — 탄피 ${fmt(r.payback)}을 돌려받았어요 · 천장 게이지 +1 (${r.pity}/${CHEST.pity})`));
+  else main.append(h('p', 'cr-text is-hot', EQUIP_HINT[item.kind]));
+  if (r.pityTriggered) main.append(h('p', 'cr-text', '천장 확정으로 나왔어요 — 게이지는 0으로 돌아갔어요'));
+  if (item.season && !r.duplicate) main.append(h('p', 'cr-text', '시즌 한정이라 지금만 나와요 — 이미 얻은 것은 기간이 끝나도 그대로 남아요'));
+  const actions = h('div', 'cr-actions');
   if (!r.duplicate) {
-    const equip = h('button', 'sk-btn sk-equip', '지금 장착');
-    equip.type = 'button';
-    equip.dataset.flame = item.id;
-    box.append(equip);
+    const equip = skinButton('sk-btn sk-equip', 'equip', '지금 장착', { aria: `${item.name} 지금 장착` });
+    equip.dataset.kind = item.kind;
+    equip.dataset.id = item.id;
+    actions.append(equip);
   }
+  const peek = lootPeek(item);
+  if (peek) {
+    peek.dataset.kind = item.kind;
+    peek.dataset.id = item.id;
+    actions.append(peek);
+  }
+  if (actions.childElementCount) main.append(actions);
+  box.replaceChildren(art, main);
   box.hidden = false;
+  const panel = box.closest('.codex-panel');
+  const fits = !panel || box.offsetHeight <= panel.clientHeight - 12; // 한 화면에 다 들어오면 열기 버튼도 보이게 · 안 들어오면 그림 · 이름이 있는 윗부분부터
+  box.scrollIntoView({ block: fits ? 'nearest' : 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
 }
 
 // ───────── 도발 (인게임 버튼 · 연출 · 효과음 · Step B 이벤트) ─────────
@@ -3083,19 +3200,27 @@ el.store.addEventListener('click', (ev) => {
     return;
   }
   const btn = ev.target.closest('button[data-act]');
-  const card = btn?.closest('.skin-card');
+  const card = btn?.closest('.skin-card, .loot-card');
   if (!btn || btn.disabled || !card || adBusy || chestBusy) return; // 상자가 도는 동안엔 탄피 표시가 흔들리지 않게 다른 구매도 잠깐 막는다
-  const run = { taunt: onTauntAction, flame: onFlameAction }[card.dataset.kind] ?? onStoreAction; // 도발 · 총구 화염 카드 / 총기 · 테이블 스킨 카드
+  const run = card.classList.contains('loot-card') ? onLootAction : { taunt: onTauntAction }[card.dataset.kind] ?? onStoreAction; // 수집 도감 칸 / 도발 카드 / 총기 · 테이블 스킨 카드
   card.classList.add('is-busy');
   guardUi(run(btn.dataset.act, card.dataset.kind, card.dataset.id).finally(() => card.classList.remove('is-busy')));
 });
 el.btnChest.addEventListener('click', () => guardUi(onChestOpen()));
-el.chestResult.addEventListener('click', (ev) => { // 방금 나온 화염을 결과 카드에서 바로 장착
-  const btn = ev.target.closest('button[data-flame]');
+el.chestResult.addEventListener('click', (ev) => { // 방금 나온 것을 결과 카드에서 바로 장착 · 미리보기
+  const btn = ev.target.closest('button[data-act]');
   if (!btn || btn.disabled || adBusy || chestBusy) return;
+  const { act, kind, id } = btn.dataset;
+  if (act !== 'equip') {
+    guardUi(onLootAction(act, kind, id));
+    return;
+  }
   btn.disabled = true;
-  btn.textContent = '장착 중';
-  guardUi(onFlameAction('equip', 'flame', btn.dataset.flame));
+  btn.lastElementChild.textContent = '장착 중…';
+  guardUi(onLootAction(act, kind, id).then((ok) => {
+    btn.lastElementChild.textContent = ok ? '장착했어요' : '지금 장착';
+    btn.disabled = ok;
+  }));
 });
 el.store.addEventListener('close', () => { el.storeToast.hidden = true; goldArmed = null; });
 document.addEventListener(SHOP_CHANGED, () => {

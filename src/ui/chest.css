@@ -1,0 +1,155 @@
+/*
+ * ODD ROULETTE - 암시장 상자 (상점 탭 3): 뽑기 결과 카드 · 등급 색 · 수집 도감 · 시즌 배너
+ *   등급 색은 .is-r-common | .is-r-rare | .is-r-epic | .is-r-limited 가 --rar 를 정한다 (카드 · 도감 · 알약이 같이 쓴다).
+ *   transform · opacity 만 움직인다 — filter · backdrop-filter · 무한 애니메이션 없음 (모바일 WebView 깜빡임 방지).
+ */
+
+.is-r-common { --rar: #8fc0f0; --rar-glow: rgba(143, 192, 240, .22); --rar-soft: rgba(143, 192, 240, .12); }
+.is-r-rare { --rar: #ffb547; --rar-glow: rgba(255, 181, 71, .34); --rar-soft: rgba(255, 181, 71, .14); }
+.is-r-epic { --rar: #c68bff; --rar-glow: rgba(198, 139, 255, .42); --rar-soft: rgba(198, 139, 255, .16); }
+.is-r-limited { --rar: #ff6b6b; --rar-glow: rgba(255, 107, 107, .42); --rar-soft: rgba(255, 107, 107, .16); }
+
+.skin-pill.is-epic { color: #f1dcff; background: rgba(198, 139, 255, .18); box-shadow: inset 0 0 0 1px rgba(198, 139, 255, .7), 0 0 10px rgba(198, 139, 255, .3); }
+.skin-pill.is-limited { color: #ffe3e3; background: linear-gradient(90deg, rgba(220, 50, 60, .3), rgba(46, 163, 90, .26)); box-shadow: inset 0 0 0 1px rgba(255, 107, 107, .75), 0 0 10px rgba(255, 107, 107, .3); }
+
+/* ── 시즌 배너 (한정 기간에만 보인다) ── */
+.chest-event {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px 8px 14px;
+  border-radius: 9px;
+  font: 700 12px/1.4 var(--font-ui);
+  color: #ffeceb;
+  background: linear-gradient(90deg, rgba(190, 36, 46, .34), rgba(30, 120, 66, .3));
+  box-shadow: inset 0 0 0 1px rgba(255, 140, 140, .55);
+  position: relative;
+  overflow: hidden;
+}
+.chest-event[hidden] { display: none; }
+.chest-event::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 5px; background: repeating-linear-gradient(135deg, #d3202a 0 5px, #f6f1e8 5px 10px); }
+.chest-event b { font: 800 12.5px/1.2 var(--font-ui); letter-spacing: .02em; }
+.chest-event small { font: 600 11px/1.45 var(--font-ui); color: rgba(255, 236, 235, .82); }
+
+/* ── 뽑기 결과: 상자 바로 아래에 크게 ── */
+.chest-result {
+  grid-column: 1 / -1;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin-top: 2px;
+  padding: 14px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: radial-gradient(ellipse 90% 80% at 12% 0%, var(--rar-soft), transparent 72%), linear-gradient(180deg, #27241e, #12110e);
+  box-shadow: inset 0 0 0 2px var(--rar), 0 0 30px var(--rar-glow), 0 12px 26px rgba(0, 0, 0, .55);
+  animation: cr-fade .35s ease-out both; /* 카드 자체는 움직이지 않는다 — 스크롤 위치를 잴 때 어긋나지 않게 (튀어나오는 것은 그림만) */
+  scroll-margin-block: 12px;
+}
+.chest-result[hidden] { display: none; }
+@media (min-width: 460px) { .chest-result { grid-template-columns: minmax(150px, 44%) minmax(0, 1fr); align-items: center; } }
+.chest-result.is-dup { background: linear-gradient(180deg, #211f1b, #11100e); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22), 0 10px 22px rgba(0, 0, 0, .5); }
+.chest-result.is-dup .cr-art { opacity: .8; }
+.cr-art { position: relative; min-width: 0; border-radius: 12px; box-shadow: 0 0 0 2px var(--rar), 0 0 22px var(--rar-glow); animation: cr-pop .55s cubic-bezier(.2, 1.15, .3, 1) both; }
+.cr-art .skin-preview { align-self: stretch; aspect-ratio: 16 / 10; }
+.cr-art::after { /* 한 번 훑고 지나가는 빛 */
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 38%, rgba(255, 255, 255, .5) 50%, transparent 62%);
+  transform: translateX(-120%);
+  animation: cr-shine .9s ease-out .35s both;
+}
+.chest-result.is-dup .cr-art::after { display: none; }
+.cr-rar { /* 등급 리본 */
+  position: absolute;
+  z-index: 1;
+  left: 8px;
+  top: 8px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  font: 800 11px/1 var(--font-tech);
+  letter-spacing: .24em;
+  color: #120b04;
+  background: var(--rar);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .55), 0 3px 8px rgba(0, 0, 0, .5);
+}
+.is-r-limited .cr-rar { color: #fff; background: linear-gradient(90deg, #c4202c, #1f8a4e); }
+.cr-main { display: grid; gap: 6px; min-width: 0; }
+.cr-kicker { font: 800 11px/1 var(--font-tech); letter-spacing: .3em; color: var(--rar); }
+.chest-result.is-dup .cr-kicker { color: var(--ink-dim); }
+.cr-title { overflow-wrap: anywhere; font: 800 24px/1.18 var(--font-quote); color: #fff; text-shadow: 0 0 18px var(--rar-glow); }
+.cr-kind { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font: 700 12px/1.3 var(--font-ui); color: var(--steel-hi); }
+.cr-text { font: 600 12.5px/1.55 var(--font-ui); color: var(--ink-dim); }
+.cr-text.is-hot { color: var(--amber-hi); }
+.cr-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.cr-actions .sk-btn { min-height: 42px; padding-inline: 18px; font-size: 14px; }
+@media (max-height: 640px) { /* 작은 폰: 그림을 납작하게 해서 한 화면에 더 담는다 */
+  .cr-art .skin-preview { aspect-ratio: 16 / 8; }
+  .cr-title { font-size: 21px; }
+  .chest-result { gap: 8px; padding: 10px; }
+}
+@keyframes cr-fade { from { opacity: 0; } }
+@keyframes cr-pop { from { opacity: 0; transform: translateY(14px) scale(.94); } }
+@keyframes cr-shine { to { transform: translateX(120%); } }
+
+/* ── 수집 도감 ── */
+.chest-heading small { font: 700 12px/1 var(--font-tech); letter-spacing: .08em; color: var(--brass-hi); }
+.loot-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (min-width: 560px) { .loot-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.loot-card {
+  --rar: #8fc0f0;
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 8px 10px;
+  border-radius: 12px;
+  background: radial-gradient(ellipse 100% 60% at 50% 0%, var(--rar-soft, transparent), transparent 75%), linear-gradient(180deg, #211f1a, #11100e);
+  box-shadow: inset 0 0 0 1px var(--rar), 0 6px 14px rgba(0, 0, 0, .4);
+}
+.loot-card.is-plain { --rar: rgba(201, 163, 91, .55); }
+.loot-card.is-equipped { box-shadow: inset 0 0 0 2px var(--amber), 0 0 18px rgba(255, 181, 71, .28), 0 6px 14px rgba(0, 0, 0, .4); }
+.loot-card.is-flash { animation: card-flash .8s ease-out; }
+.loot-card.is-busy .sk-btn { pointer-events: none; opacity: .6; }
+.loot-card .skin-preview { align-self: stretch; aspect-ratio: 16 / 10; }
+.loot-card.is-locked .skin-preview { filter: grayscale(.85) brightness(.5); }
+.loot-card.is-locked::after { /* 아직 못 얻은 칸의 물음표 */
+  content: '?';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 8px;
+  aspect-ratio: 16 / 10;
+  display: grid;
+  place-items: center;
+  font: 800 30px/1 var(--font-tech);
+  color: rgba(255, 255, 255, .55);
+  pointer-events: none;
+}
+.loot-card.is-new { animation: cr-pop .5s cubic-bezier(.2, 1.15, .3, 1) both; }
+.loot-name { display: grid; gap: 3px; min-width: 0; font: 800 13.5px/1.2 var(--font-ui); color: var(--ink); overflow-wrap: anywhere; }
+.loot-name small { font: 600 9.5px/1.1 var(--font-tech); letter-spacing: .2em; text-transform: uppercase; color: var(--brass); }
+.loot-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+.loot-tag { padding: 3px 7px; border-radius: 999px; font: 700 10px/1.2 var(--font-ui); color: var(--ink-dim); background: rgba(255, 255, 255, .06); white-space: nowrap; }
+.loot-tag.is-season { color: #ffe3e3; background: linear-gradient(90deg, rgba(220, 50, 60, .3), rgba(46, 163, 90, .26)); box-shadow: inset 0 0 0 1px rgba(255, 107, 107, .5); }
+.loot-card .skin-actions { margin-top: 0; }
+.loot-card .sk-btn { flex: 1 1 auto; justify-content: center; min-height: 36px; padding-inline: 8px; font-size: 12px; }
+.loot-card .sk-btn.is-ghost { flex: 0 0 auto; color: var(--ink-dim); background: rgba(255, 255, 255, .06); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16); }
+.loot-card .sk-btn.is-ghost:hover { color: var(--ink); }
+
+/* 상점의 총기 · 테이블 카드: 상자에서만 얻는 것 */
+.skin-pill.is-chest { color: #f1dcff; background: rgba(198, 139, 255, .16); box-shadow: inset 0 0 0 1px rgba(198, 139, 255, .6); }
+.skin-card.is-chestonly:not(.is-equipped) { box-shadow: inset 0 0 0 1px rgba(198, 139, 255, .5), 0 6px 16px rgba(0, 0, 0, .4); }
+
+@media (prefers-reduced-motion: reduce) {
+  .chest-result, .cr-art, .loot-card.is-new { animation: none; }
+  .cr-art::after { animation: none; display: none; }
+}
+
+/* 킬 연출 정지 그림이 카드 칸을 가득 채우게 */
+.skin-preview.is-finisher .pe-fn-art { position: absolute; inset: 0; height: 100%; aspect-ratio: auto; border-radius: 0; box-shadow: none; }
+.loot-blurb { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font: 600 11px/1.45 var(--font-ui); color: var(--ink-dim); }

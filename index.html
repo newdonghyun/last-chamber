@@ -43,6 +43,7 @@
   <link rel="stylesheet" href="./src/ui/shop.css" /> <!-- 골드 불릿 · 충전소 · 꾸미기 상점 · 순위표 프로필 창 -->
   <link rel="stylesheet" href="./src/ui/emotes.css" /> <!-- 도발 이모티콘: 버튼 · 팝오버 · 말풍선 -->
   <link rel="stylesheet" href="./src/ui/finishers.css" /> <!-- 킬 연출(결정타 1.3초) · 상점의 [킬 연출] 탭 -->
+  <link rel="stylesheet" href="./src/ui/chest.css" /> <!-- 암시장 상자: 뽑기 결과 카드 · 등급 색 · 수집 도감 · 시즌 배너 -->
 </head>
 <body>
   <!--
@@ -719,7 +720,7 @@
       <section class="codex-panel store-panel" id="panel-tables" role="tabpanel" aria-labelledby="tab-tables" tabindex="0" hidden>
         <ul class="skin-list" id="list-tables"></ul>
       </section>
-      <!-- 탭 3 · 암시장: [낡은 탄약 상자] 뽑기(상자가 덜컹거리다 뚜껑이 열린다) → 한정 총구 화염 3종. 중복은 탄피 환급 + 천장 게이지, 확률표 공개 -->
+      <!-- 탭 3 · 암시장: [낡은 탄약 상자] 뽑기(상자가 덜컹거리다 뚜껑이 열린다) → 총구 화염 · 총기 스킨 · 테이블 · 킬 연출 (등급 · 시즌 한정). 결과는 상자 바로 아래에 크게. 중복은 탄피 환급 + 천장 게이지, 확률표 공개 -->
       <section class="codex-panel store-panel" id="panel-chest" role="tabpanel" aria-labelledby="tab-chest" tabindex="0" hidden>
         <div class="chest-box">
           <div class="chest-stage" id="chest-stage" aria-hidden="true">
@@ -797,12 +798,15 @@
           </div>
           <div class="chest-info">
             <h3 class="chest-name">낡은 탄약 상자<small>OLD AMMO CRATE</small></h3>
-            <p class="chest-blurb">무엇이 나올지는 열어 보기 전엔 아무도 모른다. 한정 총구 화염 3종이 잠들어 있다.</p>
+            <p class="chest-blurb">무엇이 나올지는 열어 보기 전엔 아무도 모른다. 총구 화염 · 총기 스킨 · 테이블 · 킬 연출이 잠들어 있고, 여기서만 얻는 것들이에요.</p>
+            <p class="chest-event" id="chest-event" hidden></p>
             <button class="chest-draw" id="btn-chest" type="button">
               <svg aria-hidden="true"><use href="#i-brass"></use></svg>
               <span class="chest-draw-text"><b id="chest-draw-label">낡은 탄약 상자 열기</b><small id="chest-price">300 탄피</small></span>
             </button>
           </div>
+          <!-- 뽑기 결과: 상자 바로 아래에서 크게 펼쳐진다 (그림 · 등급 색 · 이름 · 장착 버튼) -->
+          <div class="chest-result" id="chest-result" role="status" aria-live="polite" hidden></div>
         </div>
 
         <div class="pity" id="chest-pity" role="group" aria-labelledby="pity-title">
@@ -811,15 +815,13 @@
           <p class="pity-note" id="pity-note"></p>
         </div>
 
-        <div class="chest-result" id="chest-result" role="status" aria-live="polite" hidden></div>
-
         <details class="chest-odds">
           <summary>확률표 · 규칙</summary>
           <div class="odds-body" id="odds-body"></div>
         </details>
 
-        <h3 class="pf-heading chest-heading">수집 현황 <small id="chest-progress">0 / 3</small></h3>
-        <ul class="skin-list" id="list-chest"></ul>
+        <h3 class="pf-heading chest-heading">수집 도감 <small id="chest-progress">0 / 3</small></h3>
+        <ul class="loot-grid" id="list-chest"></ul>
       </section>
 
       <!-- 탭 4 · 도발 액션: 450 탄피씩 · 사서 장착하면 인게임 구석에 도발 버튼이 생긴다 -->

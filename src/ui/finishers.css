@@ -87,6 +87,27 @@
 .finisher-shake { animation: finisher-shake .5s cubic-bezier(.36, .07, .19, .97) .27s; }
 @keyframes finisher-shake { 0%, 100% { transform: translate(0, 0); } 10% { transform: translate(-8px, 4px); } 22% { transform: translate(7px, -5px); } 36% { transform: translate(-5px, 3px); } 52% { transform: translate(4px, -2px); } 70% { transform: translate(-2px, 1px); } 86% { transform: translate(1px, 0); } }
 
+/* ───────── 낙뢰 처형: 하늘이 하얗게 번쩍 → 번개 세 줄기가 잇달아 내리꽂힌다 → 충격파 · 튀는 전류 → 어둠 속에 비가 남는다 ───────── */
+.is-thunder .fn-grade { background: radial-gradient(ellipse 100% 90% at 50% 28%, #1c3266 0, #0a1329 55%, #02040b 100%); animation: fn-th-grade var(--fn-ms) linear both; }
+@keyframes fn-th-grade { 0% { opacity: 0; } 3%, 86% { opacity: 1; } 100% { opacity: 0; } }
+.is-thunder .fn-flash { background: radial-gradient(ellipse 92% 82% at 50% 40%, #fff 0, #e2edff 42%, #7da5ff 100%); animation: fn-th-flash var(--fn-ms) linear both; }
+@keyframes fn-th-flash { 0% { opacity: 0; } 2% { opacity: 1; } 6.5% { opacity: .2; } 10% { opacity: .85; } 16% { opacity: .08; } 20% { opacity: .55; } 30%, 100% { opacity: 0; } }
+.is-thunder .fn-canvas { animation: fn-th-canvas var(--fn-ms) linear both; }
+@keyframes fn-th-canvas { 0%, 88% { opacity: 1; } 100% { opacity: 0; } }
+
+/* ───────── 화이트 크리스마스 처형: 푸른 밤 → 눈보라 + 눈 결정이 피어난다 → 장식 구슬 · 별이 터진다 → 줄 전구가 켜진다 ───────── */
+.is-white-xmas .fn-grade { background: radial-gradient(ellipse 100% 90% at 50% 42%, #14386a 0, #081b38 56%, #02060f 100%); animation: fn-wx-grade var(--fn-ms) linear both; }
+@keyframes fn-wx-grade { 0% { opacity: 0; } 6%, 86% { opacity: 1; } 100% { opacity: 0; } }
+.is-white-xmas .fn-flash { background: radial-gradient(circle at 50% 48%, #fff 0, #ffe9a8 34%, #d3202a 100%); animation: fn-wx-flash var(--fn-ms) ease-out both; }
+@keyframes fn-wx-flash { 0% { opacity: 0; } 2.5% { opacity: .92; } 12%, 100% { opacity: 0; } }
+.is-white-xmas .fn-vignette { background: radial-gradient(ellipse 74% 64% at 50% 48%, transparent 0, rgba(0, 12, 32, .42) 60%, rgba(0, 4, 14, .92) 100%); animation: fn-wx-vignette var(--fn-ms) ease-in both; }
+@keyframes fn-wx-vignette { 0%, 12% { opacity: 0; } 40%, 86% { opacity: 1; } 100% { opacity: 0; } }
+.is-white-xmas .fn-canvas { animation: fn-wx-canvas var(--fn-ms) linear both; }
+@keyframes fn-wx-canvas { 0%, 88% { opacity: 1; } 100% { opacity: 0; } }
+
+/* 화면 흔들림 · 낙뢰: 번개가 떨어지는 순간 바로 */
+.finisher-shake.is-now { animation-delay: .03s; animation-duration: .42s; }
+
 /* ───────── 기본 처형 (미리보기): 붉은 피격 섬광 ───────── */
 .is-standard .fn-flash { background: radial-gradient(ellipse 75% 70% at 50% 50%, rgba(217, 38, 38, .12) 30%, rgba(217, 38, 38, .9)); animation: fn-std-flash var(--fn-ms) ease-out both; }
 @keyframes fn-std-flash { 0% { opacity: 0; } 6% { opacity: 1; } 18% { opacity: .7; } 55%, 100% { opacity: 0; } }

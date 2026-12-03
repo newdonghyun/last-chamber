@@ -34,7 +34,7 @@ import { updateProfile, shopCall, preparePayment } from '../src/ui/accountApi.js
 import { VERSUS_MS, versusRecord } from '../src/ui/versus.js';
 import { myStanding, rememberStanding, rankText, rateText, topRank } from '../src/ui/myStanding.js';
 import { fetchStanding } from '../src/ui/accountApi.js';
-import { CHEST_ITEMS, chestOdds, buildVirtualLadder, getItem, FINISHERS, DEFAULT_ID } from '../src/ui/storeData.js';
+import { CHEST_ITEMS, chestOdds, chestPool, activeSeasons, seasonActive, buildVirtualLadder, getItem, FINISHERS, DEFAULT_ID } from '../src/ui/storeData.js';
 import { GameEngine } from '../src/engine/gameEngine.js';
 import { PlayerProfile, STORAGE_KEY, MMR as CLIENT_MMR, REWARD } from '../src/ui/storeData.js';
 import { parseInviteCode, buildInviteLink, rememberInvite, peekInvite, clearInvite, cleanInviteUrl, captureInvite, INVITE_KEY } from '../src/ui/invite.js';
@@ -767,7 +767,13 @@ function memoryStorage(initial = {}) {
   eq([(await updateProfile({ avatarId: 'x', bio: '' }, { session, fetchImpl: fetchOk })).error, (await updateProfile({ avatarId: 'ace', bio: '가'.repeat(30) }, { session, fetchImpl: fetchOk })).error, calls.length], ['INVALID_AVATAR', 'INVALID_BIO', 1], '14 규칙에 어긋나면 보내지 않는다');
 
   eq([VERSUS_MS, versusRecord(0, 0), versusRecord(3, 1)], [1500, '랭킹전 기록 없음', '3승 1패 · 승률 75.0%'], '14 VS 연출 1.5초 · 전적 문구');
-  eq([CHEST_ITEMS.length, CHEST_ITEMS.every((it) => it.type === 'flame'), CHEST_ITEMS.reduce((n, it) => n + it.weight, 0), chestOdds().map((o) => o.percent)], [3, true, 100, [79, 21]], '14 상자는 총구 화염 3종 (확률 합 100)');
+  const JUNE = Date.parse('2026-06-15T12:00:00+09:00');
+  const XMAS = Date.parse('2026-12-24T12:00:00+09:00');
+  const total = (pool) => pool.reduce((n, it) => n + it.weight, 0);
+  eq([CHEST_ITEMS.length, [...new Set(CHEST_ITEMS.map((it) => it.kind))].sort(), chestPool(JUNE).length, total(chestPool(JUNE)), chestOdds(JUNE).map((o) => [o.rarity.id, o.percent])], [13, ['finisher', 'flame', 'gun', 'table'], 9, 100, [['common', 54], ['rare', 32], ['epic', 14]]], '14 상자 = 화염 · 총 · 테이블 · 킬 연출 (평소 9종 · 확률 합 100)');
+  eq([chestPool(XMAS).length, total(chestPool(XMAS)), chestOdds(XMAS).map((o) => [o.rarity.id, o.percent]), activeSeasons(JUNE).length, activeSeasons(XMAS).map((s) => s.id)], [13, 123, [['common', 43.9], ['rare', 26], ['epic', 11.4], ['limited', 18.7]], 0, ['xmas']], '14 크리스마스 시즌에는 한정 4종이 풀에 더해진다');
+  eq([[1, 2, 3].map((n) => seasonActive('xmas', Date.parse(`2026-11-30T${10 + n}:00:00+09:00`))), seasonActive('xmas', Date.parse('2026-12-01T00:00:00+09:00')), seasonActive('xmas', Date.parse('2027-01-04T23:59:00+09:00')), seasonActive('xmas', Date.parse('2027-01-05T00:00:00+09:00')), seasonActive('nope')], [[false, false, false], true, true, false, false], '14 시즌은 한국 날짜 12/1 ~ 1/4 (양 끝 포함)');
+  ok(CHEST_ITEMS.filter((it) => it.season).every((it) => it.rarity === 'limited') && CHEST_ITEMS.filter((it) => it.kind !== 'flame').every((it) => it.price.limited === 'chest' && !it.price.gold && !it.price.brass), '14 한정품은 모두 한정 등급 · 상자 전용 (탄피 · 골드로 팔지 않는다)');
   ok(buildVirtualLadder().every((r) => AVATAR_IDS.includes(r.avatarId)), '14 순위표의 라이벌도 아바타를 가진다');
 
   const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
@@ -793,6 +799,15 @@ function memoryStorage(initial = {}) {
   ok(/setText\(el\.foeRecord, 'AI 연습 상대'\)/.test(app), '14 AI 연습전에도 딜러 프로필');
   const style = read('../style.css').replace(/\r\n/g, '\n');
   eq(['.nick-form {\n  display: grid;', '.pf-heading', '.nick-form label', '.nick-row {', '.nick-msg {', '.pf-stats {', '.pf-stat dd', '.lb-summary {'].filter((rule) => !style.includes(rule)), [], '14 프로필 창의 닉네임 칸 · 전적표 모양은 그대로');
+  // 암시장 상자 화면: 결과는 상자 바로 아래에 크게 · 등급 색 · 수집 도감 · 시즌 배너
+  const chestCss = read('../src/ui/chest.css');
+  const at = (needle) => html.indexOf(needle);
+  ok(at('class="chest-box"') > 0 && at('class="chest-box"') < at('id="chest-result"') && at('id="chest-result"') < at('id="chest-pity"') && at('id="chest-event"') > at('class="chest-box"') && at('id="chest-event"') < at('id="btn-chest"'), '14 결과 카드는 상자 칸 안(열기 버튼 바로 아래) · 시즌 배너는 열기 버튼 위');
+  ok(html.includes('<ul class="loot-grid" id="list-chest">') && html.includes('./src/ui/chest.css') && html.includes('수집 도감'), '14 수집 도감 격자 · 스타일 연결');
+  ok(['.is-r-common', '.is-r-rare', '.is-r-epic', '.is-r-limited', '.skin-pill.is-epic', '.skin-pill.is-limited', '.chest-event', '.cr-art', '.cr-rar', '.loot-card.is-locked'].every((rule) => chestCss.includes(rule)), '14 등급 네 가지 색 · 결과 카드 · 도감 · 배너 스타일');
+  ok(!/backdrop-filter|infinite/.test(chestCss.replace(/\/\*[\s\S]*?\*\//g, '')), '14 상자 스타일: 무한 애니메이션 · 블러 없음');
+  ok(app.includes('chestPool().every((it) => profile.ownsChestItem(it))') && app.includes('function lootCard(') && app.includes('async function onLootAction(') && app.includes("box.scrollIntoView({ block: fits ? 'nearest' : 'start'") && app.includes('renderChestEvent()') && app.includes("card.classList.contains('loot-card') ? onLootAction"), '14 앱: 풀을 다 모았는지 · 도감 칸 · 장착/미리보기 처리 · 결과로 스크롤 · 시즌 배너');
+  ok(app.includes('skinPreview(item.kind, item)') && app.includes('finisherThumb(item.id)') && app.includes('skin-pill is-${rarity}'), '14 아이템 그림: 총 · 테이블은 상점 카드와 같은 미리보기, 킬 연출은 정지 그림, 알약은 등급별 색');
 }
 
 // ───────── 15. 내 랭킹 순위 · 승률 표시 ─────────
@@ -994,10 +1009,10 @@ function memoryStorage(initial = {}) {
   const app = read('../src/ui/app.js');
   const css = read('../src/ui/finishers.css');
   const html = read('../index.html');
-  const IDS = ['finisher_blood_moon', 'finisher_gold_rush', 'finisher_reaper_scythe'];
+  const IDS = ['finisher_blood_moon', 'finisher_gold_rush', 'finisher_reaper_scythe', 'finisher_thunder', 'finisher_white_xmas'];
 
   // 카탈로그 · 지갑의 칸
-  eq(FINISHERS.map((f) => [f.id, f.name, f.price.gold ?? 0]), [['default', '기본 처형', 0], ['finisher_blood_moon', '블러드 문 처형', 400], ['finisher_gold_rush', '골드 러시 처형', 450], ['finisher_reaper_scythe', '사신의 심판', 500]], '20 킬 연출 4종과 가격');
+  eq(FINISHERS.map((f) => [f.id, f.name, f.price.gold ?? f.price.limited ?? 0]), [['default', '기본 처형', 0], ['finisher_blood_moon', '블러드 문 처형', 400], ['finisher_gold_rush', '골드 러시 처형', 450], ['finisher_reaper_scythe', '사신의 심판', 500], ['finisher_thunder', '낙뢰 처형', 'chest'], ['finisher_white_xmas', '화이트 크리스마스 처형', 'chest']], '20 킬 연출 6종 (골드 3 + 상자 전용 2)과 가격');
   const mem3 = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)) }; };
   const fresh = new PlayerProfile({ storage: mem3() });
   eq([DEFAULT_ID.finisher, DEFAULT_FINISHER_ID, fresh.equippedId('finisher'), fresh.owns('finisher', 'default')], ['default', 'default', 'default', true], '20 기본 처형은 누구나 · 처음부터 장착');
@@ -1079,7 +1094,7 @@ function memoryStorage(initial = {}) {
   eq([badNumbers, empty], [0, 0], '20 모든 연출 · 화면 크기 · 시각에서 그림 인자가 유한한 수 (NaN · Infinity 없음) · 한창일 때 비어 있지 않다');
   ok(worst <= 320 && worstCalls <= 2000, `20 한 프레임의 그림 상한: 스프라이트 ${worst}장 (≤ 320) · 그리기 호출 ${worstCalls}번 (≤ 2000)`);
   const sample = (id, t) => { const rec = recorder(); createScene(id, { width: 390, height: 844, scale: 2, makeCanvas }).frame(rec.g, t); return [rec.calls.join(','), Math.round(rec.state.sum * 100)]; };
-  eq(IDS.map((id) => JSON.stringify(sample(id, 0.5)) === JSON.stringify(sample(id, 0.5))), [true, true, true], '20 같은 시각 · 같은 화면이면 늘 같은 그림 (난수 씨앗 고정)');
+  eq(IDS.map((id) => JSON.stringify(sample(id, 0.5)) === JSON.stringify(sample(id, 0.5))), IDS.map(() => true), '20 같은 시각 · 같은 화면이면 늘 같은 그림 (난수 씨앗 고정)');
   ok(IDS.every((id) => JSON.stringify(sample(id, 0.3)) !== JSON.stringify(sample(id, 0.9))), '20 시각마다 장면이 움직인다');
   eq([createScene('default', { width: 390, height: 844, makeCanvas }), createScene('nope', { width: 390, height: 844, makeCanvas }), Object.keys(SCENES).sort()], [null, null, [...IDS].sort()], '20 기본 처형 · 모르는 id 는 캔버스 장면이 없다');
   const split = reaperHalves(390, 844);
@@ -1178,7 +1193,7 @@ function memoryStorage(initial = {}) {
   ok(['@keyframes ck-rattle', '@keyframes ck-lid-up', '@keyframes ck-lid-off', '@keyframes ck-beams', '@keyframes ck-flame', '@keyframes ck-spark', '.chest-stage.is-spinning .ck-crate', '.chest-stage.is-open .ck-lid-open', '.chest-stage.is-open.is-rare'].every((k) => crate.includes(k)), '21 덜컹 → 열림 → 희귀 연출의 규칙');
   ok(!/(^|[^-])filter\s*:|drop-shadow|backdrop-filter|infinite/.test(crate.replace(/\/\*[\s\S]*?\*\//g, '')), '21 상자 연출은 filter · 그림자 필터 · 무한 애니메이션 없이 transform · opacity 만');
   ok(css.includes('.chest-stage.is-open .ck-lid-open { opacity: 1; transform: none; }') && css.includes('.chest-stage.is-open .ck-flame-wrap { opacity: 1;'), '21 모션 줄이기: 움직임 없이도 열린 모습(뚜껑 · 불꽃)은 보인다');
-  ok(app.includes('sound.playCrateShake()') && app.includes("sound.playCrateOpen(item.rarity === 'rare')") && !/--spin-to/.test(app), '21 상자를 열면 덜컹 소리 → 열림 소리 (희귀는 더 화려하게)');
+  ok(app.includes('sound.playCrateShake()') && app.includes('sound.playCrateOpen(big)') && app.includes("const big = item.rarity !== 'common'") && !/--spin-to/.test(app), '21 상자를 열면 덜컹 소리 → 열림 소리 (희귀는 더 화려하게)');
 }
 
 const ms = Math.round(performance.now() - T0);

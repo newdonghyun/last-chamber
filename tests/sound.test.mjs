@@ -424,10 +424,16 @@ const gunshot = render((s) => s.playGunshot());
   const shape = (r) => JSON.stringify(r.voices.map((v) => [v.kind, v.f0 > 0 && v.kind === 'osc' ? Math.round(v.f0) : 0, Math.round((v.start - r.t0) * 100)]));
   const plain = render((s) => s.playGunshot());
   ok(shape(render((s) => s.playGunshot({ skin: 'steel' }))) === shape(plain) && shape(render((s) => s.playGunshot({ skin: 'nope' }))) === shape(plain), '9 기본 총 · 모르는 스킨은 격발음 그대로');
-  const everyone = ['gold', 'cyber', 'crimson', 'silver_vampire', 'blood_gold', 'phantom_black', 'gun_chrome', 'gun_gold', 'gun_reaper', 'gun_inferno', 'gun_nebula', 'gun_dragon'];
+  const everyone = ['gold', 'cyber', 'crimson', 'silver_vampire', 'blood_gold', 'phantom_black', 'gun_chrome', 'gun_gold', 'gun_reaper', 'gun_inferno', 'gun_nebula', 'gun_dragon', 'midnight_viper', 'rose_veil', 'candy_cane'];
   const heard = Object.fromEntries(everyone.map((id) => [id, render((s) => s.playGunshot({ skin: id }))]));
-  ok(everyone.every((id) => heard[id].voices.length > plain.voices.length && heard[id].voices.every((v) => v.allExponential && v.endLevel <= 0.0001)), '9 기본 총을 뺀 열두 스킨 모두 전용 겹이 얹히고 무음까지 사라진다');
-  ok(new Set([...everyone.map((id) => shape(heard[id])), shape(plain)]).size === 13, '9 열세 자루의 격발음은 서로 모두 다르다');
+  ok(everyone.every((id) => heard[id].voices.length > plain.voices.length && heard[id].voices.every((v) => v.allExponential && v.endLevel <= 0.0001)), '9 기본 총을 뺀 열다섯 스킨 모두 전용 겹이 얹히고 무음까지 사라진다');
+  ok(new Set([...everyone.map((id) => shape(heard[id])), shape(plain)]).size === 16, '9 열여섯 자루의 격발음은 서로 모두 다르다');
+  const viper = heard.midnight_viper;
+  const rattle = viper.noises.filter((v) => v.end - v.start < 0.05 && v.filters.some((f) => f.type === 'bandpass' && f.f0 >= 5000));
+  ok(viper.noises.some((v) => v.filters.some((f) => f.type === 'bandpass' && f.f0 === 4800 && f.fEnd === 8600) && v.end - v.start >= 0.3) && rattle.length >= 12, `9 바이퍼: '쉬익' 숨소리 + 꼬리 떨림 ${rattle.length}번`);
+  ok([1760, 1397, 1175, 880].every((f) => heard.rose_veil.oscs.some((v) => v.type === 'sine' && Math.round(v.f0) === f && v.end - v.start >= 0.4)), '9 로즈 베일: 오르골 네 음이 한 계단씩 내려온다');
+  const bells = heard.candy_cane.oscs.filter((v) => v.type === 'sine' && v.f0 >= 2700 && v.f0 <= 4300 && v.end - v.start >= 0.15);
+  ok(bells.length >= 6 && new Set(bells.map((v) => Math.round(v.f0))).size >= 6, `9 캔디 케인: 높은 썰매 방울 ${bells.length}개가 어긋나게 울린다`);
   const skins = ['gun_chrome', 'gun_gold', 'gun_reaper'];
   const shots = Object.fromEntries(skins.map((id) => [id, render((s) => s.playGunshot({ skin: id }))]));
   const reloads = Object.fromEntries(['steel', ...skins].map((id) => [id, render((s) => s.playReload({ skin: id }))]));
@@ -479,7 +485,7 @@ const gunshot = render((s) => s.playGunshot());
 
 // ───────── 10. 킬 연출의 소리 ─────────
 {
-  const ids = ['finisher_blood_moon', 'finisher_gold_rush', 'finisher_reaper_scythe'];
+  const ids = ['finisher_blood_moon', 'finisher_gold_rush', 'finisher_reaper_scythe', 'finisher_thunder', 'finisher_white_xmas'];
   const made = Object.fromEntries(ids.map((id) => [id, render((s) => s.playFinisher(id))]));
   ok(ids.every((id) => made[id].returned >= 1 && made[id].returned <= 1.5 && made[id].voices.every((v) => v.allExponential && v.endLevel <= 0.0001)), `10 연출(1.3초)만큼 나고 깨끗이 사라진다 (${ids.map((id) => made[id].returned.toFixed(2)).join(' ')})`);
   ok(ids.every((id) => made[id].voices.every((v) => JSON.stringify(v.route) === JSON.stringify(['gain', 'shaper', 'gain', null]))), '10 모두 리미터를 지난다 (겹친 총성의 꼬리와 함께 넘치지 않게)');
@@ -495,6 +501,13 @@ const gunshot = render((s) => s.playGunshot());
   ok(gold.voices.length <= 60, `10 골드 러시: 겹 ${gold.voices.length}개 — 예전의 절반 (한꺼번에 예약해도 끊기지 않게)`);
   const reaper = made.finisher_reaper_scythe;
   ok(reaper.noises.some((v) => v.filters.some((f) => f.type === 'bandpass' && f.f0 === 7200 && f.fEnd === 900)) && reaper.oscs.some((v) => v.fEnd === 25 && v.end - v.start >= 0.9), '10 사신의 심판: 공기를 가르는 참격 + 서브베이스 드롭');
+
+  const thunder = made.finisher_thunder;
+  const cracks = thunder.noises.filter((v) => v.filters.some((f) => f.type === 'highpass' && f.f0 >= 3000) && v.end - v.start < 0.12);
+  ok(cracks.length >= 3 && thunder.oscs.some((v) => v.f0 <= 74 && v.fEnd <= 28 && v.end - v.start >= 1) && thunder.noises.some((v) => v.filters.some((f) => f.type === 'lowpass' && f.f0 <= 420) && v.end - v.start >= 0.8), `10 낙뢰: 하늘이 찢어지는 소리 ${cracks.length}번(번개 세 줄기) + 땅이 꺼지는 저음 + 우르릉`);
+  ok(thunder.voices.length <= 40, `10 낙뢰: 겹 ${thunder.voices.length}개`);
+  const carol = made.finisher_white_xmas.oscs.filter((v) => v.type === 'sine' && Math.round(v.f0 * 10) / 10 === 1318.5);
+  ok(carol.length === 4 && made.finisher_white_xmas.oscs.filter((v) => v.type === 'sine' && v.f0 >= 2700 && v.f0 <= 4500 && v.end - v.start >= 0.2).length >= 9 && made.finisher_white_xmas.voices.length <= 60, `10 화이트 크리스마스: 썰매 방울 + 맑은 종이 짧은 캐럴을 탄다 (종 ${carol.length}번 · 겹 ${made.finisher_white_xmas.voices.length}개)`);
 
   // 상점 미리보기: 판 밖에서도 난다 · 다시 누르면 앞의 것을 끊는다 · 화면 밖에서는 안 난다
   const out = engine();

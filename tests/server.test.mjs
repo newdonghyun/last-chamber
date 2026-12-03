@@ -873,7 +873,7 @@ async function phase11() {
   const tampered = await w(K.token, 'buy', { kind: 'table', id: 'lab', brass: 99999, price: 0, owned: ['lab'] }); // 클라이언트가 가격 · 보유를 속여 보내도 서버가 정한다
   eq([tampered.result.ok, tampered.wallet.brass, tampered.wallet.owned.table], [true, 700, ['obsidian', 'lab']], '62 가격 · 보유를 속인 값은 무시 (lab 800 차감)');
   const chest = await w(K.token, 'chest');
-  eq([chest.result.ok, typeof chest.result.item.id, Object.keys(chest.result.item), chest.wallet.chest.opened], [true, 'string', ['id'], 1], '62 상자 추첨은 서버가 (결과는 아이템 id 만)');
+  eq([chest.result.ok, typeof chest.result.item.id, Object.keys(chest.result.item), chest.wallet.chest.opened], [true, 'string', ['id', 'kind'], 1], '62 상자 추첨은 서버가 (결과는 아이템 id · 종류만)');
   eq([(await w(K.token, 'taunt_buy', { id: 'knock' })).result.reason, (await w(K.token, 'taunt_equip', { id: 'knock' })).result.reason], ['insufficient', 'not_owned'], '62 도발도 서버 값으로 검증');
 
   // 63. 출석 체크: 한국 시간 하루 한 번 · 7일 사이클 · 서버 시계만 믿는다
@@ -2205,6 +2205,49 @@ async function phase21() {
   ok(sql.includes(FINISHER_SQL) && /add column if not exists finisher_id text not null default 'default'/.test(FINISHER_SQL), '145 FINISHER_SQL = sql/finisher.sql (기본값 default)');
 }
 
+// ───────── Phase 22: 암시장 상자 — 풀은 서버 시계로 정한다 (평소 9종 · 크리스마스 한정 4종은 12/1 ~ 1/4) ─────────
+async function phase22() {
+  let clockMs = Date.parse('2026-11-10T03:00:00Z'); // 한국 시간 11월 10일 정오
+  const server = testServer({ quiet: true, onError, userDataFile: null, authSecret: 'test-secret', clock: () => clockMs, walletRatePer10s: 100_000 });
+  const port = await server.start(0, '127.0.0.1');
+  const api = apiOf(port);
+  const w = (token, action, args = {}) => api('wallet', { token, action, ...args });
+  const setBrass = async (acc, n) => { const wl = await server.users.getWallet(acc.user_id); wl.brass = n; server.users.commitWallet(acc.user_id); };
+  const SEASONAL = ['tree_lights', 'candy_cane', 'xmas_lounge', 'finisher_white_xmas'];
+  const drain = async (acc) => { // 모을 수 있는 걸 다 모을 때까지 연다
+    const ids = [];
+    for (let i = 0; i < 150; i += 1) {
+      const r = (await w(acc.token, 'chest')).result;
+      if (!r.ok) return { ids, last: r.reason };
+      ids.push(r.item.id);
+    }
+    return { ids, last: null };
+  };
+  const mine = async (acc) => (await w(acc.token, 'get')).wallet;
+  const K = await signupVia(port, '상자왕');
+  await setBrass(K, 200_000);
+  const normal = await drain(K);
+  const wl1 = await mine(K);
+  eq([normal.last, normal.ids.some((id) => SEASONAL.includes(id)), wl1.owned.gun.includes('midnight_viper') && wl1.owned.gun.includes('rose_veil'), wl1.owned.table.includes('abyss'), wl1.owned.finisher.includes('finisher_thunder'), wl1.flames.includes('goblin_fire') && wl1.flames.includes('sakura')],
+    ['all_owned', false, true, true, true, true], '150 평소(11월): 한정 4종은 나오지 않고, 평소 9종을 다 모으면 all_owned — 총 · 테이블 · 킬 연출 · 화염이 각자 칸에 저장');
+  clockMs = Date.parse('2026-12-24T03:00:00Z'); // 한국 시간 크리스마스 이브 정오
+  const xmas = await drain(K);
+  const wl2 = await mine(K);
+  eq([xmas.last, xmas.ids.length >= 1, wl2.owned.gun.includes('candy_cane'), wl2.owned.table.includes('xmas_lounge'), wl2.owned.finisher.includes('finisher_white_xmas'), wl2.flames.includes('tree_lights')],
+    ['all_owned', true, true, true, true, true], '150 크리스마스(12/24): 한정 4종이 풀에 더해져 모두 얻을 수 있다');
+  clockMs = Date.parse('2027-01-04T14:59:00Z'); // 한국 시간 1월 4일 23:59 — 마지막 날
+  eq((await w(K.token, 'chest')).result.reason, 'all_owned', '150 1월 4일까지는 한정품이 풀에 있다 (다 모았으니 all_owned)');
+  const L = await signupVia(port, '눈사람');
+  await setBrass(L, 200_000);
+  clockMs = Date.parse('2027-01-04T15:01:00Z'); // 한국 시간 1월 5일 00:01 — 시즌이 끝났다
+  const late = await drain(L);
+  const wl3 = await mine(L);
+  eq([late.last, late.ids.some((id) => SEASONAL.includes(id)), SEASONAL.some((id) => [...wl3.owned.gun, ...wl3.owned.table, ...wl3.owned.finisher, ...wl3.flames].includes(id))], ['all_owned', false, false], '150 시즌이 끝나면(1/5) 새로 얻을 수 없다');
+  const keep = await mine(K);
+  eq([keep.owned.gun.includes('candy_cane'), keep.owned.finisher.includes('finisher_white_xmas'), keep.flames.includes('tree_lights')], [true, true, true], '150 이미 가진 사람의 한정품은 시즌이 끝나도 그대로');
+  await server.stop();
+}
+
 try {
   await phase1();
   await phase2();
@@ -2227,6 +2270,7 @@ try {
   await phase19();
   await phase20();
   await phase21();
+  await phase22();
 } catch (err) {
   fails.push(`테스트 중단: ${err.message}`);
   console.log(`  ✗ 테스트 중단: ${err.stack ?? err.message}`);

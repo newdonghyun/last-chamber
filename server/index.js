@@ -521,7 +521,7 @@ export function createGameServer(options = {}) {
       case 'emergency': result = claimEmergency(wallet, nowMs(), MIN_ENTRY_FEE); break;
       case 'practice': result = claimPractice(wallet, args.won === true, nowMs()); break;
       case 'buy': case 'equip': case 'chest': case 'flame': case 'taunt_buy': case 'taunt_equip':
-        result = runStoreAction(wallet, stats, args.action, args, () => randomInt(2 ** 32) / 2 ** 32); // 상자 추첨은 서버 난수
+        result = runStoreAction(wallet, stats, args.action, args, () => randomInt(2 ** 32) / 2 ** 32, nowMs()); // 상자 추첨은 서버 난수 · 한정 시즌은 서버 시계
         break;
       default: return fail('BAD_REQUEST');
     }
