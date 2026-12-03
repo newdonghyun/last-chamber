@@ -202,7 +202,7 @@ const ART = Object.freeze({
     <circle cx="21" cy="47.500" r="2.4" fill="url(#av-live)"/><circle cx="43" cy="47.500" r="2.4" fill="url(#av-live)"/>
     <path d="M19 52.500v4.500a2 2 0 0 0 4 0v-4.500M30 52.500V60a2.200 2.200 0 0 0 4.400 0v-7.500M42 52.500v3a1.800 1.800 0 0 0 3.6 0v-3" fill="url(#av-crimson)"/>`,
 
-  // 포커 조커 (누적 10판)
+  // 광대 가면 (누적 10판)
   joker: `${bg('plum')}
     <path d="M18 32C12 24 6 24 4 30c2-14 14-18 22-9 0-10 4-16 8-18 6 4 8 10 7 18 8-9 18-5 19 9-3-6-9-6-14 2z" fill="url(#av-crimson)" stroke="#2a0408" stroke-width=".9"/>
     <path d="M26 21c0-10 4-16 8-18-2 8 0 16 7 18z" fill="url(#av-gold)"/>
@@ -214,14 +214,15 @@ const ART = Object.freeze({
     <path d="M24 47.500c5 2.5 11 2.5 16 0" fill="none" stroke="#fff" stroke-width="1.200"/>`,
 
   // ── 상점 ──
-  // 카지노 칩 (탄피)
-  poker_chip: `${bg('felt')}
-    <circle cx="32" cy="32" r="25" fill="url(#av-crimson)" stroke="#2a0408" stroke-width="1"/>
-    <g stroke="url(#av-paper)" stroke-width="7" fill="none">
-      <path d="M32 7v8M32 49v8M7 32h8M49 32h8M14.500 14.500l5.600 5.600M43.900 43.900l5.600 5.600M49.500 14.500l-5.600 5.600M20.100 43.900l-5.600 5.600"/>
-    </g>
-    <circle cx="32" cy="32" r="15.500" fill="url(#av-paper)" stroke="url(#av-brass)" stroke-width="2"/>
-    <path d="M32 21.500c3.500 4.300 8.500 6.800 8.500 11.300a4.600 4.600 0 0 1-7.4 3.600c.2 2.3 1 4.100 2.2 5.600h-6.600c1.2-1.500 2-3.3 2.2-5.600a4.6 4.6 0 0 1-7.4-3.600c0-4.500 5-7 8.500-11.300z" fill="#15110d"/>`,
+  // 황동 탄피 (밑면): 뇌관이 박힌 약실 하나
+  poker_chip: `${bg('amber')}
+    <circle cx="32" cy="32" r="25" fill="url(#av-brass)" stroke="#2a1a05" stroke-width="1.2"/>
+    <circle cx="32" cy="32" r="21" fill="none" stroke="#2a1a05" stroke-opacity=".55" stroke-width="1.4"/>
+    <circle cx="32" cy="32" r="17.500" fill="url(#av-brass)" stroke="#fff3c4" stroke-opacity=".7" stroke-width=".8"/>
+    <circle cx="32" cy="32" r="9" fill="url(#av-crimson)" stroke="#2a0408" stroke-width="1.2"/>
+    <circle cx="32" cy="32" r="3.200" fill="#2a0408" opacity=".55"/>
+    <path d="M14 22a21 21 0 0 1 14-9" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="2.200" stroke-linecap="round"/>
+    <g fill="#2a1a05" opacity=".7"><circle cx="32" cy="9.500" r="1.200"/><circle cx="32" cy="54.500" r="1.200"/><circle cx="9.500" cy="32" r="1.200"/><circle cx="54.500" cy="32" r="1.200"/></g>`,
 
   // 블랙 위도우: 은실 거미줄 위의 윤기 나는 거미
   widow: `${bg('rose')}

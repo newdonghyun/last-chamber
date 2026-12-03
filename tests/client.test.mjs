@@ -40,8 +40,8 @@ import { PlayerProfile, STORAGE_KEY, MMR as CLIENT_MMR, REWARD } from '../src/ui
 import { parseInviteCode, buildInviteLink, rememberInvite, peekInvite, clearInvite, cleanInviteUrl, captureInvite, INVITE_KEY } from '../src/ui/invite.js';
 import { retryUntil } from '../src/ui/wake.js';
 import { WalletClient } from '../src/ui/walletClient.js';
-import { autoOpenKey, claimedDays, claimFeedback, rewardName } from '../src/ui/attendanceRules.js';
-import { ART_DEFS, artFor, STAMP } from '../src/ui/attendanceArt.js';
+import { autoOpenKey, bookHeading, claimedDays, claimFeedback, rewardName } from '../src/ui/attendanceRules.js';
+import { ART_DEFS, artFor, weeklyArt, STAMP } from '../src/ui/attendanceArt.js';
 import { GuideState, GUIDE_KEY, GUIDED_TURN_MS, RULE_LINES, COACH_STEPS } from '../src/ui/guide.js';
 import { MMR_RULE as SERVER_MMR } from '../server/userStore.js';
 
@@ -662,11 +662,11 @@ function memoryStorage(initial = {}) {
     { day: 1, brass: 100 }, { day: 2, item: { kind: 'table', id: 'silver_roulette' } }, { day: 3, brass: 200 }, { day: 4, item: { kind: 'flame', id: 'blue_flame' } },
     { day: 5, brass: 300 }, { day: 6, item: { kind: 'gun', id: 'blood_gold' } }, { day: 7, brass: 500, item: { kind: 'gun', id: 'phantom_black' } },
   ];
-  eq(rewards.map(rewardName), ['탄피 100', '실버 룰렛', '탄피 200', '블루 플레임', '탄피 300', '블러드 골드', '탄피 500 + 팬텀 블랙'], '11 7일 보상 이름');
+  eq(rewards.map(rewardName), ['탄피 100', '실버 실린더', '탄피 200', '블루 플레임', '탄피 300', '블러드 골드', '탄피 500 + 팬텀 블랙'], '11 7일 보상 이름');
   eq([claimedDays({ days: 0, claimedToday: false, rewards }), claimedDays({ days: 3, claimedToday: false, rewards }), claimedDays({ days: 7, claimedToday: true, rewards }), claimedDays({ days: 7, claimedToday: false, rewards })], [0, 3, 7, 0], '11 도장 칸 수 — 7일을 다 받은 다음 날은 새 사이클');
   const unclaimed = { today: '2026-11-26', attendance: { days: 1, claimedToday: false, rewards } };
   eq([autoOpenKey('u1', unclaimed), autoOpenKey('u1', { ...unclaimed, attendance: { ...unclaimed.attendance, claimedToday: true } }), autoOpenKey('u1', null)], ['u1|2026-11-26', null, null], '11 자동 팝업: 오늘 안 받았을 때만 (받았거나 지갑을 못 불러왔으면 없음)');
-  eq([claimFeedback({ reward: { brass: 100, item: null, duplicate: false } }), claimFeedback({ reward: { brass: 0, item: { kind: 'table', id: 'silver_roulette' }, duplicate: false } }), claimFeedback({ reward: { brass: 150, item: null, duplicate: true } })], ['탄피 100 획득!', '실버 룰렛 획득!', '탄피 150 획득! (이미 가진 스킨은 탄피로 지급)'], '11 수령 안내 문구');
+  eq([claimFeedback({ reward: { brass: 100, item: null, duplicate: false } }), claimFeedback({ reward: { brass: 0, item: { kind: 'table', id: 'silver_roulette' }, duplicate: false } }), claimFeedback({ reward: { brass: 150, item: null, duplicate: true } })], ['탄피 100 획득!', '실버 실린더 획득!', '탄피 150 획득! (이미 가진 스킨은 탄피로 지급)'], '11 수령 안내 문구');
 
   const pictures = [1, 2, 3, 4, 5, 6, 7].map(artFor);
   eq([new Set(pictures).size, pictures.every((s) => s.startsWith('<svg viewBox=') && s.endsWith('</svg>'))], [7, true], '11 일차마다 서로 다른 SVG 일러스트 7장');
@@ -674,6 +674,17 @@ function memoryStorage(initial = {}) {
   const used = [...new Set([...pictures.join('').matchAll(/url\(#(att-[a-z-]+)\)/g)].map((m) => m[1]))];
   eq([used.length > 5, used.filter((id) => !defined.has(id))], [true, []], '11 그림이 쓰는 그라디언트는 모두 정의돼 있다');
   ok(STAMP.includes('수령 완료') && STAMP.includes('CLAIMED') && STAMP.includes('#ff3b47'), '11 수령 완료 칸의 붉은 도장');
+
+  // 첫 출석부(1주차)는 한 번뿐 · 이후 정기 출석부 — 머리말 · 완주 안내 · 7일차 그림
+  const bookOf = (extra) => ({ days: 2, claimedToday: false, week: 1, rewards, ...extra });
+  eq([bookHeading(bookOf({})).badge, bookHeading(bookOf({})).weekly, bookHeading(bookOf({ week: 3 })).badge, bookHeading(bookOf({ week: 3 })).weekly], ['1주차 · 첫 출석부', false, '3주차 · 정기 출석부', true], '11 머리말: 1주차 첫 출석부 · 2주차부터 정기 출석부');
+  eq([bookHeading(bookOf({ days: 7, claimedToday: true })).badge, bookHeading(bookOf({ days: 7, claimedToday: true, week: 2 })).sub.includes('3주차 정기 출석부')], ['첫 출석부 · 완주', true], '11 7일을 다 받은 날: 완주 · 내일부터 다음 주차 안내');
+  ok(claimFeedback({ week: 1, completed: true, reward: { brass: 500, item: { kind: 'gun', id: 'phantom_black' }, duplicate: false } }).endsWith('첫 출석부 완주! 내일부터 새 보상이 열려요') && claimFeedback({ week: 3, completed: true, reward: { brass: 600, item: { kind: 'table', id: 'emerald' }, duplicate: false } }).includes('3주차 완주!') && !claimFeedback({ week: 1, completed: false, reward: { brass: 100, item: null, duplicate: false } }).includes('완주'), '11 수령 안내: 한 출석부를 끝낸 날에만 완주 문구');
+  const weekly = [1, 2, 3, 4, 5, 6].map((day) => weeklyArt({ day, brass: 100 * day }));
+  const special = [weeklyArt({ day: 7, brass: 600, item: { kind: 'gun', id: 'gold' } }, ['#fff4c2', '#e6b73a', '#ffd84a']), weeklyArt({ day: 7, brass: 600, item: { kind: 'table', id: 'emerald' } }, ['#136a4b', '#e0bb62', '#46e09c']), weeklyArt({ day: 7, brass: 800 })];
+  ok(weekly.every((s) => s.startsWith('<svg viewBox=')) && new Set(weekly).size === 3 && special.every((s) => s.startsWith('<svg viewBox=') && s.endsWith('</svg>') && !/NaN|undefined/.test(s)) && new Set(special).size === 3 && special[0].includes('#e6b73a') && special[1].includes('#e0bb62'), '11 정기 출석부 그림: 탄피는 세 단계 · 7일차는 총 스킨 · 테이블 스킨 · 탄피만 (스킨 색으로 칠한다)');
+  const usedWeekly = [...new Set([...[...weekly, ...special].join('').matchAll(/url\(#(att-[a-z-]+)\)/g)].map((m) => m[1]))];
+  eq(usedWeekly.filter((id) => !defined.has(id)), [], '11 정기 출석부 그림이 쓰는 그라디언트도 모두 정의돼 있다');
 
   // 계정을 바꾸면 앞 계정의 출석 상태는 보이지 않는다
   const user = { id: 'A' };
@@ -687,7 +698,7 @@ function memoryStorage(initial = {}) {
 
   const popup = readFileSync(new URL('../src/ui/attendance.js', import.meta.url), 'utf8');
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  ok(popup.includes('일일 출석 보상') && popup.includes('출석 보상 받기') && popup.includes('closeTimer = setTimeout(close, CLOSE_AFTER_MS)') && popup.includes('await wallet.checkIn()'), '11 [일일 출석 보상] 팝업 · [출석 보상 받기] → 서버 수령 후 자동 닫힘');
+  ok(popup.includes('일일 출석 보상') && popup.includes('출석 보상 받기') && popup.includes('closeTimer = setTimeout(close, CLOSE_AFTER_MS)') && popup.includes('await wallet.checkIn()') && popup.includes('weeklyArt(reward') && popup.includes('bookHeading(att)'), '11 [일일 출석 보상] 팝업 · [출석 보상 받기] → 서버 수령 후 자동 닫힘');
   ok(popup.includes('wallet.lastError') && popup.includes('data-daily="retry"'), '11 팝업도 지갑 실패 코드와 [다시 불러오기] 를 보인다');
   ok(html.includes('id="btn-daily"') && html.includes('src="./src/ui/attendance.js"') && html.includes('href="./src/ui/attendance.css"'), '11 타이틀 우상단 [출석] 버튼 · 모듈 · 스타일 연결');
 }
@@ -866,7 +877,7 @@ function memoryStorage(initial = {}) {
   const premium = all.filter((it) => it.via === 'gold');
   eq([new Set(all.map((it) => it.id)).size === all.length, premium.length, premium.every((it) => it.price >= 100 && it.price <= 300)], [true, 6, true], '17 id 는 겹치지 않고 · 골드 전용 6종 100~300');
   eq(['gold_revolver', 'reaper', 'blood_crown', 'joker'].map((id) => [findCosmetic(id).name, findCosmetic(id).goal.stat, findCosmetic(id).goal.need]),
-    [['황금 리볼버', 'wins', 5], ['사신의 낫', 'wins', 15], ['블러드 크라운', 'rate', 60], ['포커 조커', 'games', 10]], '17 업적 아바타 4종의 조건');
+    [['황금 리볼버', 'wins', 5], ['사신의 낫', 'wins', 15], ['블러드 크라운', 'rate', 60], ['광대 가면', 'games', 10]], '17 업적 아바타 4종의 조건');
   eq([findCosmetic('frame_crimson').via, findCosmetic('frame_crimson').price], ['shells', 500], '17 크림슨 네온 프레임 500 탄피');
   const at = (id, stats) => goalProgress(findCosmetic(id), stats);
   eq([at('gold_revolver', { wins: 3 }), at('gold_revolver', { wins: 9 }), at('joker', { wins: 4, losses: 3 }), at('blood_crown', { wins: 1, losses: 0 }), at('blood_crown', { wins: 6, losses: 4 }), at('blood_crown', { wins: 5, losses: 6 })],
@@ -1139,6 +1150,23 @@ function memoryStorage(initial = {}) {
   ok(read('../src/ui/pvpSession.js').includes('finisherId: getItem(KIND.FINISHER, p.finisherId) ? p.finisherId : DEFAULT_ID[KIND.FINISHER],'), '20 모르는 finisherId 는 기본');
   const editor = read('../src/ui/profileEditor.js');
   ok(editor.includes('id="pe-tab-finisher"') && editor.includes("const TABS = Object.freeze(['avatar', 'frame', 'gun', 'finisher', 'emote']);") && editor.includes("demo: '▶ 미리보기'") && editor.includes("new CustomEvent('lastchamber:finisher-preview'"), '20 상점 [킬 연출] 탭: 미리보기 · 저장하면 지갑에 장착');
+}
+
+// ───────── 21. 암시장 상자 ─────────
+{
+  const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const html = read('../index.html');
+  const css = read('../style.css');
+  const app = read('../src/ui/app.js');
+  const stage = html.slice(html.indexOf('id="chest-stage"'), html.indexOf('<div class="chest-info">'));
+  ok(['ck-crate', 'ck-lid"', 'ck-lid-open', 'ck-interior-glow', 'ck-beams', 'ck-flame-wrap', 'ck-seam', 'ck-latch', 'ck-sparks', 'ck-ring', 'ck-halo', '>AMMO<'].every((k) => stage.includes(k)) && !stage.includes('ck-cylinder') && !stage.includes('ck-pointer'), '21 암시장 상자는 실린더가 아니라 탄약 상자 (뚜껑 · 걸쇠 · 빛줄기 · 불꽃 · 불꽃 튀김)');
+  const usedIds = [...new Set([...stage.matchAll(/url\(#(ck-[a-z-]+)\)/g)].map((m) => m[1]))];
+  eq(usedIds.filter((id) => !stage.includes(`id="${id}"`)), [], '21 상자 그림이 쓰는 그라디언트 · 무늬가 모두 정의돼 있다');
+  const crate = css.slice(css.indexOf('/* 상자 무대:'), css.indexOf('.chest-info { display: grid;'));
+  ok(['@keyframes ck-rattle', '@keyframes ck-lid-up', '@keyframes ck-lid-off', '@keyframes ck-beams', '@keyframes ck-flame', '@keyframes ck-spark', '.chest-stage.is-spinning .ck-crate', '.chest-stage.is-open .ck-lid-open', '.chest-stage.is-open.is-rare'].every((k) => crate.includes(k)), '21 덜컹 → 열림 → 희귀 연출의 규칙');
+  ok(!/(^|[^-])filter\s*:|drop-shadow|backdrop-filter|infinite/.test(crate.replace(/\/\*[\s\S]*?\*\//g, '')), '21 상자 연출은 filter · 그림자 필터 · 무한 애니메이션 없이 transform · opacity 만');
+  ok(css.includes('.chest-stage.is-open .ck-lid-open { opacity: 1; transform: none; }') && css.includes('.chest-stage.is-open .ck-flame-wrap { opacity: 1;'), '21 모션 줄이기: 움직임 없이도 열린 모습(뚜껑 · 불꽃)은 보인다');
+  ok(app.includes('sound.playCrateShake()') && app.includes("sound.playCrateOpen(item.rarity === 'rare')") && !/--spin-to/.test(app), '21 상자를 열면 덜컹 소리 → 열림 소리 (희귀는 더 화려하게)');
 }
 
 const ms = Math.round(performance.now() - T0);

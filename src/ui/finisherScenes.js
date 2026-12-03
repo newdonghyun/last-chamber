@@ -297,7 +297,7 @@ function bloodMoon(st, make) {
 }
 
 // ═════════════════════ 골드 러시 처형 ═════════════════════
-// 황금 섬광 폭발 → 칩 · 탄피 · 반짝임이 분수처럼 솟았다가 쏟아진다
+// 황금 섬광 폭발 → 황동 실탄 · 탄피 · 반짝임이 분수처럼 솟았다가 쏟아진다
 const raysSprite = (make) => cached(make, 'rays', () => paint(make, 512, 512, (g) => {
   g.translate(256, 256);
   const gr = g.createRadialGradient(0, 0, 0, 0, 0, 256);
@@ -316,48 +316,40 @@ const raysSprite = (make) => cached(make, 'rays', () => paint(make, 512, 512, (g
     g.fill();
   }
 }));
-const CHIPS = [['#f2c038', '#fff4c8', '#946508'], ['#f2c038', '#fff4c8', '#946508'], ['#f2c038', '#fff4c8', '#946508'], ['#d1202f', '#ffffff', '#6e0b15'], ['#1d1d26', '#e8e8f2', '#05050a'], ['#10905a', '#ffffff', '#064a2c']];
-const chipSprites = (make, [face, rim, edge]) => cached(make, `chip-${face}`, () => ({
-  top: paint(make, 96, 96, (g) => {
-    g.translate(48, 48);
-    g.fillStyle = face;
-    g.beginPath();
-    g.arc(0, 0, 46, 0, TAU);
-    g.fill();
-    g.fillStyle = rim;
-    for (let i = 0; i < 8; i += 1) {
-      g.save();
-      g.rotate((i * TAU) / 8);
-      g.fillRect(-6, -46, 12, 13);
-      g.restore();
-    }
-    g.strokeStyle = rim;
-    g.lineWidth = 2.4;
-    g.beginPath();
-    g.arc(0, 0, 29, 0, TAU);
-    g.stroke();
-    const hl = g.createRadialGradient(-16, -18, 2, -10, -12, 48);
-    hl.addColorStop(0, 'rgba(255,255,255,.6)');
-    hl.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = hl;
-    g.beginPath();
-    g.arc(0, 0, 46, 0, TAU);
-    g.fill();
-    g.fillStyle = rim;
-    g.beginPath();
-    g.moveTo(0, -11);
-    g.lineTo(9, 0);
-    g.lineTo(0, 11);
-    g.lineTo(-9, 0);
-    g.closePath();
-    g.fill();
-  }),
-  edge: paint(make, 96, 96, (g) => {
-    g.fillStyle = edge;
-    g.beginPath();
-    g.arc(48, 48, 46, 0, TAU);
-    g.fill();
-  }),
+// 탄두가 달린 황동 실탄 (위가 탄두 · 아래가 탄피) — 탄두 색만 다르다
+const ROUNDS = [['#c8693a', '#f0a070', '#6a2f12'], ['#c8693a', '#f0a070', '#6a2f12'], ['#d5dbe4', '#ffffff', '#6b7484'], ['#ffd75a', '#fff6c8', '#946508'], ['#8a8f9a', '#d9dee6', '#3a3f4a']];
+const roundSprite = (make, [tip, light, deep]) => cached(make, `round-${tip}-${light}`, () => paint(make, 40, 104, (g) => {
+  const nose = g.createLinearGradient(0, 0, 40, 0);
+  nose.addColorStop(0, deep);
+  nose.addColorStop(0.35, light);
+  nose.addColorStop(0.6, tip);
+  nose.addColorStop(1, deep);
+  g.fillStyle = nose;
+  g.beginPath();
+  g.moveTo(8, 42);
+  g.quadraticCurveTo(8, 8, 20, 2);
+  g.quadraticCurveTo(32, 8, 32, 42);
+  g.closePath();
+  g.fill();
+  const body = g.createLinearGradient(0, 0, 40, 0);
+  body.addColorStop(0, '#7a5208');
+  body.addColorStop(0.3, '#fff0a8');
+  body.addColorStop(0.55, '#e5ad2c');
+  body.addColorStop(1, '#6e4806');
+  g.fillStyle = body;
+  g.beginPath();
+  g.moveTo(8, 40);
+  g.lineTo(32, 40);
+  g.lineTo(36, 94);
+  g.lineTo(4, 94);
+  g.closePath();
+  g.fill();
+  g.fillStyle = 'rgba(40,24,4,.55)'; // 탄두와 탄피가 맞물린 선
+  g.fillRect(8, 40, 24, 2.4);
+  g.fillStyle = '#c9951f'; // 밑의 테두리
+  g.fillRect(1, 94, 38, 8);
+  g.fillStyle = 'rgba(255,255,255,.45)';
+  g.fillRect(4, 95, 6, 6);
 }));
 
 function goldRush(st, make) {
@@ -365,7 +357,7 @@ function goldRush(st, make) {
   const rays = raysSprite(make);
   const flare = glow(make, '255,205,80');
   const sparkle = star(make);
-  const sprites = CHIPS.map((c) => chipSprites(make, c));
+  const sprites = ROUNDS.map((c) => roundSprite(make, c));
   const r = seeded(23);
   const cx = w / 2;
   const cy = h * 0.5;
@@ -430,11 +422,10 @@ function goldRush(st, make) {
           g.fillRect(-len * 0.17, -len / 2, len * 0.11, len);
           g.fillStyle = '#9c6a10';
           g.fillRect(-len * 0.22, len / 2 - len * 0.14, len * 0.44, len * 0.14);
-        } else { // 칩: 뒤집히며 옆면이 보인다
-          const d = it.size;
-          st.at(g, x, y, rot * 0.2, 1, flip);
-          g.drawImage(it.sprite.edge, -d / 2, -d / 2 + d * 0.13 * (1 - flip), d, d);
-          g.drawImage(it.sprite.top, -d / 2, -d / 2, d, d);
+        } else { // 탄두 달린 실탄: 빙글 돌며 떨어진다
+          const len = it.size * 1.9;
+          st.at(g, x, y, rot, 1, flip);
+          g.drawImage(it.sprite, -len * 0.19, -len / 2, len * 0.385, len);
         }
       }
       g.globalCompositeOperation = 'lighter';

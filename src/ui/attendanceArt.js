@@ -1,8 +1,9 @@
 /**
- * ODD ROULETTE - 출석 7일 보상 일러스트 (직접 그린 SVG — 느와르 카지노: 황동 · 크롬 · 푸른 화염 · 금장 · 무광 티타늄)
+ * ODD ROULETTE - 출석 7일 보상 일러스트 (직접 그린 SVG — 느와르 지하 벙커: 황동 · 크롬 · 푸른 화염 · 금장 · 무광 티타늄)
  *
  *   ART_DEFS      모든 그림이 같이 쓰는 그라디언트 (모달에 한 번만 넣는다 — display:none 으로 감추면 일부 브라우저에서 칠이 사라지므로 크기 0 으로 둔다)
- *   artFor(day)   1~7일차 그림 (7일차는 두 칸짜리 넓은 그림)
+ *   artFor(day)   첫 출석부(1주차) 1~7일차 그림 (7일차는 두 칸짜리 넓은 그림)
+ *   weeklyArt(reward, chips)   정기 출석부(2주차부터)의 그림 — 7일차는 그 주의 스킨 색으로 칠한다
  *   STAMP         수령 완료 칸에 찍는 붉은 도장
  */
 
@@ -85,11 +86,13 @@ const DAY5 = art('0 0 64 48', `
   ${casing(2, 30, -74, 0.62)}
   ${spark(56, 9, 3.6)}${spark(8, 12, 2.6)}`);
 
-// 2일차 — 실버 룰렛: 은빛 크롬 리볼버 + 뒤의 룰렛 휠
+// 2일차 — 실버 실린더: 은빛 크롬 리볼버 + 뒤의 실린더(약실 여섯 개)
 const DAY2 = art('0 0 64 48', `
   <g fill="none" stroke="#aab6c8" opacity=".32">
-    <circle cx="32" cy="23" r="20" stroke-width="2.4" stroke-dasharray="5.2 5.2"/>
-    <circle cx="32" cy="23" r="15.5" stroke-width=".8"/>
+    <circle cx="32" cy="23" r="20" stroke-width="2.4"/>
+    <circle cx="32" cy="10.500" r="4.400" stroke-width=".9"/><circle cx="42.800" cy="16.800" r="4.400" stroke-width=".9"/><circle cx="42.800" cy="29.200" r="4.400" stroke-width=".9"/>
+    <circle cx="32" cy="35.500" r="4.400" stroke-width=".9"/><circle cx="21.200" cy="29.200" r="4.400" stroke-width=".9"/><circle cx="21.200" cy="16.800" r="4.400" stroke-width=".9"/>
+    <circle cx="32" cy="23" r="2" stroke-width=".8"/>
   </g>
   ${shadow(32, 44, 24)}
   <g transform="translate(-1 2.5)">${revolver({ body: 'url(#att-chrome)', grip: 'url(#att-black)', edge: '#2c333f', line: '#4d5766' })}</g>
@@ -146,6 +149,56 @@ const DAY7 = art('0 0 136 56', `
 const BY_DAY = [DAY1, DAY2, DAY3, DAY4, DAY5, DAY6, DAY7];
 
 export const artFor = (day) => BY_DAY[day - 1] ?? DAY1;
+
+// ───────── 정기 출석부(2주차부터)의 그림: 탄피는 1~6일차를 단계별로, 7일차는 그 주의 스킨 ─────────
+const COLOR = /^#[0-9a-f]{6}$/i;
+const pick = (chips, i, fallback) => (COLOR.test(chips?.[i] ?? '') ? chips[i] : fallback);
+
+// 7일차: 탄피만 (스킨을 다 모은 사람) — 탄피 더미
+const WEEK_CASINGS = art('0 0 136 56', `
+  <ellipse cx="68" cy="30" rx="64" ry="27" fill="url(#att-glow-gold)"/>
+  ${shadow(68, 52, 40)}
+  ${casing(38, 18, -14, 1.1)}${casing(52, 14, -4, 1.18)}${casing(66, 12, 2, 1.22)}${casing(80, 14, 8, 1.18)}${casing(94, 18, 16, 1.1)}${casing(60, 30, 78, 0.9)}${casing(74, 31, 96, 0.9)}
+  ${spark(110, 12, 4.4)}${spark(24, 14, 3.2)}${spark(120, 40, 2.4)}`);
+
+// 7일차 총 스킨: 그 스킨 색으로 칠한 리볼버 + 탄피 (chips = [밝은색, 몸통색, 포인트색])
+const weekGun = (chips) => {
+  const light = pick(chips, 0, '#dfe6f0');
+  const body = pick(chips, 1, '#4a5260');
+  const accent = pick(chips, 2, '#ffd84a');
+  return art('0 0 136 56', `
+  <ellipse cx="68" cy="30" rx="64" ry="27" fill="${accent}" opacity=".16"/>
+  <g stroke="${accent}" stroke-width="1" opacity=".3" stroke-linecap="round"><path d="M68 2V9M45 6 49 12M91 6 87 12M24 16 31 19M112 16 105 19M18 34H26M118 34H110"/></g>
+  ${shadow(66, 52, 46)}
+  <g transform="translate(30 10) scale(1.12)">${revolver({ body, grip: '#1b1612', edge: light, line: accent })}</g>
+  ${casing(10, 22, -10, 0.9)}${casing(19, 26, 4, 0.86)}${casing(105, 25, -4, 0.86)}${casing(115, 21, 11, 0.9)}
+  ${spark(108, 10, 4.4, accent)}${spark(25, 11, 3.2)}${spark(128, 40, 2.4)}`);
+};
+
+// 7일차 테이블 스킨: 위에서 본 테이블 (chips = [상판색, 테두리색, 빛색]) 위에 리볼버 한 자루
+const weekTable = (chips) => {
+  const felt = pick(chips, 0, '#1c1d22');
+  const rim = pick(chips, 1, '#c9a35b');
+  const glow = pick(chips, 2, '#ffd696');
+  return art('0 0 136 56', `
+  <ellipse cx="68" cy="30" rx="64" ry="27" fill="${glow}" opacity=".13"/>
+  ${shadow(68, 52, 50)}
+  <ellipse cx="68" cy="29" rx="52" ry="21.500" fill="${felt}" stroke="${rim}" stroke-width="3.400"/>
+  <ellipse cx="68" cy="29" rx="45" ry="16.500" fill="none" stroke="${rim}" stroke-width=".8" opacity=".7"/>
+  <ellipse cx="68" cy="26" rx="34" ry="11" fill="${glow}" opacity=".2"/>
+  <g transform="translate(44 12) scale(.72)">${revolver({ body: 'url(#att-chrome)', grip: 'url(#att-black)', edge: '#2c333f', line: '#4d5766' })}</g>
+  ${casing(100, 20, 24, 0.7)}${casing(106, 24, 70, 0.62)}
+  ${spark(110, 8, 4.2, glow)}${spark(22, 12, 3, '#fff3c4')}`);
+};
+
+/** 정기 출석부 한 칸의 그림. reward = { day, brass?, item? } · chips = 7일차 스킨의 색(storeData 의 chips) */
+export function weeklyArt(reward, chips = []) {
+  if (reward.day >= 7) {
+    if (!reward.item) return WEEK_CASINGS;
+    return reward.item.kind === 'table' ? weekTable(chips) : weekGun(chips);
+  }
+  return reward.day <= 2 ? DAY1 : reward.day <= 4 ? DAY3 : DAY5; // 150~200 · 250~300 · 350~400 탄피를 한 개 · 세 개 · 상자로
+}
 
 export const STAMP = `<svg class="daily-stamp" viewBox="0 0 64 44" aria-hidden="true" focusable="false">
   <g transform="rotate(-13 32 22)" fill="none" stroke="#ff3b47">

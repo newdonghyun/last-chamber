@@ -442,7 +442,7 @@
         <button class="player-card" id="player-card" type="button" aria-haspopup="dialog" aria-controls="profile-modal" aria-label="프로필 & 랭킹 열기">
           <span class="avatar pc-avatar" id="pc-avatar" aria-hidden="true"></span>
           <span class="pc-text">
-            <span class="pc-line"><b id="pc-name">방랑자</b><small id="pc-tier">브론즈 칩</small></span>
+            <span class="pc-line"><b id="pc-name">방랑자</b><small id="pc-tier">브론즈 탄피</small></span>
             <span class="pc-stats"><span class="pc-rank rank-no" id="pc-rank">랭킹 -</span><em id="pc-rate">승률 - (0승 0패)</em></span>
           </span>
         </button>
@@ -591,7 +591,7 @@
           <div class="rule-body">
             <h3><b>01</b>3판 2선승 &amp; 재장전</h3>
             <ul>
-              <li>먼저 <em>2판</em>을 이기면 승리. 체력칩을 모두 잃으면 그 판은 끝난다.</li>
+              <li>먼저 <em>2판</em>을 이기면 승리. 체력을 모두 잃으면 그 판은 끝난다.</li>
               <li>라운드가 오를수록 체력(3·4·4)과 장전 탄 수(3~5 · 5~7 · 6~8발)가 늘어난다.</li>
               <li>장전 때 <em class="t-live">실탄</em>·<em class="t-blank">공포탄</em> <em>개수만</em> 공개되고, 순서는 비밀이다.</li>
               <li><em class="t-volt">탄종변환</em>을 쓰면 그 장전이 끝날 때까지 실탄·공포탄 개수가 가려지고 <em>총 발수만</em> 보인다.</li>
@@ -719,37 +719,80 @@
       <section class="codex-panel store-panel" id="panel-tables" role="tabpanel" aria-labelledby="tab-tables" tabindex="0" hidden>
         <ul class="skin-list" id="list-tables"></ul>
       </section>
-      <!-- 탭 3 · 암시장: [낡은 탄약 상자] 뽑기(실린더가 돈다) → 한정 총구 화염 3종. 중복은 탄피 환급 + 천장 게이지, 확률표 공개 -->
+      <!-- 탭 3 · 암시장: [낡은 탄약 상자] 뽑기(상자가 덜컹거리다 뚜껑이 열린다) → 한정 총구 화염 3종. 중복은 탄피 환급 + 천장 게이지, 확률표 공개 -->
       <section class="codex-panel store-panel" id="panel-chest" role="tabpanel" aria-labelledby="tab-chest" tabindex="0" hidden>
         <div class="chest-box">
           <div class="chest-stage" id="chest-stage" aria-hidden="true">
-            <svg viewBox="0 0 200 200" focusable="false">
+            <svg viewBox="0 18 240 196" focusable="false">
               <defs>
-                <radialGradient id="ck-metal" cx=".36" cy=".28" r=".85">
-                  <stop offset="0" stop-color="#96a1b3"/><stop offset=".32" stop-color="#3b424e"/><stop offset=".72" stop-color="#14171c"/><stop offset="1" stop-color="#060709"/>
-                </radialGradient>
-                <linearGradient id="ck-brass" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0" stop-color="#fbe9b4"/><stop offset=".42" stop-color="#c9a35b"/><stop offset="1" stop-color="#4f3a12"/>
-                </linearGradient>
-                <radialGradient id="ck-glow">
-                  <stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".38" style="stop-color: var(--chest-glow)" stop-opacity=".75"/><stop offset="1" style="stop-color: var(--chest-glow)" stop-opacity="0"/>
-                </radialGradient>
+                <linearGradient id="ck-wood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5a4128"/><stop offset=".5" stop-color="#3a2916"/><stop offset="1" stop-color="#1c1209"/></linearGradient>
+                <linearGradient id="ck-wood-lit" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7a5a38"/><stop offset="1" stop-color="#46321c"/></linearGradient>
+                <linearGradient id="ck-steel" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#2a2e35"/><stop offset=".35" stop-color="#7a828f"/><stop offset=".55" stop-color="#4a505b"/><stop offset="1" stop-color="#1b1e23"/></linearGradient>
+                <linearGradient id="ck-brass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbe9b4"/><stop offset=".42" stop-color="#c9a35b"/><stop offset="1" stop-color="#4f3a12"/></linearGradient>
+                <radialGradient id="ck-glow"><stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset=".38" style="stop-color: var(--chest-glow)" stop-opacity=".7"/><stop offset="1" style="stop-color: var(--chest-glow)" stop-opacity="0"/></radialGradient>
+                <radialGradient id="ck-inner" cx=".5" cy=".7" r=".8"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".45" style="stop-color: var(--chest-glow)" stop-opacity=".9"/><stop offset="1" style="stop-color: var(--chest-glow)" stop-opacity=".25"/></radialGradient>
+                <linearGradient id="ck-beam" x1="0" y1="1" x2="0" y2="0"><stop offset="0" style="stop-color: var(--chest-glow)" stop-opacity=".9"/><stop offset="1" style="stop-color: var(--chest-glow)" stop-opacity="0"/></linearGradient>
+                <linearGradient id="ck-flame" x1="0" y1="1" x2="0" y2="0"><stop offset="0" style="stop-color: var(--chest-glow)"/><stop offset=".6" stop-color="#fff2c8"/><stop offset="1" stop-color="#fff"/></linearGradient>
+                <pattern id="ck-hazard" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="12" fill="#d8b23a"/><rect x="6" width="6" height="12" fill="#17130c"/></pattern>
               </defs>
-              <circle class="ck-halo" cx="100" cy="100" r="98" fill="url(#ck-glow)"/>
-              <g class="ck-cylinder">
-                <circle cx="100" cy="100" r="80" fill="url(#ck-metal)"/>
-                <circle cx="100" cy="100" r="79" fill="none" stroke="url(#ck-brass)" stroke-width="3"/>
-                <circle cx="100" cy="100" r="68" fill="none" stroke="#000" stroke-opacity=".5" stroke-width="1"/>
-                <g class="ck-chambers">
-                  <circle cx="100" cy="50" r="16"/><circle cx="143.3" cy="75" r="16"/><circle cx="143.3" cy="125" r="16"/>
-                  <circle cx="100" cy="150" r="16"/><circle cx="56.7" cy="125" r="16"/><circle cx="56.7" cy="75" r="16"/>
+              <ellipse class="ck-halo" cx="120" cy="104" rx="118" ry="104" fill="url(#ck-glow)"/>
+              <ellipse cx="120" cy="198" rx="94" ry="10" fill="#000" opacity=".6"/>
+              <g class="ck-crate">
+                <!-- 뒤로 젖혀지는 뚜껑 (열릴 때만) + 속 · 빛줄기 · 불꽃 -->
+                <g class="ck-lid-open">
+                  <path d="M46 98 60 30H180L194 98Z" fill="url(#ck-wood-lit)" stroke="#120b05" stroke-width="1.4" stroke-linejoin="round"/>
+                  <path d="M50 88 62 38H178L190 88Z" fill="none" stroke="#000" stroke-opacity=".35" stroke-width="1.2"/>
+                  <path d="M80 30 72 98M160 30 168 98" stroke="url(#ck-steel)" stroke-width="9" opacity=".9"/>
+                  <path d="M60 30H180" stroke="url(#ck-brass)" stroke-width="3"/>
                 </g>
-                <circle cx="100" cy="100" r="17" fill="url(#ck-brass)"/>
-                <circle cx="100" cy="100" r="6" fill="#1b1409"/>
+                <path class="ck-interior" d="M46 98H194L206 114H34Z" fill="#0b0805"/>
+                <path class="ck-interior-glow" d="M46 98H194L206 114H34Z" fill="url(#ck-inner)"/>
+                <g class="ck-beams">
+                  <path d="M112 104 40-34 62-34 122 104Z" fill="url(#ck-beam)"/>
+                  <path d="M114 104 84-40 108-40 124 104Z" fill="url(#ck-beam)"/>
+                  <path d="M114 104 108-46 132-46 126 104Z" fill="url(#ck-beam)"/>
+                  <path d="M116 104 132-40 156-40 128 104Z" fill="url(#ck-beam)"/>
+                  <path d="M118 104 178-34 200-34 130 104Z" fill="url(#ck-beam)"/>
+                </g>
+                <g class="ck-flame-wrap"><g transform="translate(120 104)">
+                  <path d="M0 0C-16-6-22-22-14-36-10-44-12-52-6-60-4-50 4-48 4-38 8-44 8-52 6-58 16-48 22-30 18-18 16-8 8 0 0 0Z" fill="url(#ck-flame)"/>
+                  <path d="M0-4C-8-8-11-18-7-26-5-31-6-36-3-41-2-35 2-33 2-27 4-31 4-36 3-40 8-33 11-23 9-16 8-10 4-4 0-4Z" fill="#fff" opacity=".88"/>
+                </g></g>
+                <!-- 상자 본체 -->
+                <rect x="36" y="112" width="168" height="84" rx="5" fill="url(#ck-wood)" stroke="#120b05" stroke-width="1.4"/>
+                <path d="M38 140H202M38 168H202" stroke="#000" stroke-opacity=".5" stroke-width="1.6"/>
+                <path d="M92 122 112 124M130 150 168 148M52 176 80 178M148 126 166 124M96 154 118 156" stroke="#000" stroke-opacity=".22" stroke-width="1" stroke-linecap="round"/>
+                <g fill="url(#ck-steel)" stroke="#0c0d10" stroke-width="1">
+                  <rect x="58" y="112" width="14" height="84"/><rect x="168" y="112" width="14" height="84"/>
+                </g>
+                <g fill="#c9a35b" stroke="#2a1d08" stroke-width=".6"><circle cx="65" cy="124" r="2.2"/><circle cx="65" cy="184" r="2.2"/><circle cx="175" cy="124" r="2.2"/><circle cx="175" cy="184" r="2.2"/></g>
+                <path d="M36 196V186L48 196ZM204 196V186L192 196Z" fill="url(#ck-brass)" stroke="#2a1d08" stroke-width=".6"/>
+                <text class="ck-stencil" x="120" y="160" text-anchor="middle">AMMO</text>
+                <text class="ck-stencil-sm" x="120" y="180" text-anchor="middle">.38 · LIVE ROUNDS</text>
+                <!-- 뚜껑 (닫힌 모습) -->
+                <g class="ck-lid">
+                  <path d="M30 94 44 70H196L210 94Z" fill="url(#ck-wood-lit)" stroke="#120b05" stroke-width="1.4" stroke-linejoin="round"/>
+                  <path d="M60 94 66 70M180 94 174 70" stroke="url(#ck-steel)" stroke-width="12" opacity=".95"/>
+                  <rect x="30" y="94" width="180" height="26" rx="4" fill="url(#ck-wood)" stroke="#120b05" stroke-width="1.4"/>
+                  <rect x="30" y="112" width="180" height="8" fill="url(#ck-hazard)" opacity=".85"/>
+                  <g fill="url(#ck-steel)" stroke="#0c0d10" stroke-width="1"><rect x="58" y="94" width="14" height="26"/><rect x="168" y="94" width="14" height="26"/></g>
+                  <rect class="ck-seam" x="30" y="119" width="180" height="3" fill="var(--chest-glow)"/>
+                  <!-- 걸쇠 · 자물쇠 -->
+                  <g class="ck-latch">
+                    <rect x="106" y="100" width="28" height="30" rx="4" fill="url(#ck-brass)" stroke="#2a1d08" stroke-width="1"/>
+                    <circle cx="120" cy="112" r="5" fill="#1b1409"/><path d="M118.200 112h3.600l1.400 10h-6.400Z" fill="#1b1409"/>
+                  </g>
+                </g>
+                <rect class="ck-glint" x="38" y="114" width="12" height="80" fill="#fff"/>
               </g>
-              <circle class="ck-lit" cx="100" cy="50" r="13"/>
-              <circle class="ck-ring" cx="100" cy="50" r="16" fill="none"/>
-              <path class="ck-pointer" d="M100 25 90 5h20z"/>
+              <ellipse class="ck-ring" cx="120" cy="104" rx="14" ry="5" fill="none"/>
+              <g class="ck-sparks">
+                <circle class="ck-spark" cx="120" cy="100" r="2.600" style="--dx:-86px;--dy:-70px"/><circle class="ck-spark" cx="120" cy="100" r="2" style="--dx:-52px;--dy:-104px"/>
+                <circle class="ck-spark" cx="120" cy="100" r="3" style="--dx:-18px;--dy:-120px"/><circle class="ck-spark" cx="120" cy="100" r="2.200" style="--dx:26px;--dy:-112px"/>
+                <circle class="ck-spark" cx="120" cy="100" r="2.800" style="--dx:62px;--dy:-96px"/><circle class="ck-spark" cx="120" cy="100" r="2.200" style="--dx:92px;--dy:-60px"/>
+                <circle class="ck-spark is-rare-only" cx="120" cy="100" r="2.400" style="--dx:-104px;--dy:-30px"/><circle class="ck-spark is-rare-only" cx="120" cy="100" r="2" style="--dx:-30px;--dy:-138px"/>
+                <circle class="ck-spark is-rare-only" cx="120" cy="100" r="2.600" style="--dx:40px;--dy:-132px"/><circle class="ck-spark is-rare-only" cx="120" cy="100" r="2.200" style="--dx:106px;--dy:-34px"/>
+              </g>
             </svg>
           </div>
           <div class="chest-info">

@@ -28,8 +28,8 @@ export const AVATARS = Object.freeze([
   { id: 'gold_revolver', name: '황금 리볼버', via: 'achievement', goal: { stat: 'wins', need: 5 } },
   { id: 'reaper', name: '사신의 낫', via: 'achievement', goal: { stat: 'wins', need: 15 } },
   { id: 'blood_crown', name: '블러드 크라운', via: 'achievement', goal: { stat: 'rate', need: 60, minGames: 10 } }, // 1승 0패(100%)로 얻지 못하게 10판 이상
-  { id: 'joker', name: '포커 조커', via: 'achievement', goal: { stat: 'games', need: 10 } },
-  { id: 'poker_chip', name: '카지노 칩', via: 'shells', price: 400 },
+  { id: 'joker', name: '광대 가면', via: 'achievement', goal: { stat: 'games', need: 10 } },
+  { id: 'poker_chip', name: '황동 탄피', via: 'shells', price: 400 },
   { id: 'widow', name: '블랙 위도우', via: 'gold', price: 150 },
   { id: 'phantom', name: '팬텀 딜러', via: 'gold', price: 200 },
   { id: 'gold_skull', name: '황금 해골', via: 'gold', price: 250 },

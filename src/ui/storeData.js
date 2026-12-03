@@ -86,8 +86,8 @@ const corners = (inner, size) => [['xMinYMin', 'left top', ''], ['xMaxYMin', 'ri
 // 용암: 실린더 문양 (약실 6개) + 모서리의 불가시
 const LAVA_EMBLEM = surfaceArt('0 0 100 100', `<g stroke='#ff7a1a' opacity='.42'><circle cx='50' cy='50' r='36' stroke-width='3.2' stroke-opacity='.22'/><circle cx='50' cy='50' r='36' stroke-width='.9' stroke-opacity='.75'/><circle cx='50' cy='50' r='41' stroke-width='1.4' stroke-opacity='.5' stroke-dasharray='1.5 5'/><circle cx='50' cy='50' r='10' stroke-width='1' stroke-opacity='.7'/>${around(6, (i, a) => `<g transform='rotate(${a} 50 50)'><circle cx='50' cy='28' r='8' stroke-width='1' stroke-opacity='.65'/><circle cx='50' cy='28' r='3' fill='#ff9a2a' fill-opacity='.45' stroke='none'/><path d='M50 4L53 12L50 10L47 12Z' fill='#ff7a1a' fill-opacity='.6' stroke='none'/></g>`)}</g>`, 'center / 86% 86%');
 const LAVA_CORNERS = corners(`<path d='M0 0L26 3L14 7L21 15L11 13L13 22L6 14L3 27Z' fill='#ff5a14' fill-opacity='.42'/><path d='M0 0L15 3L8 6L10 11L5 9L3 16Z' fill='#ffd36b' fill-opacity='.45'/>`, '26%');
-// 대리석: 금 룰렛 휠 + 아르데코 모서리
-const MARBLE_EMBLEM = surfaceArt('0 0 100 100', `<g stroke='#f0c96a' opacity='.36'><circle cx='50' cy='50' r='40' stroke-width='1.3' stroke-opacity='.85'/><circle cx='50' cy='50' r='34' stroke-width='.6' stroke-opacity='.7'/>${around(24, (i, a) => `<path d='M50 10.5V16' transform='rotate(${a} 50 50)' stroke-width='${i % 2 ? 0.6 : 1.8}' stroke-opacity='.75'/>`)}<circle cx='50' cy='50' r='23' stroke-width='.6' stroke-opacity='.55'/><path d='M50 19L54.5 45.5L81 50L54.5 54.5L50 81L45.5 54.5L19 50L45.5 45.5Z' fill='#f0c96a' fill-opacity='.2' stroke-width='.7' stroke-opacity='.8'/><path d='M50 50L66 34M50 50L66 66M50 50L34 66M50 50L34 34' stroke-width='.6' stroke-opacity='.6'/><circle cx='50' cy='50' r='5' fill='#f0c96a' fill-opacity='.55' stroke='none'/></g>`, 'center / 90% 90%');
+// 대리석: 금빛 리볼버 실린더 + 아르데코 모서리
+const MARBLE_EMBLEM = surfaceArt('0 0 100 100', `<g stroke='#f0c96a' opacity='.36'><circle cx='50' cy='50' r='40' stroke-width='1.3' stroke-opacity='.85'/><circle cx='50' cy='50' r='34.500' stroke-width='.6' stroke-opacity='.7'/>${around(6, (i, a) => `<g transform='rotate(${a} 50 50)'><circle cx='50' cy='26' r='8.500' stroke-width='1.1' stroke-opacity='.8'/><circle cx='50' cy='26' r='3' fill='#f0c96a' fill-opacity='.4' stroke='none'/><path d='M50 8V14' stroke-width='1.8' stroke-opacity='.75'/></g>`)}<circle cx='50' cy='50' r='8' stroke-width='.8' stroke-opacity='.6'/><circle cx='50' cy='50' r='3.200' fill='#f0c96a' fill-opacity='.55' stroke='none'/></g>`, 'center / 90% 90%');
 const MARBLE_CORNERS = corners(`<g stroke='#f0c96a' opacity='.65'><path d='M2 34A32 32 0 0 1 34 2' stroke-width='1.1'/><path d='M2 25A23 23 0 0 1 25 2' stroke-width='.7'/><path d='M2 15A13 13 0 0 1 15 2' stroke-width='1.4'/><path d='M2 2L25 25M2 2L12 31M2 2L31 12' stroke-width='.6'/><path d='M2 38V2H38' stroke-width='1.6'/></g><circle cx='5' cy='5' r='2.4' fill='#fff1b8' fill-opacity='.7'/>`, '24%');
 
 /** 테이블 테마의 CSS 변수 묶음. spot = [r, g, b] 하나로 스포트라이트 관련 변수를 모두 맞춘다. */
@@ -361,7 +361,7 @@ export const GUN_SKINS = Object.freeze([
 export const TABLE_THEMES = Object.freeze([
   {
     id: 'obsidian',
-    name: '흑요석 카지노',
+    name: '흑요석 벙커',
     en: 'Obsidian Table',
     blurb: '마호가니 림과 흑요석 상판 위로 떨어지는 따뜻한 전등빛. 기본 테이블',
     price: { free: true },
@@ -370,9 +370,9 @@ export const TABLE_THEMES = Object.freeze([
   },
   {
     id: 'emerald',
-    name: '에메랄드 VIP',
+    name: '에메랄드 서재',
     en: 'Royal Emerald',
-    blurb: '깊은 에메랄드 펠트 위로 번지는 녹빛 스포트라이트, 황동 테두리',
+    blurb: '깊은 에메랄드빛 상판 위로 번지는 녹빛 스포트라이트, 황동 테두리',
     price: { brass: 400 },
     chips: ['#136a4b', '#e0bb62', '#46e09c'],
     vars: tableVars({
@@ -418,9 +418,9 @@ export const TABLE_THEMES = Object.freeze([
   {
     // 출석 체크 2일차 보상 한정 (price.limited) — 탄피 · 결제로는 팔지 않는다
     id: 'silver_roulette',
-    name: '실버 룰렛',
-    en: 'Silver Roulette',
-    blurb: '은빛 펠트 위로 룰렛 휠의 광택이 번지는 한정 테이블 — 출석 체크 2일차 보상',
+    name: '실버 실린더',
+    en: 'Silver Cylinder',
+    blurb: '은빛 상판 위로 리볼버 실린더의 광택이 번지는 한정 테이블 — 출석 체크 2일차 보상',
     price: { limited: 'attendance', day: 2 },
     chips: ['#8b94a3', '#d9dee6', '#dfe9ff'],
     vars: tableVars({
@@ -468,7 +468,7 @@ export const TABLE_THEMES = Object.freeze([
 export const FINISHERS = Object.freeze([
   { id: 'default', name: '기본 처형', en: 'Standard', blurb: '실탄 피격 섬광 뒤 바로 결과 화면', price: { free: true }, chips: ['#d92626', '#5a0808', '#ffcf5a'] },
   { id: 'finisher_blood_moon', name: '블러드 문 처형', en: 'Blood Moon', blurb: '화면이 핏빛으로 뒤집히고 거대한 붉은 달이 떠오른다', price: goldPrice('finisher_blood_moon'), chips: ['#e01b26', '#5a0008', '#0b0003'] },
-  { id: 'finisher_gold_rush', name: '골드 러시 처형', en: 'Gold Rush', blurb: '황금 섬광이 터지고 탄피와 카지노 칩이 쏟아진다', price: goldPrice('finisher_gold_rush'), chips: ['#ffd75a', '#c38c14', '#d2162a'] },
+  { id: 'finisher_gold_rush', name: '골드 러시 처형', en: 'Gold Rush', blurb: '황금 섬광이 터지고 황동 탄피와 탄두가 쏟아진다', price: goldPrice('finisher_gold_rush'), chips: ['#ffd75a', '#c38c14', '#d2162a'] },
   { id: 'finisher_reaper_scythe', name: '사신의 심판', en: 'Reaper Scythe', blurb: '보랏빛 낫이 화면을 가르고, 모든 것이 암전한다', price: goldPrice('finisher_reaper_scythe'), chips: ['#b9a2ff', '#6c4cc0', '#020104'] },
 ].map((f) => Object.freeze({ ...f, vars: Object.freeze({}) })));
 
@@ -513,7 +513,7 @@ export function rewardFor(won, streakAfter = 0) {
  * 색: hi(하이라이트) · main · lo(그림자) · glow(뱃지 빛) → style.css 의 .tier-badge 가 CSS 변수(--tier-hi/-main/-lo/-glow)로 받아 그린다.
  */
 export const TIERS = Object.freeze([
-  { id: 'bronze', ko: '브론즈 칩', en: 'BRONZE', min: 0, roman: 'I', hi: '#e8b98a', main: '#b9824a', lo: '#6b3f1c', glow: 'rgba(185, 130, 74, .5)' },
+  { id: 'bronze', ko: '브론즈 탄피', en: 'BRONZE', min: 0, roman: 'I', hi: '#e8b98a', main: '#b9824a', lo: '#6b3f1c', glow: 'rgba(185, 130, 74, .5)' },
   { id: 'silver', ko: '실버 리볼버', en: 'SILVER', min: 1100, roman: 'II', hi: '#f1f5fa', main: '#b4bfcd', lo: '#59636f', glow: 'rgba(180, 191, 205, .5)' },
   { id: 'gold', ko: '골드 체임버', en: 'GOLD', min: 1300, roman: 'III', hi: '#fff0b5', main: '#e6b73a', lo: '#7a560d', glow: 'rgba(230, 183, 58, .55)' },
   { id: 'platinum', ko: '블러드 크롬', en: 'PLATINUM', min: 1600, roman: 'IV', hi: '#ffd9dc', main: '#e0505c', lo: '#6a0f19', glow: 'rgba(224, 80, 92, .6)' },
@@ -689,7 +689,7 @@ export function validateTauntEvent(raw) {
  * VIP 광고 스킵 패스 (₩3,900 · 영구). 보유하면 결과 화면의 '보상 2배' · '연승 보호'와 상점의 '1판 체험' 보상형 광고가
  * 광고 화면·대기 없이 바로(INSTANT) 지급된다 — 훅은 monetization.js 의 installAdSkip.
  */
-export const NO_ADS_PASS = Object.freeze({ productId: 'no_ads_pass', krw: 3900, name: 'VIP 광고 스킵 패스', en: 'VIP Ad-Skip Pass' });
+export const NO_ADS_PASS = Object.freeze({ productId: 'no_ads_pass', krw: 3900, name: '프리미엄 광고 스킵 패스', en: 'Premium Ad-Skip Pass' });
 
 /**
  * 초보자 스타터 팩 (₩1,900 · 계정당 1회 · 정가 ₩9,500 → 80% 할인): 탄피 + 한정 총기 스킨 + 연승 보호권을 한 번에 지급한다.
@@ -1300,7 +1300,7 @@ const TOP_RIVALS = Object.freeze([
   ['안개 속의 여우', 1462],
 ]);
 const RIVAL_ADJ = ['붉은', '검은', '은빛', '녹슨', '조용한', '웃는', '마지막', '새벽', '밤안개', '철의', '독한', '늙은', '젊은', '외눈', '절름발이', '불꽃', '얼음', '유리', '낡은', '비 오는'];
-const RIVAL_NOUN = ['딜러', '장미', '총잡이', '카드', '칩', '시계', '까마귀', '여우'];
+const RIVAL_NOUN = ['딜러', '장미', '총잡이', '탄창', '총열', '시계', '까마귀', '여우'];
 
 /** 가상 라이벌 래더 (결정적 — 언제 만들어도 같다): 상위 15명 + 나머지는 이름·점수를 규칙으로 만든다 (이름이 겹치지 않는 한도는 174명) */
 export function buildVirtualLadder(population = LEADERBOARD.population) {

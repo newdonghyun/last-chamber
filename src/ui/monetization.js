@@ -196,7 +196,7 @@ function mountUi({ profile, bridge = platformBridge, doc = document }) {
   function syncCaption() {
     profile.reload();
     let text = '';
-    if (profile.hasNoAdsPass) text = 'VIP 패스 · 아래 보상은 광고 없이 바로 지급돼요';
+    if (profile.hasNoAdsPass) text = '프리미엄 패스 · 아래 보상은 광고 없이 바로 지급돼요';
     else if (profile.streakShields > 0 && btnProtect && !btnProtect.hidden) text = `연승 보호권 ${profile.streakShields}회 · 연승 보호는 광고 대신 보호권 1회를 써요`;
     caption.textContent = text;
     caption.hidden = text === '';
@@ -207,7 +207,7 @@ function mountUi({ profile, bridge = platformBridge, doc = document }) {
     starterBtn.hidden = !canBuy() || profile.starterPurchased;
     vipBtn.hidden = !canBuy() || profile.hasNoAdsPass;
     const parts = [];
-    if (profile.hasNoAdsPass) parts.push('VIP 광고 스킵 활성');
+    if (profile.hasNoAdsPass) parts.push('프리미엄 광고 스킵 활성');
     if (profile.streakShields > 0) parts.push(`연승 보호권 ${profile.streakShields}회`);
     status.textContent = parts.join(' · ');
     status.hidden = parts.length === 0;
@@ -311,7 +311,7 @@ function mountUi({ profile, bridge = platformBridge, doc = document }) {
     },
     vip: {
       cls: 'is-vip',
-      kicker: 'VIP PASS · 한 번 결제하면 영구',
+      kicker: 'PREMIUM PASS · 한 번 결제하면 영구',
       product: NO_ADS_PASS,
       items: () => [
         { ico: 'brass', main: '보상 2배', sub: '결과 화면에서 광고 없이 바로 두 배' },
@@ -384,7 +384,7 @@ function mountUi({ profile, bridge = platformBridge, doc = document }) {
       ];
       row.append(done);
     }
-    card.replaceChildren(mark, head('PURCHASE COMPLETE', kind === 'starter' ? '스타터 팩이 도착했어요' : 'VIP 패스가 켜졌어요'), itemList(items), msgEl, row);
+    card.replaceChildren(mark, head('PURCHASE COMPLETE', kind === 'starter' ? '스타터 팩이 도착했어요' : '프리미엄 패스가 켜졌어요'), itemList(items), msgEl, row);
     (row.firstElementChild ?? done).focus?.({ preventScroll: true });
   }
 

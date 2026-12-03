@@ -26,7 +26,7 @@
    · body                .slowmo              실탄 격발 슬로모션 (--slow 배속)   · #table .zoom-hit  격발 순간 클로즈업
    · #sound-panel        [hidden] 토글        소리 설정 (#btn-sound로 열기) · .sound-panel.is-muted
    · html (inline style) --gun-* · --cyl-* · --muzzle-* · --table-* · --spot-rgb ...  스킨 변수 (app.js applyLoadout ← storeData.js)
-                         아래 '스킨 변수 기본값' = 스틸 스탠다드 + 흑요석 카지노. 스킨은 이 값을 덮어쓸 뿐이라 JS 없이도 화면이 완성된다.
+                         아래 '스킨 변수 기본값' = 스틸 스탠다드 + 흑요석 벙커. 스킨은 이 값을 덮어쓸 뿐이라 JS 없이도 화면이 완성된다.
    · .title-hud          타이틀 화면 상단 HUD: #player-card(닉네임·티어 / 랭킹 순위·승률 → #profile-modal) + 우 #wallet (좁으면 두 줄)
    · .tier-badge         --tier-hi/-main/-lo/-glow (티어 색, app.js 가 storeData.js TIERS 값으로 칠함) · .is-sm / .is-xl 크기
    · #profile-modal      프로필 & 랭킹 (탭 #tab-record / #tab-board · 내 기록 #pf-* · 순위표 #board-summary / #board-list)
@@ -34,7 +34,7 @@
    · #result             .is-win | .is-lose   판 결과 오버레이 (판 화면 위: ROUND OVER · #result-title VICTORY/DEFEAT · 선 · #reward-total SHELLS · #btn-to-lobby / #btn-again · 광고 #reward-actions)
                          떠 있는 동안 body.is-result-open — 뒤 판 화면의 애니메이션을 멈춘다
    · #store-modal        상점 & 무기고 (탭 #tab-guns / #tab-tables / #tab-chest / #tab-taunts · 카드 .skin-card.is-equipped / .is-locked / .is-rare · 버튼 .sk-btn)
-   · #chest-stage        암시장 상자의 실린더 무대: .is-spinning(회전, --spin-to · --spin-ms) → .is-open(결과 공개, --chest-glow = 결과 색) · .is-rare
+   · #chest-stage        암시장 상자 무대: .is-spinning(덜컹, --spin-ms) → .is-open(뚜껑이 열리며 결과 공개, --chest-glow = 결과 색) · .is-rare
    · #chest-pity         천장 게이지 .is-full · #chest-result 뽑기 결과 .is-new / .is-dup / .is-rare
    · #btn-taunt          인게임 도발 버튼 (테이블 우상단, [hidden] 토글 · .is-cooling 쿨타임 · --tn-hi/--tn-main = 도발 색)
    · #taunt-fx           도발 연출 (.is-playing + .is-knock | .is-smoke | .is-flick · .from-me | .from-opponent · --tn-hi/--tn-main)
@@ -95,7 +95,7 @@
   --fs-xl: clamp(24px, calc(var(--vh) * 4.6), 40px);
 }
 
-/* ── 스킨 변수 기본값: 스틸 스탠다드 + 흑요석 카지노 (src/ui/storeData.js 의 스킨 vars 가 이 값을 덮어쓴다) ── */
+/* ── 스킨 변수 기본값: 스틸 스탠다드 + 흑요석 벙커 (src/ui/storeData.js 의 스킨 vars 가 이 값을 덮어쓴다) ── */
 :root {
   /* 총기 — 프레임·총열(gv-steel) / 실린더(gv-cyl) / 손잡이(gv-wood) / 공이치기·방아쇠(gv-case) / 나사·각인(gv-brass) */
   --gun-hi: #7d899d;
@@ -2571,35 +2571,73 @@ body.slowmo { --slow: 1.75; }
 .store-shell .codex-tab { height: 40px; padding: 0 6px; font-size: 13px; line-height: 1.15; }
 @media (min-width: 480px) { .store-shell .codex-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 
+@media (min-width: 560px) { .chest-box { grid-template-columns: minmax(190px, 46%) minmax(0, 1fr); } }
 .chest-box {
   display: grid;
-  grid-template-columns: minmax(104px, 38%) minmax(0, 1fr);
-  gap: 14px;
+  grid-template-columns: minmax(0, 1fr); /* 상자가 위에 크게, 설명 · 열기 버튼은 아래 (넓은 화면에서는 나란히) */
+  gap: 12px;
   align-items: center;
   padding: 14px;
   border-radius: 14px;
   background: radial-gradient(ellipse 60% 90% at 20% 50%, rgba(201, 163, 91, .15), transparent 70%), linear-gradient(180deg, #211e19, #100f0d);
   box-shadow: inset 0 0 0 1px rgba(201, 163, 91, .34), 0 6px 16px rgba(0, 0, 0, .45);
 }
-/* 상자 무대: 6연발 실린더가 돌다가 맨 위 약실(포인터)에 멈추고, 그 약실에 결과 색이 켜진다 */
-.chest-stage { --chest-glow: #ffd88a; position: relative; width: 100%; aspect-ratio: 1; }
+/* 상자 무대: 낡은 탄약 상자가 덜컹거리다(.is-spinning) 뚜껑이 젖혀지며(.is-open) 결과 색(--chest-glow)의 빛줄기와 총구 화염이 솟는다 (.is-rare = 더 크게)
+   transform · opacity 만 움직인다 — filter · 그림자 필터 없음 (모바일 WebView 깜빡임 방지) */
+.chest-stage { --chest-glow: #ffd88a; position: relative; width: 100%; max-width: 280px; margin: 0 auto; aspect-ratio: 240 / 196; }
 .chest-stage svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.ck-halo { opacity: 0; transform-origin: 100px 100px; }
-.ck-cylinder { transform-origin: 100px 100px; }
-.ck-chambers circle { fill: #050505; stroke: url(#ck-brass); stroke-width: 2.4; }
-.ck-lit { fill: var(--chest-glow); opacity: 0; transition: opacity .25s; filter: drop-shadow(0 0 7px var(--chest-glow)); }
-.ck-ring { stroke: var(--chest-glow); stroke-width: 3; opacity: 0; transform-origin: 100px 50px; }
-.ck-pointer { fill: var(--brass-hi); filter: drop-shadow(0 0 4px rgba(244, 221, 162, .7)); }
-.chest-stage.is-spinning .ck-cylinder { animation: ck-spin var(--spin-ms, 1300ms) cubic-bezier(.14, .72, .2, 1) both; }
-@keyframes ck-spin { from { transform: rotate(0deg); } to { transform: rotate(var(--spin-to, 1080deg)); } }
-.chest-stage.is-open .ck-lit { opacity: 1; }
-.chest-stage.is-open .ck-halo { animation: ck-halo 1.1s ease-out both; }
+.ck-halo { opacity: 0; transform-box: fill-box; transform-origin: 50% 50%; }
+.ck-crate { transform-origin: 120px 196px; }
+.ck-stencil { font: 800 21px/1 var(--font-tech, sans-serif); letter-spacing: .22em; fill: rgba(230, 208, 146, .78); }
+.ck-stencil-sm { font: 700 8px/1 var(--font-tech, sans-serif); letter-spacing: .2em; fill: rgba(230, 208, 146, .5); }
+.ck-seam, .ck-interior-glow, .ck-beams, .ck-flame-wrap, .ck-ring, .ck-glint, .ck-lid-open, .ck-spark { opacity: 0; }
+.ck-lid-open { transform-box: fill-box; transform-origin: 50% 100%; transform: scaleY(.08); }
+.ck-beams, .ck-flame-wrap { transform-box: fill-box; transform-origin: 50% 100%; }
+.ck-ring { stroke: var(--chest-glow); stroke-width: 2.5; vector-effect: non-scaling-stroke; transform-box: fill-box; transform-origin: 50% 50%; } /* 퍼져도 선 굵기는 그대로 */
+.ck-spark { fill: #fff; }
+.ck-spark.is-rare-only { fill: #ffe9a0; }
+.ck-latch { transform-box: fill-box; transform-origin: 50% 0; }
+
+/* 1) 덜컹: 안에서 무언가 깨어나 상자가 들썩이고, 이음매로 빛이 새어 나온다 */
+.chest-stage.is-spinning .ck-crate { animation: ck-rattle var(--spin-ms, 1300ms) linear both; }
+.chest-stage.is-spinning .ck-seam { animation: ck-seam var(--spin-ms, 1300ms) ease-in both; }
+.chest-stage.is-spinning .ck-latch { animation: ck-latch var(--spin-ms, 1300ms) linear both; }
+.chest-stage.is-spinning .ck-glint { animation: ck-glint var(--spin-ms, 1300ms) ease-in-out both; }
+@keyframes ck-rattle {
+  0% { transform: translate(0, 0) rotate(0); }
+  9% { transform: translate(-1px, 0) rotate(-.4deg); } 18% { transform: translate(1.4px, 0) rotate(.5deg); } 27% { transform: translate(-1.6px, -1px) rotate(-.7deg); }
+  36% { transform: translate(2px, 0) rotate(.8deg); } 45% { transform: translate(-2.4px, -1px) rotate(-1deg); } 54% { transform: translate(2.8px, 0) rotate(1.1deg); }
+  63% { transform: translate(-3px, -1px) rotate(-1.3deg); } 72% { transform: translate(3.4px, 0) rotate(1.4deg); } 81% { transform: translate(-3.6px, -2px) rotate(-1.5deg); }
+  90% { transform: translate(3.6px, 0) rotate(1.6deg); } 100% { transform: translate(0, 0) rotate(0); }
+}
+@keyframes ck-seam { 0% { opacity: 0; } 25% { opacity: .25; } 100% { opacity: 1; } }
+@keyframes ck-latch { 0%, 40% { transform: translateY(0); } 55% { transform: translateY(-1.5px); } 70% { transform: translateY(0); } 85% { transform: translateY(-2.4px); } 100% { transform: translateY(0); } }
+@keyframes ck-glint { 0%, 30% { opacity: 0; transform: translateX(0); } 55% { opacity: .22; } 100% { opacity: 0; transform: translateX(150px); } }
+
+/* 2) 열림: 뚜껑이 튀어 오르며 뒤로 젖혀지고, 속에서 빛이 터져 나온다 */
+.chest-stage.is-open .ck-lid { animation: ck-lid-off .24s ease-in both; }
+.chest-stage.is-open .ck-lid-open { animation: ck-lid-up .46s cubic-bezier(.2, 1.35, .4, 1) .06s both; }
+.chest-stage.is-open .ck-interior-glow { animation: ck-in-glow .5s ease-out both; }
+.chest-stage.is-open .ck-beams { animation: ck-beams 1.5s ease-out both; }
+.chest-stage.is-open .ck-flame-wrap { animation: ck-flame 1.2s cubic-bezier(.2, .9, .3, 1) .14s both; }
 .chest-stage.is-open .ck-ring { animation: ck-ring .9s ease-out both; }
-.chest-stage.is-open.is-rare .ck-halo { animation-name: ck-halo-rare; animation-duration: 1.6s; }
-.chest-stage.is-open.is-rare .ck-ring { stroke-width: 5; animation-duration: 1.3s; }
-@keyframes ck-halo { 0% { opacity: 0; transform: scale(.5); } 25% { opacity: .9; } 100% { opacity: .36; transform: scale(1); } }
+.chest-stage.is-open .ck-halo { animation: ck-halo 1.2s ease-out both; }
+.chest-stage.is-open .ck-spark { animation: ck-spark .95s cubic-bezier(.2, .8, .3, 1) .1s both; }
+.chest-stage.is-open .ck-spark.is-rare-only { animation: none; }
+.chest-stage.is-open.is-rare .ck-spark.is-rare-only { animation: ck-spark 1.2s cubic-bezier(.2, .8, .3, 1) .16s both; }
+.chest-stage.is-open.is-rare .ck-beams { animation-duration: 2s; }
+.chest-stage.is-open.is-rare .ck-ring { stroke-width: 4.5; animation-duration: 1.3s; }
+.chest-stage.is-open.is-rare .ck-halo { animation-name: ck-halo-rare; animation-duration: 1.8s; }
+.chest-stage.is-open .ck-seam { opacity: 0; }
+@keyframes ck-lid-off { 0% { opacity: 1; transform: translateY(0); } 55% { opacity: 1; transform: translateY(-14px) rotate(-2deg); } 100% { opacity: 0; transform: translateY(-24px) rotate(-5deg); } }
+@keyframes ck-lid-up { 0% { opacity: 0; transform: scaleY(.08); } 30% { opacity: 1; } 100% { opacity: 1; transform: scaleY(1); } }
+@keyframes ck-in-glow { 0% { opacity: 0; } 100% { opacity: .9; } }
+@keyframes ck-beams { 0% { opacity: 0; transform: scaleY(.25); } 16% { opacity: 1; transform: scaleY(1); } 100% { opacity: .42; transform: scaleY(1); } }
+@keyframes ck-flame { 0% { opacity: 0; transform: translateY(0) scale(.2); } 35% { opacity: 1; transform: translateY(-38px) scale(1.18); } 100% { opacity: 1; transform: translateY(-46px) scale(1); } }
+@keyframes ck-ring { 0% { opacity: .9; transform: scale(1); } 100% { opacity: 0; transform: scale(11); } }
+@keyframes ck-spark { 0% { opacity: 1; transform: translate(0, 0) scale(1); } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(.3); } }
+@keyframes ck-halo { 0% { opacity: 0; transform: scale(.5); } 25% { opacity: .85; } 100% { opacity: .34; transform: scale(1); } }
 @keyframes ck-halo-rare { 0% { opacity: 0; transform: scale(.5); } 20% { opacity: 1; transform: scale(1.12); } 100% { opacity: .55; transform: scale(1); } }
-@keyframes ck-ring { 0% { opacity: .9; transform: scale(.6); } 100% { opacity: 0; transform: scale(3.2); } }
 
 .chest-info { display: grid; gap: 8px; min-width: 0; }
 .chest-name { display: grid; gap: 4px; font: 800 17px/1.15 var(--font-ui); color: var(--ink); }
@@ -2884,16 +2922,21 @@ body.slowmo { --slow: 1.75; }
   .sim-emblem,
   .headline.tone-volt.is-visible,
   .chest-draw,
-  .chest-stage.is-spinning .ck-cylinder,
-  .chest-stage.is-open .ck-halo,
-  .chest-stage.is-open .ck-ring,
+  .chest-stage.is-spinning :is(.ck-crate, .ck-seam, .ck-latch, .ck-glint),
+  .chest-stage.is-open :is(.ck-lid, .ck-lid-open, .ck-interior-glow, .ck-beams, .ck-flame-wrap, .ck-ring, .ck-halo, .ck-spark),
   .chest-result,
   .pity.is-full .pity-pips i,
   .taunt-btn.is-cooling .taunt-cd,
   .taunt-fx.is-playing .tfx-rings i,
   .taunt-fx.is-playing .tfx-wisps i,
   .taunt-fx.is-playing .tfx-casing { animation: none !important; }
-  .chest-stage.is-open .ck-halo { opacity: .5; } /* 애니메이션 없이도 결과 색 빛무리는 보인다 */
+  /* 애니메이션 없이도 열린 모습은 보인다: 뚜껑이 젖혀지고 결과 색 빛 · 총구 화염이 켜진다 */
+  .chest-stage.is-open .ck-halo { opacity: .5; }
+  .chest-stage.is-open .ck-lid { opacity: 0; }
+  .chest-stage.is-open .ck-lid-open { opacity: 1; transform: none; }
+  .chest-stage.is-open .ck-interior-glow { opacity: .9; }
+  .chest-stage.is-open .ck-beams { opacity: .45; }
+  .chest-stage.is-open .ck-flame-wrap { opacity: 1; transform: translateY(-46px); }
   .taunt-fx.is-playing .tfx-text { animation: none !important; opacity: 1; scale: 1; } /* 네온 글자는 움직임 없이 켜졌다가 JS 타이머로 꺼진다 */
   .taunt-btn.is-cooling .taunt-cd { transform: scaleY(1); }
   .shake-hard { animation: shake-soft .3s ease-out both; }

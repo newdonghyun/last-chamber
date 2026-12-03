@@ -13,8 +13,9 @@
 import { userSession } from './session.js';
 import { sharedWallet, WALLET_CHANGED } from './walletClient.js';
 import { peekInvite } from './invite.js';
-import { autoOpenKey, claimedDays, claimFeedback, rewardName } from './attendanceRules.js';
-import { ART_DEFS, artFor, STAMP } from './attendanceArt.js';
+import { autoOpenKey, bookHeading, claimedDays, claimFeedback, rewardName } from './attendanceRules.js';
+import { ART_DEFS, artFor, weeklyArt, STAMP } from './attendanceArt.js';
+import { getFlame, getItem } from './storeData.js';
 
 const OPEN_DAILY = 'lastchamber:open-daily';
 const CLOSE_AFTER_MS = 1600; // 획득 안내를 보여 주고 저절로 닫히기까지
@@ -31,7 +32,8 @@ dialog.innerHTML = `
     <button class="daily-x" type="button" data-daily="close" aria-label="닫기">&#10005;</button>
     <p class="daily-eyebrow">DAILY CHECK-IN</p>
     <h2 id="daily-title">일일 출석 보상</h2>
-    <p class="daily-sub">매일 출석해 7일 보상을 모두 받으세요 · 한국 시간 자정에 갱신</p>
+    <p class="daily-week" data-daily="week">1주차 · 첫 출석부</p>
+    <p class="daily-sub" data-daily="sub">매일 출석해 7일 보상을 모두 받으세요 · 한국 시간 자정에 갱신</p>
     <ol class="daily-grid" data-daily="grid" aria-label="7일 출석 보상"></ol>
     <p class="daily-feedback" data-daily="feedback" role="status" aria-live="polite"></p>
     <button class="daily-claim" type="button" data-daily="claim">출석 보상 받기</button>
@@ -42,6 +44,8 @@ document.body.append(dialog);
 const part = (name) => dialog.querySelector(`[data-daily="${name}"]`);
 const grid = part('grid');
 const feedback = part('feedback');
+const weekBadge = part('week');
+const subLine = part('sub');
 const claimButton = part('claim');
 const retryButton = part('retry');
 const titleScreen = document.getElementById('start-modal');
@@ -67,7 +71,8 @@ function slot(reward, done, att) {
   day.textContent = `${reward.day}일차`;
   const picture = document.createElement('span');
   picture.className = 'daily-art';
-  picture.innerHTML = artFor(reward.day); // 이 파일들이 만든 고정 SVG
+  // 이 파일들이 만든 고정 SVG — 첫 출석부(1주차)는 손으로 그린 일곱 장, 정기 출석부는 탄피 단계 + 7일차 스킨
+  picture.innerHTML = att.week > 1 ? weeklyArt(reward, reward.item ? (reward.item.kind === 'flame' ? getFlame(reward.item.id) : getItem(reward.item.kind, reward.item.id))?.chips : []) : artFor(reward.day);
   const label = document.createElement('span');
   label.className = 'daily-name';
   label.textContent = name;
@@ -96,6 +101,10 @@ function render() {
     return;
   }
   const att = state.attendance;
+  const heading = bookHeading(att);
+  weekBadge.textContent = heading.badge;
+  weekBadge.classList.toggle('is-weekly', heading.weekly);
+  subLine.textContent = heading.sub;
   const done = claimedDays(att);
   grid.replaceChildren(...att.rewards.map((reward) => slot(reward, done, att)));
   claimButton.disabled = busy || att.claimedToday;

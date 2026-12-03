@@ -70,7 +70,7 @@ const QUEUE_PROMPT_S = 15; // 빠른 매칭을 이만큼(초) 기다리면 AI �
 const TABLES = Object.freeze([
   Object.freeze({ tier: 'free', name: '일반 테이블', fee: 0, prize: 0 }),
   Object.freeze({ tier: 'pro', name: '프로 테이블', fee: 200, prize: 360 }),
-  Object.freeze({ tier: 'vip', name: 'VIP 데스매치', fee: 1000, prize: 1800 }),
+  Object.freeze({ tier: 'vip', name: '엘리트 데스매치', fee: 1000, prize: 1800 }),
 ]);
 
 const HEADINGS = Object.freeze({

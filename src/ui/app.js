@@ -10,7 +10,7 @@
  * 단축키(PC): ↑ 상대에게 격발 · ↓ 나에게 격발 · 1~6 아이템 · M 음소거 · ? 도감
  *
  * 모드별 정산: AI 딜러 대전 = 연습(연습 전적 · 탄피만, 랭킹 MMR 미반영) · 온라인 랭킹전(무작위 매칭) = 서버 랭킹 기록(MMR +25 / −20 · 전적 · 연승) · 친선 방 코드 = 탄피만.
- * 프로필·티어: 랭킹전이 끝나면 랭킹 전적(승·패·최대 연승)과 MMR 이 서버 기록으로 갱신되고, 티어(브론즈 칩 ~ 마피아)는 MMR에서 바로 계산된다.
+ * 프로필·티어: 랭킹전이 끝나면 랭킹 전적(승·패·최대 연승)과 MMR 이 서버 기록으로 갱신되고, 티어(브론즈 탄피 ~ 마피아)는 MMR에서 바로 계산된다.
  *   타이틀 좌상단 미니 카드(티어 · 닉네임 · 승률)를 누르면 프로필 & 랭킹 모달: [내 기록] 프로필(아바타 · 한 줄 소개) · 닉네임 · 순위 · 전적 / [순위표] 서버의 실제 TOP 10 + 내 순위.
  *   순위 데이터는 서버가 준다 (accountApi.fetchStanding → myStanding.js). 앱을 켤 때 · 로그인 · 온라인 판 직후 · 화면에 돌아올 때 새로 받는다.
  *
@@ -26,7 +26,7 @@
  * 렌더링(모바일 WebView 깜빡임 방지): 같은 값이면 DOM 을 쓰지 않고(setText · setAttr · setHidden), 아이템 줄은 아이템이 바뀔 때만 새로 만든다
  *   (사용 가능 여부 · 설명은 버튼을 그대로 두고 속성만 고친다). 애니메이션 재시작은 강제 리플로우를 한 번으로 묶는다(restartClasses).
  *
- * 암시장(상점 탭 3 · 4): [낡은 탄약 상자] 300 탄피 → 실린더가 돈 뒤 한정 총구 화염 3종 중 하나. 이미 가진 것이면 120 탄피 환급 + 천장 게이지 +1, 5가 되면 다음 상자는
+ * 암시장(상점 탭 3 · 4): [낡은 탄약 상자] 300 탄피 → 상자가 덜컹거리다 뚜껑이 열린 뒤 한정 총구 화염 3종 중 하나. 이미 가진 것이면 120 탄피 환급 + 천장 게이지 +1, 5가 되면 다음 상자는
  *   미보유 희귀 확정 (규칙·확률표는 storeData.js CHEST / chestOdds · 화면에도 그대로 공개). 장착한 화염은 인게임 총구 화염의 CSS 변수(--muzzle-*)를 바꾼다.
  *   [도발 액션] 450 탄피씩 → 장착하면 테이블 우상단에 작은 도발 버튼이 생기고, 누르면 테이블 중앙에 네온 글자 + 이펙트 + 효과음, 딜러가 한마디 받아친다.
  *   온라인 대전(Step B) 연결 지점: 도발을 쓰면 document 에 CustomEvent('lastchamber:taunt-out', { detail: { type: 'TAUNT', id } }) 를 내보내고,
@@ -76,7 +76,7 @@ const LINE_GAP_MS = 700; // 다음 자막 전 읽을 시간
 const LINE_GAP_RUSH_MS = 250; // 2줄 이상 밀렸을 때
 const SHATTER_MS = 650; // 탄제거로 아이템이 부서지는 연출 (style.css .is-shattered)
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const CHEST_SPIN_MS = 1300; // 상자 실린더가 도는 시간 (style.css .chest-stage.is-spinning)
+const CHEST_SPIN_MS = 1300; // 상자가 덜컹거리는 시간 (style.css .chest-stage.is-spinning)
 const TAUNT_COOLDOWN_MS = 6000; // 도발 버튼 쿨타임 — 연타로 딜러 대사·화면 연출이 쌓이지 않게
 const TAUNT_FX_MS = 1700; // 도발 네온 연출 길이 (style.css --tfx-ms)
 const TAUNT_IN_MIN_GAP_MS = 1000; // 상대가 보낸 도발을 이 간격보다 촘촘하게는 재생하지 않는다 (Step B 스팸 방지)
@@ -97,7 +97,7 @@ const flip = (shell) => (shell === SHELL.LIVE ? SHELL.BLANK : SHELL.LIVE);
 
 const LINES = {
   start: ['“앉지. 오늘 밤 마지막 약실의 주인을 정해 보자고.”', '“규칙은 간단해. 살아남는 쪽이 이기는 거지.”'],
-  round: ['“다음 판이다. 칩을 다시 쌓지.”', '“아직 끝나지 않았어.”'],
+  round: ['“다음 판이다. 탄창을 다시 채우지.”', '“아직 끝나지 않았어.”'],
   thinking: ['“어디 보자…”', '“흠…”', '“서두를 것 없지.”'],
   hitDealer: ['“…크윽. 제법이군.”', '“피는 테이블에 흘리지 않는 게 예의인데.”'],
   hitPlayer: ['“미안하게 됐군.”', '“운이 다한 모양이군.”'],
@@ -364,7 +364,7 @@ let toastTimer = 0;
 const tweens = new WeakMap(); // 숫자 카운트업 (노드별 진행 중인 애니메이션)
 let walletShown = null; // 지금 배지에 보이는 탄피 수 (카운트업 시작점)
 let previewSeq = 0; // 상점 미리보기 SVG의 id 접미사
-let chestBusy = false; // 상자 실린더가 도는 동안 중복 뽑기·상점 구매를 막는다
+let chestBusy = false; // 상자가 덜컹거리는 동안 중복 뽑기·상점 구매를 막는다
 let tauntReadyAt = 0; // 도발 쿨타임이 끝나는 시각 (performance.now 기준)
 let tauntCooldownTimer = 0;
 let tauntFxTimer = 0;
@@ -1542,9 +1542,8 @@ async function onChestOpen() {
     stage.classList.remove('is-open', 'is-rare');
     stage.style.setProperty('--chest-glow', glowOf(item));
     stage.style.setProperty('--spin-ms', `${CHEST_SPIN_MS}ms`);
-    stage.style.setProperty('--spin-to', `${1080 + 60 * Math.floor(Math.random() * 6)}deg`); // 6칸 중 한 칸이 맨 위(포인터)에 멈춘다
     syncWallet({ animate: true, value: before - CHEST.price }); // 차감만 먼저 — 환급이 있어도 결과를 공개하기 전에는 보이지 않는다
-    sound.playReload(); // 드르륵 — 실린더가 돈다
+    sound.playCrateShake(); // 덜그럭 — 상자가 들썩이고 걸쇠가 튄다
     if (reducedMotion() || document.hidden) {
       await sleep(180);
     } else {
@@ -1553,8 +1552,7 @@ async function onChestOpen() {
     }
     stage.classList.toggle('is-rare', item.rarity === 'rare');
     restartClass(stage, 'is-open');
-    sound.playItem();
-    if (item.rarity === 'rare') setTimeout(() => sound.playItem(), 150); // 상자 연출은 소리만 (진동은 게임의 결정적인 순간에만)
+    sound.playCrateOpen(item.rarity === 'rare'); // 상자 연출은 소리만 (진동은 게임의 결정적인 순간에만)
     showChestResult(r);
     syncWallet({ animate: true }); // 환급이 있으면 지금 올라간다
   } finally {

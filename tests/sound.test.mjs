@@ -489,8 +489,9 @@ const gunshot = render((s) => s.playGunshot());
   ok(thumps.length === 2 && Math.abs(thumps[0] - 0.34) < 0.02 && Math.abs(thumps[1] - 0.62) < 0.02, `10 블러드 문: 달이 두근 · 두근 — 화면의 박동(0.34 · 0.62초)과 맞춘다 (${thumps.join(' · ')})`);
   ok(blood.voices.length <= 40, `10 블러드 문: 겹 ${blood.voices.length}개 (한꺼번에 예약해도 가볍게)`);
   const gold = made.finisher_gold_rush;
-  const chord = [523, 659, 784, 1047].filter((f) => gold.oscs.some((v) => Math.round(v.f0) === f));
-  ok(chord.length === 4 && gold.oscs.filter((v) => v.type === 'sine' && v.f0 >= 2400 && v.end - v.start < 0.14).length >= 12, `10 골드 러시: 화음 팡파르 + 쏟아지는 동전 (${gold.oscs.length}개 음)`);
+  const brass = gold.oscs.filter((v) => v.type === 'sawtooth' && [110, 165].includes(Math.round(v.f0)) && v.end - v.start >= 0.5);
+  const clatter = gold.oscs.filter((v) => v.type === 'triangle' && v.f0 >= 1500 && v.f0 <= 3100 && v.end - v.start < 0.12);
+  ok(brass.length === 2 && clatter.length >= 14 && !gold.oscs.some((v) => [523, 659, 784, 1047].includes(Math.round(v.f0))), `10 골드 러시: 묵직한 황동 일격 + 쏟아지는 탄피 ${clatter.length}번 (밝은 당첨 팡파르 · 동전 소리 아님)`);
   ok(gold.voices.length <= 60, `10 골드 러시: 겹 ${gold.voices.length}개 — 예전의 절반 (한꺼번에 예약해도 끊기지 않게)`);
   const reaper = made.finisher_reaper_scythe;
   ok(reaper.noises.some((v) => v.filters.some((f) => f.type === 'bandpass' && f.f0 === 7200 && f.fEnd === 900)) && reaper.oscs.some((v) => v.fEnd === 25 && v.end - v.start >= 0.9), '10 사신의 심판: 공기를 가르는 참격 + 서브베이스 드롭');
@@ -522,6 +523,25 @@ const gunshot = render((s) => s.playGunshot());
     return kinds.join('>');
   };
   ok(route({ kill: true }) === 'gain>gain>shaper>gain>' && route({}) === 'gain>gain>', `10 결정타 총성은 리미터 · 보통 총성은 직결 (${route({ kill: true })} / ${route({})})`);
+}
+
+// ───────── 11. 암시장 상자의 소리 ─────────
+{
+  const shake = render((s) => s.playCrateShake());
+  const open = render((s) => s.playCrateOpen(false));
+  const rare = render((s) => s.playCrateOpen(true));
+  ok(shake.returned >= 1.2 && shake.returned <= 1.7 && shake.voices.every((v) => v.allExponential && v.endLevel <= 0.0001), `11 덜컹: 상자가 흔들리는 1.3초만큼 나고 깨끗이 사라진다 (${shake.returned.toFixed(2)}초 · ${shake.voices.length}겹)`);
+  const rattles = shake.noises.filter((v) => v.filters.some((f) => f.type === 'bandpass' && f.f0 < 1400)).map((v) => v.start - shake.t0);
+  const gaps = rattles.slice(1).map((t, i) => t - rattles[i]);
+  ok(rattles.length >= 12 && gaps[0] > gaps.at(-1) * 1.3, `11 덜컹: 덜그럭이 갈수록 촘촘하다 (${rattles.length}번 · 간격 ${gaps[0].toFixed(3)} → ${gaps.at(-1).toFixed(3)}초)`);
+  ok(shake.noises.filter((v) => v.filters.some((f) => f.type === 'bandpass' && f.f0 >= 2000 && v.end - v.start < 0.06)).length >= 3, '11 덜컹: 안쪽 걸쇠가 튀는 철컥이 세 번');
+  ok(open.returned >= 0.7 && open.returned <= 1.6 && rare.returned >= open.returned && rare.voices.length > open.voices.length && open.voices.every((v) => v.allExponential && v.endLevel <= 0.0001) && rare.voices.every((v) => v.allExponential && v.endLevel <= 0.0001), `11 열림: 보통 ${open.voices.length}겹 < 희귀 ${rare.voices.length}겹 (더 길고 화려하게) · 모두 깨끗이 끝난다`);
+  ok(open.oscs.some((v) => v.f0 >= 120 && v.fEnd <= 60 && v.end - v.start >= 0.25) && rare.oscs.filter((v) => v.f0 >= 1700).length >= 2, '11 열림: 뚜껑이 튀는 저음 쿵 + 희귀는 높은 반짝임이 더 올라간다');
+  const out = engine();
+  out.sound.setInGame(false);
+  ok(out.sound.playCrateShake() > 1 && out.sound.playCrateOpen(true) > 0, '11 상점(판 밖)에서도 난다 (잠금 1 만)');
+  await out.sound.suspend();
+  ok(out.sound.playCrateShake() === 0 && out.sound.playCrateOpen() === 0, '11 화면 밖에서는 나지 않는다');
 }
 
 console.log(`\nsound.test.mjs ${pass} 통과 · ${fails.length} 실패 (${(performance.now() - T0).toFixed(0)}ms)`);

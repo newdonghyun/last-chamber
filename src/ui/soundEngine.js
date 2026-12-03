@@ -20,7 +20,7 @@
  *   클릭(playClick)    화면 조작용 '딸깍' (0.06초 · 음정 없음).
  *   총기 스킨(GUN_VOICES) 기본 총을 뺀 모든 스킨은 제 격발 소리가 있다: playGunshot({ skin }) — 녹음의 높낮이 · 필터 · 메아리를 바꾸고 전용 겹을 얹는다. 크롬 · 황금 · 사신은 약실 소리도 다르다: playReload({ skin }).
  *                      상점의 [사운드 미리듣기]는 previewGun(skin) (격발음만, 잠금 1 만). 기본 총의 소리는 그대로.
- *   킬 연출(FINISHER_SOUNDS) 블러드 문(저음 임팩트 · 핏방울 · 달의 심장 박동 · 박쥐) · 골드 러시(팡파르 + 쏟아지는 동전) · 사신의 심판(참격 · 서브베이스 · 영혼 · 닫히는 쾅): playFinisher(id). 결정타에서만 난다.
+ *   킬 연출(FINISHER_SOUNDS) 블러드 문(저음 임팩트 · 핏방울 · 달의 심장 박동 · 박쥐) · 골드 러시(묵직한 황동 일격 + 쏟아지는 탄피) · 사신의 심판(참격 · 서브베이스 · 영혼 · 닫히는 쾅): playFinisher(id). 결정타에서만 난다.
  *   그 밖의 소리도 길게 울리는 고음은 없다: 배경 소리는 1kHz 미만, 장전 '철컥'의 금속 울림은 0.06초 이하, 총성의 2kHz 위 금속 클릭은 0.015초뿐 (tests/sound.test.mjs 가 지킨다).
  * - 배경 앰비언트(startAmbient)는 음악이 아니라 저음 드론·실내 소음·전등 험·드문 먼 소리를 합성해 까는 소리 바닥이다.
  *   setTension(0~1)으로 긴장도에 따라 서서히 커지고, duckAmbient()는 총성 때 잠깐 낮춘다.
@@ -336,10 +336,10 @@ const voiceCurve = () => curveOf((u) => { // 입력은 절반으로 줄여 들�
 const shifted = (layers, by) => (by ? layers.map((layer) => ({ ...layer, at: (layer.at ?? 0) + by })) : layers);
 
 // ───────── 킬 연출의 소리 (연출 길이 1.3초 — src/ui/finisherScenes.js · finishers.css 의 장면에 맞춘다) ─────────
-// 동전 · 칩 하나가 부딪는 '짤랑': 음 하나 + 접촉음 (겹 둘 — 한꺼번에 예약해도 가볍게)
-const coinPing = (at, freq, peak) => [
-  { at, osc: 'sine', freq, peak, attack: 0.001, decay: 0.13 },
-  { at, filters: [['bandpass', Math.min(9000, freq * 1.9), 6]], peak: peak * 6, attack: 0.0005, decay: 0.014 },
+// 황동 탄피 하나가 바닥에 튕기는 '챙': 낮은 금속음 하나 + 접촉음 (겹 둘 — 한꺼번에 예약해도 가볍게)
+const casingPing = (at, freq, peak) => [
+  { at, osc: 'triangle', freq, to: freq * 0.9, glide: 0.05, peak, attack: 0.001, decay: 0.09 },
+  { at, filters: [['bandpass', Math.min(7000, freq * 2.4), 5]], peak: peak * 5, attack: 0.0005, decay: 0.012 },
 ];
 // 핏방울이 렌즈에 '찰싹' 튀는 소리
 const splat = (at, body, peak) => [
@@ -361,15 +361,14 @@ const FINISHER_SOUNDS = Object.freeze({
     { at: 0.02, osc: 'sine', freq: 2637, peak: 0.075, attack: 0.004, decay: 0.9 },
     { at: 0.03, filters: [['bandpass', 4300, 14]], peak: 1, attack: 0.01, decay: 0.9 },
   ],
-  finisher_gold_rush: () => [ // 황금 섬광 '펑' → 화음 팡파르 → 쏟아지는 칩 · 탄피
+  finisher_gold_rush: () => [ // 황금 섬광 '펑' → 묵직한 황동 일격 → 쏟아지는 탄피
     { filters: [['highpass', 2400, 0.7]], peak: 0.42, attack: 0.002, decay: 0.22 },
     { osc: 'sine', freq: 120, to: 52, glide: 0.18, peak: 0.32, attack: 0.003, decay: 0.28 },
-    ...[523.25, 659.25, 783.99, 1046.5].flatMap((freq, i) => [ // 도 - 미 - 솔 - 높은 도
-      { at: 0.03 + i * 0.085, osc: 'triangle', freq, peak: 0.13, attack: 0.012, decay: i === 3 ? 0.95 : 0.5 },
-      { at: 0.03 + i * 0.085, osc: 'sawtooth', freq: freq * 1.004, filters: [['lowpass', 2600, 0.7]], peak: 0.045, attack: 0.016, decay: i === 3 ? 0.8 : 0.4 },
-    ]),
-    ...Array.from({ length: 14 }, (_, i) => coinPing(0.1 + i * 0.07 + (i % 3) * 0.012, 2400 + ((i * 977) % 2600), 0.08 * (1 - i * 0.03))).flat(),
-    { at: 0.08, filters: [['bandpass', 7200, 2.2]], peak: 0.1, attack: 0.05, decay: 0.9 }, // 흩날리는 반짝임
+    { at: 0.02, osc: 'sawtooth', freq: 110, filters: [['lowpass', 1400, 0.8]], peak: 0.16, attack: 0.01, decay: 0.7 }, // 낮은 황동 두 음 (밝은 팡파르가 아니라 묵직하게)
+    { at: 0.02, osc: 'sawtooth', freq: 165, filters: [['lowpass', 1800, 0.8]], peak: 0.1, attack: 0.01, decay: 0.55 },
+    ...brassBell(0.03, 440, 0.07, 0.9),
+    ...Array.from({ length: 16 }, (_, i) => casingPing(0.1 + i * 0.065 + (i % 3) * 0.011, 1500 + ((i * 811) % 1600), 0.09 * (1 - i * 0.025))).flat(),
+    { at: 0.08, filters: [['bandpass', 5200, 2]], peak: 0.09, attack: 0.05, decay: 0.8 }, // 흩날리는 금속 가루
   ],
   finisher_reaper_scythe: () => [ // 낫을 치켜드는 바람 → 공기를 가르는 참격 → 서브베이스 드롭 → 영혼이 오른다 → 쾅 닫힌다
     { filters: [['bandpass', 500, 1.4, 1900, 0.18]], peak: 0.35, attack: 0.12, decay: 0.07 },
@@ -1032,6 +1031,35 @@ export class SoundEngine {
    */
   previewGun(skin) {
     return this.#solo(() => this.#gunshot(false, GUN_VOICES[skin] ?? null, 0.03));
+  }
+
+  /**
+   * 암시장 상자가 덜컹거린다 (1.3초): 점점 잦아지는 나무 · 쇠 덜그럭 + 안쪽에서 걸쇠가 튀는 '철컥' 세 번 + 커지는 저음 웅웅. 상점의 [상자 열기]에서 쓰므로 잠금 1 만 건다.
+   */
+  playCrateShake() {
+    const layers = [{ osc: 'sine', freq: 52, to: 64, glide: 1.1, peak: 0.2, attack: 0.9, decay: 0.45 }]; // 깨어나는 저음
+    for (let i = 0; i < 14; i++) { // 덜그럭: 갈수록 촘촘하고 세게
+      const at = 0.04 + 1.2 * (i / 14) ** 0.8;
+      layers.push({ at, filters: [['bandpass', vary(520 + (i % 3) * 380, 0.1), 1.6]], peak: 0.32 + i * 0.03, attack: 0.001, decay: 0.045 });
+    }
+    for (const [at, click, body] of [[0.46, 2600, 160], [0.84, 3000, 150], [1.14, 3500, 140]]) layers.push(...clank(at, click, body, 0.55)); // 걸쇠
+    return this.#play(layers);
+  }
+
+  /**
+   * 암시장 상자가 열린다 (rare = 희귀 — 더 길고 화려하게): 걸쇠 풀림 · 뚜껑이 튀는 '쿵' · 빛이 터지는 휘익 + 올라가는 반짝임.
+   */
+  playCrateOpen(rare = false) {
+    const layers = [
+      ...clank(0, 3800, 220, 0.8), // 걸쇠가 풀린다
+      { at: 0.03, osc: 'sine', freq: 130, to: 54, glide: 0.18, peak: 0.55, attack: 0.003, decay: 0.3 }, // 뚜껑이 튀는 쿵
+      { at: 0.03, filters: [['lowpass', 700, 0.9]], peak: 0.4, attack: 0.002, decay: 0.12 }, // 나무가 부딪는 소리
+      { at: 0.1, filters: [['bandpass', 500, 1.2, 3400, 0.4]], peak: 0.26, attack: 0.16, decay: 0.34 }, // 빛이 터지는 휘익
+    ];
+    const notes = rare ? [880, 1174.7, 1480, 1760, 2217.5] : [880, 1174.7, 1480];
+    notes.forEach((freq, i) => layers.push({ at: 0.14 + i * 0.07, osc: 'sine', freq, peak: 0.09 - i * 0.008, attack: 0.008, decay: rare ? 0.8 : 0.5 }));
+    if (rare) layers.push({ at: 0.12, filters: [['highpass', 4800, 0.8]], peak: 0.16, attack: 0.02, decay: 0.7 }); // 흩날리는 금빛
+    return this.#play(layers);
   }
 
   /**
