@@ -2,6 +2,7 @@
  * ODD ROULETTE - 대전 모드 선택 & 매칭 로비
  *
  * 타이틀의 PLAY(#btn-start)를 가로채 '대전 모드 선택' 모달을 연다. 모달은 이 파일이 직접 만들어 body 에 붙이고, 스타일은 multiplayer.css.
+ * 모달에는 모드만 있다 — 탭 넷(연습 · 랭킹전 · 친선전 · 순위), 한 번에 하나만 보이고 마지막에 본 탭을 기억한다. 프로필 · 탄피/골드 · 상점은 홈 화면의 따로 있는 메뉴([프로필] [상점] [도감])와 위쪽 카드에 있다.
  *
  *   · AI 딜러 대전 (연습)   모달을 닫고, 가로챘던 PLAY 클릭을 그대로 다시 흘려보낸다 → app.js 의 기존 싱글플레이 시작 코드. 로그인 없이도 된다(손님).
  *   · 온라인 랭킹전 (MMR)   로그인한 계정만 — 승 +25 · 패 −20
@@ -42,10 +43,10 @@
  */
 
 import { PlayerProfile, MMR as RANKED_MMR } from './storeData.js';
-import { myLook, rememberLook, LOOK_CHANGED } from './myCard.js';
-import { avatarNode, paintAvatar } from './avatarArt.js';
+import { rememberLook, LOOK_CHANGED } from './myCard.js';
+import { avatarNode } from './avatarArt.js';
 import { openOnTap } from './rankerCard.js';
-import { myStanding, rememberStanding, rankText, rateText, topRank, STANDING_CHANGED } from './myStanding.js';
+import { rememberStanding, topRank } from './myStanding.js';
 import { userSession } from './session.js';
 import { requireLogin } from './accountApi.js';
 import { retryUntil } from './wake.js';
@@ -140,7 +141,6 @@ const asRecord = (r) => (r && ['mmr', 'wins', 'losses'].every((k) => Number.isFi
 /** 서버(Supabase players)의 내 랭킹 기록을 받았다 → 로비에 그리고, 이 기기의 랭킹 기록(티어 · 미니 카드 · 프로필)도 서버 값으로 맞춘다 */
 function takeServerRecord(record) {
   serverRecord = record;
-  paintMe();
   if (profile.syncRanked(record)) document.dispatchEvent(new CustomEvent(PROFILE_CHANGED));
 }
 
@@ -153,65 +153,46 @@ dialog.setAttribute('aria-labelledby', 'mp-title');
 dialog.innerHTML = `
   <div class="mp-card">
     <header class="mp-head">
-      <div>
+      <div class="mp-head-text">
         <p class="mp-eyebrow" data-ui="eyebrow">SELECT MODE</p>
         <h2 class="mp-title" id="mp-title" data-ui="title">대전 모드 선택</h2>
+        <p class="mp-online" data-ui="online" aria-live="off">접속자 수를 불러오는 중…</p>
       </div>
-      <button class="mp-daily-open" type="button" data-act="open-daily" hidden>출석</button>
       <button class="mp-sound" type="button" data-sound-toggle aria-pressed="false" aria-label="소리 끄기" title="소리 끄기"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-sound"></use></svg></button>
       <button class="mp-close" type="button" data-act="close" aria-label="닫기">&#10005;</button>
     </header>
-    <p class="mp-online" data-ui="online" aria-live="off">접속자 수를 불러오는 중…</p>
-    <!-- 내 프로필 카드: 아바타 · 닉네임 · 한 줄 소개 · 랭킹 전적 · [프로필 꾸미기] (src/ui/profileEditor.js) -->
-    <section class="mp-me" aria-label="내 프로필">
-      <span class="avatar mp-me-avatar" data-ui="me-avatar" aria-hidden="true"></span>
-      <div class="mp-me-who">
-        <p class="mp-me-line"><span class="mp-tier" data-ui="me-tier">—</span><b data-ui="me-name"></b><button class="mp-edit" type="button" data-act="edit-nick" data-ui="me-btn" aria-label="닉네임 변경">닉네임</button></p>
-        <p class="mp-me-bio" data-ui="me-bio"></p>
-      </div>
-      <!-- 랭킹 순위 · 승률(전적)을 따로 (순위는 서버가 TOP 10 과 같은 기준으로 센다) -->
-      <dl class="mp-stats" data-ui="me-stats">
-        <div class="mp-stat is-rank"><dt>랭킹</dt><dd class="rank-no" data-ui="me-rank">-</dd></div>
-        <div class="mp-stat"><dt>승률</dt><dd data-ui="me-rate">-</dd></div>
-      </dl>
-      <small data-ui="me-record"></small>
-      <button class="mp-me-edit" type="button" data-act="edit-profile">프로필 꾸미기 · 상점</button>
-    </section>
-    <p class="mp-wallet">
-      <span class="mp-cash">보유 탄피<b data-ui="brass">0</b></span>
-      <!-- 유료 재화는 치장 전용 (src/ui/goldShop.js 가 서버 값으로 그린다) -->
-      <span class="mp-cash is-gold" data-ui="gold-wrap" hidden>골드 불릿<b data-ui="gold">0</b><button class="gold-plus" type="button" data-act="gold-charge" aria-label="골드 불릿 충전소">+</button></span>
-    </p>
 
     <div class="mp-view" data-ui="menu">
-      <!-- 모드: AI 딜러 대전(연습 · 손님도) · 온라인 랭킹전(공개 방 · 빠른 매칭 — MMR) · 친선 비밀방(방 코드 — MMR 미반영) -->
-      <!-- 평소에는 접혀 있다: 탄피가 모자랄 때의 긴급 보급 · 서버 지갑을 못 불러왔을 때의 안내만 (출석 보상은 팝업 — src/ui/attendance.js) -->
-      <section class="mp-sec mp-daily" data-ui="daily" aria-label="긴급 보급 · 서버 지갑 안내" hidden>
-        <button class="mp-btn mp-btn--soft" type="button" data-act="emergency" data-ui="emergency" hidden><span class="mp-btn-main" data-ui="emergency-label">긴급 보급</span></button>
-        <p class="mp-hint" data-ui="daily-note"></p>
-        <button class="mp-btn mp-btn--soft" type="button" data-act="wallet-retry" data-ui="wallet-retry" hidden><span class="mp-btn-main">다시 불러오기</span></button>
-      </section>
+      <!-- 모드만 고른다 (프로필 · 상점은 홈 화면의 따로 있는 메뉴): 연습(손님도) · 랭킹전(공개 방 · 빠른 매칭 — MMR) · 친선전(비밀방 코드 — MMR 미반영) · 순위(TOP 10) -->
+      <div class="mp-tabs" role="tablist" aria-label="대전 모드">
+        <button class="mp-tab" id="mp-tab-solo" type="button" role="tab" aria-selected="true" aria-controls="mp-panel-solo" data-tab="solo"><b>연습</b><small>AI 딜러</small></button>
+        <button class="mp-tab" id="mp-tab-ranked" type="button" role="tab" aria-selected="false" aria-controls="mp-panel-ranked" data-tab="ranked" tabindex="-1"><b>랭킹전</b><small>MMR</small></button>
+        <button class="mp-tab" id="mp-tab-friend" type="button" role="tab" aria-selected="false" aria-controls="mp-panel-friend" data-tab="friend" tabindex="-1"><b>친선전</b><small>방 코드</small></button>
+        <button class="mp-tab" id="mp-tab-board" type="button" role="tab" aria-selected="false" aria-controls="mp-panel-board" data-tab="board" tabindex="-1"><b>순위</b><small>TOP 10</small></button>
+      </div>
 
-      <section class="mp-sec" aria-labelledby="mp-h-solo">
-        <h3 class="mp-sec-title" id="mp-h-solo">AI 딜러 대전 (연습) <small>PRACTICE</small></h3>
+      <section class="mp-panel" id="mp-panel-solo" role="tabpanel" aria-labelledby="mp-tab-solo" data-panel="solo">
+        <p class="mp-lead">AI 딜러와 연습해 보세요. 가입 없이 바로 시작하고, 랭킹 MMR에는 반영되지 않아요.</p>
         <button class="mp-btn mp-btn--solo" type="button" data-act="solo" data-ui="solo" autofocus>
-          <span class="mp-btn-main">딜러와 승부하기</span><span class="mp-btn-sub">즉시 시작 · 랭킹 MMR 미반영</span>
+          <span class="mp-btn-main">딜러와 승부하기</span><span class="mp-btn-sub">즉시 시작</span>
         </button>
       </section>
 
-      <section class="mp-sec" aria-labelledby="mp-h-ranked">
-        <h3 class="mp-sec-title" id="mp-h-ranked">온라인 랭킹전 (MMR) <small>RANKED</small></h3>
-        <p class="mp-hint">공개 방 · 빠른 매칭 결과가 랭킹에 반영돼요 — 승리 MMR +${RANKED_MMR.win} · 패배 −${RANKED_MMR.loss}</p>
+      <section class="mp-panel" id="mp-panel-ranked" role="tabpanel" aria-labelledby="mp-tab-ranked" data-panel="ranked" hidden>
+        <!-- 평소에는 접혀 있다: 탄피가 모자랄 때의 긴급 보급 · 서버 지갑을 못 불러왔을 때의 안내만 (출석 보상은 팝업 — src/ui/attendance.js) -->
+        <section class="mp-daily" data-ui="daily" aria-label="긴급 보급 · 서버 지갑 안내" hidden>
+          <button class="mp-btn mp-btn--soft" type="button" data-act="emergency" data-ui="emergency" hidden><span class="mp-btn-main" data-ui="emergency-label">긴급 보급</span></button>
+          <p class="mp-hint" data-ui="daily-note"></p>
+          <button class="mp-btn mp-btn--soft" type="button" data-act="wallet-retry" data-ui="wallet-retry" hidden><span class="mp-btn-main">다시 불러오기</span></button>
+        </section>
+        <div class="mp-lead-row">
+          <p class="mp-lead">랭킹 반영 · 승리 +${RANKED_MMR.win} · 패배 −${RANKED_MMR.loss} MMR</p>
+          <span class="mp-cash">보유 탄피<b data-ui="brass">0</b></span>
+        </div>
         <div class="mp-lock" data-ui="lock-ranked" hidden>
           <span>로그인한 계정만 참여할 수 있어요</span>
           <button class="mp-btn mp-btn--login" type="button" data-act="login">로그인 · 회원가입</button>
         </div>
-        <h4 class="mp-sub">공개 방 <small data-ui="rooms-count">대기 중 0</small></h4>
-        <ul class="mp-rooms" data-ui="rooms" aria-live="polite"></ul>
-        <p class="mp-hint" data-ui="rooms-note">방 목록을 불러오는 중…</p>
-        <button class="mp-btn" type="button" data-act="create-public" data-ui="create-public" data-online>
-          <span class="mp-btn-main">공개 방 만들기</span><span class="mp-btn-sub">목록에 바로 보여요</span>
-        </button>
         <h4 class="mp-sub">빠른 매칭 <small>RANDOM</small></h4>
         <div class="mp-tables">
           ${TABLES.map((t) => `
@@ -221,17 +202,22 @@ dialog.innerHTML = `
             <span class="mp-table-note"></span>
           </button>`).join('')}
         </div>
+        <h4 class="mp-sub">공개 방 <small data-ui="rooms-count">대기 중 0</small></h4>
+        <ul class="mp-rooms" data-ui="rooms" aria-live="polite"></ul>
+        <p class="mp-hint" data-ui="rooms-note">방 목록을 불러오는 중…</p>
+        <button class="mp-btn" type="button" data-act="create-public" data-ui="create-public" data-online>
+          <span class="mp-btn-main">공개 방 만들기</span><span class="mp-btn-sub">목록에 바로 보여요</span>
+        </button>
       </section>
 
-      <section class="mp-sec" aria-labelledby="mp-h-friend">
-        <h3 class="mp-sec-title" id="mp-h-friend">친선 비밀방 (방 코드) <small>FRIENDLY</small></h3>
-        <p class="mp-hint">목록에 보이지 않는 방 — 친구에게 코드를 알려 주세요 · 랭킹 MMR · 전적에 반영되지 않아요</p>
+      <section class="mp-panel" id="mp-panel-friend" role="tabpanel" aria-labelledby="mp-tab-friend" data-panel="friend" hidden>
+        <p class="mp-lead">친구와 비밀방에서 한 판. 코드를 알려 주세요 · 랭킹 MMR · 전적에는 반영되지 않아요.</p>
         <div class="mp-lock" data-ui="lock-friend" hidden>
           <span>로그인한 계정만 참여할 수 있어요</span>
           <button class="mp-btn mp-btn--login" type="button" data-act="login">로그인 · 회원가입</button>
         </div>
         <button class="mp-btn" type="button" data-act="create" data-ui="create" data-online>
-          <span class="mp-btn-main">친선 방 만들기 (비밀방)</span><span class="mp-btn-sub">4자리 코드 발급</span>
+          <span class="mp-btn-main">친선 방 만들기</span><span class="mp-btn-sub">${CODE_LENGTH}자리 코드 발급</span>
         </button>
         <form class="mp-join" data-ui="join-form" autocomplete="off">
           <label class="mp-join-label" for="mp-code">방 코드로 입장</label>
@@ -245,11 +231,10 @@ dialog.innerHTML = `
         </form>
       </section>
 
-      <section class="mp-sec" aria-labelledby="mp-h-board">
-        <h3 class="mp-sec-title" id="mp-h-board">TOP 10 랭킹 <small>LEADERBOARD</small></h3>
+      <section class="mp-panel" id="mp-panel-board" role="tabpanel" aria-labelledby="mp-tab-board" data-panel="board" hidden>
         <ol class="mp-board" data-ui="board"></ol>
         <p class="mp-hint" data-ui="board-note">랭킹을 불러오는 중…</p>
-        <p class="mp-hint">온라인 랭킹전을 1판 이상 둔 계정만 순위에 올라요</p>
+        <p class="mp-hint">온라인 랭킹전을 1판 이상 둔 계정만 순위에 올라요 · 내 순위는 홈의 [프로필]에서 볼 수 있어요</p>
       </section>
 
       <p class="mp-disclaimer" data-ui="disclaimer">본 게임 내 탄피는 무상 재화이며 현금 결제·환전 및 유저 간 거래가 불가능합니다<br />골드 불릿은 치장 아이템 전용이며 대전 참가비 · 보상에 쓰거나 탄피로 바꿀 수 없습니다</p>
@@ -322,19 +307,12 @@ const q = (name) => dialog.querySelector(`[data-ui="${name}"]`);
 const ui = {
   eyebrow: q('eyebrow'),
   title: q('title'),
-  meTier: q('me-tier'),
-  meName: q('me-name'),
-  meBtn: q('me-btn'),
-  meAvatar: q('me-avatar'),
-  meBio: q('me-bio'),
-  meStats: q('me-stats'),
-  meRank: q('me-rank'),
-  meRate: q('me-rate'),
-  meRecord: q('me-record'),
   board: q('board'),
   boardNote: q('board-note'),
   brass: q('brass'),
   menu: q('menu'),
+  tabs: [...dialog.querySelectorAll('.mp-tab')],
+  panels: [...dialog.querySelectorAll('.mp-panel')],
   public: q('public'),
   room: q('room'),
   queue: q('queue'),
@@ -384,29 +362,32 @@ function say(text, tone = 'info') {
 
 const loggedIn = () => userSession.isLoggedIn;
 
-/** 로비 맨 위 내 프로필 카드: 아바타 · 티어 · 닉네임 · 한 줄 소개 / 랭킹 순위 | 승률(전적) / MMR · 연승 (손님이면 로그인 안내) */
-function paintMe() {
-  const user = userSession.user;
-  const standing = user ? myStanding() : null;
-  const r = user ? (standing ?? serverRecord) : null;
-  const tier = r ? rankTier(r.mmr) : null;
-  const look = myLook();
-  paintAvatar(ui.meAvatar, look.avatarId, look.frameId);
-  ui.meTier.textContent = tier ?? '—';
-  ui.meTier.dataset.tier = tier?.toLowerCase() ?? '';
-  ui.meName.textContent = user?.nickname ?? '손님';
-  ui.meBio.textContent = !user ? '' : look.bio ? `“${look.bio}”` : '한 줄 소개를 적어 보세요';
-  ui.meBtn.textContent = user ? '닉네임' : '로그인';
-  ui.meBtn.dataset.act = user ? 'edit-nick' : 'login';
-  ui.meBtn.setAttribute('aria-label', user ? '닉네임 변경' : '로그인 · 회원가입');
-  ui.meStats.hidden = !user;
-  ui.meRank.textContent = rankText(standing);
-  ui.meRank.dataset.top = topRank(standing?.rank);
-  ui.meRate.textContent = r ? rateText(r.wins, r.losses) : '-';
-  ui.meRecord.textContent = !user ? '로그인하면 랭킹전 · 공개 방 · 친선 비밀방에 참여할 수 있어요 (AI 딜러 연습은 그대로)'
-    : !r ? '대전 서버에 연결되면 랭킹전 전적이 표시돼요'
-      : r.wins + r.losses > 0 ? `랭킹 MMR ${fmt(r.mmr)} · ${fmt(r.streak)}연승`
-        : `랭킹 MMR ${fmt(r.mmr)} · 랭킹전을 1판 두면 순위가 생겨요`;
+/** 모드 탭: 하나만 보인다. 마지막으로 본 탭을 기억한다 (처음에는 연습) */
+const TAB_KEY = 'lastchamber.mp-tab';
+const TAB_NAMES = ['solo', 'ranked', 'friend', 'board'];
+function setTab(name, { focus = false, save = true } = {}) {
+  const tab = TAB_NAMES.includes(name) ? name : 'solo';
+  for (const btn of ui.tabs) {
+    const on = btn.dataset.tab === tab;
+    btn.setAttribute('aria-selected', String(on));
+    btn.tabIndex = on ? 0 : -1;
+    if (on && focus) btn.focus({ preventScroll: true });
+  }
+  for (const panel of ui.panels) panel.hidden = panel.dataset.panel !== tab;
+  if (save) {
+    try {
+      localStorage.setItem(TAB_KEY, tab);
+    } catch { /* 저장 못 해도 괜찮다 */ }
+  }
+  return tab;
+}
+function savedTab() {
+  try {
+    const name = localStorage.getItem(TAB_KEY);
+    return TAB_NAMES.includes(name) ? name : 'solo';
+  } catch {
+    return 'solo';
+  }
 }
 
 /** 손님이면 온라인 칸을 잠근다 (누르면 로그인 화면) */
@@ -559,7 +540,7 @@ function toMenu(message = '', tone = 'info') {
   paintRooms(lastRooms);
   syncControls();
   say(message, tone);
-  if (dialog.open) ui.solo.focus();
+  if (dialog.open) (ui.panels.find((panel) => !panel.hidden)?.querySelector('button:not(:disabled)') ?? ui.solo).focus({ preventScroll: true });
 }
 
 function resetUi() {
@@ -569,7 +550,7 @@ function resetUi() {
   ui.inviteLabel.textContent = '초대 링크 복사';
   ui.inviteBtn.classList.remove('is-done');
   lastRooms = [];
-  paintMe();
+  setTab(savedTab(), { save: false });
   paintAccess();
   toMenu();
 }
@@ -1231,6 +1212,20 @@ async function onCopy() {
 
 // ───────── 이벤트 연결 ─────────
 
+// 모드 탭: 누르거나 ← → Home End 로 옮긴다
+dialog.addEventListener('click', (e) => {
+  const tab = e.target instanceof Element ? e.target.closest('.mp-tab') : null;
+  if (tab) setTab(tab.dataset.tab);
+});
+dialog.addEventListener('keydown', (e) => {
+  const tab = e.target instanceof Element ? e.target.closest('.mp-tab') : null;
+  if (!tab || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+  const at = TAB_NAMES.indexOf(tab.dataset.tab);
+  const next = e.key === 'Home' ? 0 : e.key === 'End' ? TAB_NAMES.length - 1 : (at + (e.key === 'ArrowRight' ? 1 : -1) + TAB_NAMES.length) % TAB_NAMES.length;
+  e.preventDefault();
+  setTab(TAB_NAMES[next], { focus: true });
+});
+
 dialog.addEventListener('click', (e) => {
   const el = e.target instanceof Element ? e.target.closest('[data-act]') : null;
   if (!el || el.disabled) return;
@@ -1244,7 +1239,6 @@ dialog.addEventListener('click', (e) => {
       attemptInvite(peekInvite());
       break;
     case 'invite-cancel': cancelInvite(); break;
-    case 'edit-nick': window.dispatchEvent(new CustomEvent('lastchamber:open-account', { detail: { edit: true } })); break; // 닉네임 옆 [변경] → 계정 창의 변경 칸
     case 'login': needLogin(); break;
     case 'solo': startSolo(); break;
     case 'create-public': createPublicRoom(); break;
@@ -1252,13 +1246,6 @@ dialog.addEventListener('click', (e) => {
     case 'create': createFriendlyRoom(); break;
     case 'copy': onCopy(); break;
     case 'copy-invite': onCopyInvite(); break;
-    case 'gold-charge':
-      window.dispatchEvent(new CustomEvent('lastchamber:gold-charge'));
-      break;
-    case 'edit-profile': // 손님이면 편집 창이 로그인 화면을 부른다
-      window.dispatchEvent(new CustomEvent('lastchamber:edit-profile'));
-      break;
-    case 'open-daily': window.dispatchEvent(new CustomEvent('lastchamber:open-daily')); break; // 출석 팝업 (attendance.js)
     case 'wallet-retry': refreshWallet(); break;
     case 'emergency': onEmergency(); break;
     case 'queue-ai': // 대기를 그만두고(서버가 참가비를 돌려준다) 바로 AI 연습
@@ -1326,12 +1313,10 @@ document.addEventListener('click', (e) => {
 
 // 아바타 · 한 줄 소개를 바꿨다 (profileEditor.js 저장 · 서버가 알려 준 값) → 로비 카드를 다시, 랭킹의 내 아바타도
 document.addEventListener(LOOK_CHANGED, () => {
-  paintMe();
   if (dialog.open && sock?.connected) request('get_leaderboard').then((res) => { if (res.ok && dialog.open) paintBoard(res.top); });
 });
 
 // 순위 · 전적이 새로 왔다 (판이 끝난 뒤 app.js 가 받은 값 포함) → 로비 카드를 바로
-document.addEventListener(STANDING_CHANGED, () => paintMe());
 
 // 로그인 · 닉네임 변경 · 로그아웃: 로비의 내 이름 · 잠금을 바로 고치고, 연결 중이면 새 토큰으로 다시 확인한다. 로그아웃이면 로비를 닫는다(소켓도 정리)
 userSession.subscribe((user) => {
@@ -1342,7 +1327,6 @@ userSession.subscribe((user) => {
     registered = registerPlayer(sock);
     registered.then((res) => { if (res?.top && dialog.open) paintBoard(res.top); });
   }
-  paintMe();
   paintAccess();
   paintDaily();
   if (user) refreshWallet();

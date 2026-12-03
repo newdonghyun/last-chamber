@@ -49,7 +49,7 @@
     ODD ROULETTE 화면 (요소·상태 클래스 목록은 style.css 맨 위 'JS 연결 계약')
     · 시작 화면(#login-modal): 처음 온 사람에게는 [바로 해 보기](가입 없이 곧바로 AI 판) + [로그인 · 회원가입]만 보인다. 가입 화면을 펼치면 [회원가입]이 기본 탭 — 아이디 · 비밀번호(눈 아이콘) · 닉네임(입력을 멈추면 중복 확인, 통과해야 가입 버튼이 켜진다) → 가입 즉시 로그인 · 로비 진입 (이 기기에서 쓰던 아이디가 있으면 [로그인]) / 로그인 토큰을 이 기기에 저장, 다음부터 자동 로그인 · [로그인 없이 AI 맛보기] = AI 딜러 연습만 · 초대 링크(?room=코드)로 오면 가입 직후 그 친선방에 자동 입장
       → 타이틀. 타이틀 우상단 계정 버튼(#btn-account) → #account-modal 닉네임 [변경] · 로그아웃 (손님이면 로그인 화면)
-    · 타이틀(#start-modal, 경기가 끝나면 결과 화면으로 재사용) → 게임 시작 / 프로필 & 랭킹(#profile-modal, 좌상단 미니 카드) / 상점 & 무기고(#store-modal: 총기 · 테이블 · 암시장 상자 & 이펙트 · 도발 액션 4탭) / 룰 & 도감(#rules-modal)
+    · 타이틀(#start-modal, 경기가 끝나면 결과 화면으로 재사용) → [게임 시작](모드 선택만 — 프로필 · 상점은 없다) + 한 줄 메뉴 [프로필](#profile-modal: 전적 · 순위표 · 꾸미기) · [상점](#store-modal: 총기 · 테이블 · 암시장 상자 & 이펙트 · 도발 액션 4탭) · [도감](#rules-modal)
     · 인게임: 상단 딜러 · 중앙 테이블 · 하단 플레이어 (100dvh 안에 스크롤 없이). 상단 모서리에 [항복](온라인 대전 — 서버가 정산) / [나가기](AI 연습 — 기록 없음) 버튼(#btn-leave) → 확인 모달(#leave-modal). 장착한 도발이 있으면 테이블 우상단 구석에 작은 도발 버튼(#btn-taunt), 쓰면 테이블 중앙에 #taunt-fx 연출
     · 총기·테이블 색은 style.css :root 의 CSS 변수 → 상점에서 스킨을 장착하면 src/ui/storeData.js 의 값으로 바뀐다
   -->
@@ -522,12 +522,18 @@
         <button class="title-btn title-btn-play" id="btn-start" type="button">
           <span class="title-btn-main">게임 시작</span><span class="title-btn-sub">AI 연습 · 랭킹전 · 친선전</span>
         </button>
-        <button class="title-btn title-btn-armory" id="btn-armory" type="button">
-          <span class="title-btn-main">상점 &amp; 무기고</span><span class="title-btn-sub">ARMORY</span>
-        </button>
-        <button class="title-btn title-btn-howto" id="btn-howto" type="button">
-          <span class="title-btn-main">게임 룰 &amp; 아이템 도감</span><span class="title-btn-sub">HOW TO PLAY</span>
-        </button>
+        <!-- 게임 시작과 따로: 프로필(전적 · 랭킹 · 꾸미기) · 상점(무기고 · 스킨 · 상자) · 도감(룰 · 아이템) -->
+        <nav class="title-menu" aria-label="메뉴">
+          <button class="menu-tile" id="btn-profile-tile" type="button" aria-haspopup="dialog" aria-controls="profile-modal">
+            <svg aria-hidden="true"><use href="#i-user"></use></svg><b>프로필</b><small>전적 · 꾸미기</small>
+          </button>
+          <button class="menu-tile" id="btn-armory" type="button" aria-haspopup="dialog" aria-controls="store-modal">
+            <svg aria-hidden="true"><use href="#i-brass"></use></svg><b>상점</b><small>무기고 · 스킨</small>
+          </button>
+          <button class="menu-tile" id="btn-howto" type="button" aria-haspopup="dialog" aria-controls="rules-modal">
+            <svg aria-hidden="true"><use href="#i-help"></use></svg><b>도감</b><small>룰 · 아이템</small>
+          </button>
+        </nav>
       </div>
       <p class="title-note">음악 · 효과음이 재생됩니다 · 헤드폰 권장</p>
     </div>

@@ -645,7 +645,7 @@ function memoryStorage(initial = {}) {
     ok(/QUEUE_PROMPT_S = 15/.test(lobby) && lobby.includes('현재 대기 인원이 적습니다. AI 딜러와 바로 연습하시겠습니까?') && lobby.includes('AI 연습 바로가기') && lobby.includes('계속 대기'), '10 빠른 매칭 15초 넘게 기다리면 "현재 대기 인원이 적습니다…" + [AI 연습 바로가기] / [계속 대기]');
     ok(/case 'queue-ai':[\s\S]*?request\('leave_queue'\);[\s\S]*?startSolo\(\)/.test(lobby) && /case 'queue-wait':[\s\S]*?slowDismissed = true/.test(lobby), '10 [AI 연습 바로가기]는 대기를 접고 AI 연습으로 · [계속 대기]는 이번 대기에서 다시 묻지 않는다');
     ok(lobby.includes("s.on('lobby_stats', onLobbyStats)") && /온라인 \$\{fmt\(lastStats\.online\)\}명/.test(lobby) && /data-ui="online"/.test(lobby), '10 로비 상단에 온라인 접속자 · 매칭 대기 · 공개 방 수');
-    ok(!lobby.includes('data-act="checkin"') && !lobby.includes('data-ui="days"') && lobby.includes('data-act="emergency"') && lobby.includes('data-act="open-daily"') && lobby.includes('본 게임 내 탄피는 무상 재화이며 현금 결제·환전 및 유저 간 거래가 불가능합니다'), '10 로비: 상시 출석 카드는 없고 [출석] 버튼 · [긴급 보급] · 무상 재화 안내문');
+    ok(!lobby.includes('data-act="checkin"') && !lobby.includes('data-ui="days"') && lobby.includes('data-act="emergency"') && !lobby.includes('data-act="open-daily"') && lobby.includes('본 게임 내 탄피는 무상 재화이며 현금 결제·환전 및 유저 간 거래가 불가능합니다'), '10 로비: 상시 출석 카드 · [출석] 버튼은 없고(홈에만) [긴급 보급] · 무상 재화 안내문');
     ok(/wallet\.emergency\(\)/.test(lobby) && !/profile\.grantBrass/.test(lobby), '10 긴급 보급은 서버 지갑 호출 (로비가 이 기기에서 탄피를 더하지 않는다)');
     ok(/\.trigger-panel \{[^}]*gap: 16px/.test(css), '10 격발 버튼 사이 간격 16px');
     ok(/id="btn-shoot-opponent"[\s\S]*?#i-left[\s\S]*?id="btn-shoot-self"[\s\S]*?#i-right/.test(html), '10 왼쪽 [상대에게 격발] ◀ · 오른쪽 [나에게 격발] ▶ — 좌우 배치에 맞는 화살표');
@@ -758,7 +758,17 @@ function memoryStorage(initial = {}) {
   const html = read('../index.html');
   const app = read('../src/ui/app.js');
   const lobby = read('../src/ui/multiplayer.js');
-  ok(/class="mp-me"[\s\S]*?data-ui="me-avatar"[\s\S]*?data-ui="me-bio"[\s\S]*?data-ui="me-rank"[\s\S]*?data-ui="me-rate"[\s\S]*?data-act="edit-profile">프로필 꾸미기/.test(lobby), '14 로비: 내 프로필 카드(아바타 · 닉네임 · 소개 · 전적 · 승률) + [프로필 꾸미기]');
+  const css14 = read('../src/ui/multiplayer.css');
+  const html14 = read('../index.html');
+  ok(!/mp-me|mp-wallet|data-ui="me-|data-act="edit-profile"|프로필 꾸미기|data-ui="gold-wrap"|data-act="gold-charge"|data-act="edit-nick"|paintMe/.test(lobby + css14), '14 게임 시작 창(로비)에는 프로필 카드 · 탄피/골드 · [프로필 꾸미기 · 상점]이 없다 — 모드만 고른다');
+  const tabs14 = [...lobby.matchAll(/<button class="mp-tab" id="mp-tab-(\w+)"[^>]*aria-controls="mp-panel-(\w+)"/g)].map((m) => [m[1], m[2]]);
+  eq(tabs14, [['solo', 'solo'], ['ranked', 'ranked'], ['friend', 'friend'], ['board', 'board']], '14 모드 탭 넷 (연습 · 랭킹전 · 친선전 · 순위) 이 각자의 패널을 가리킨다');
+  const panels14 = [...lobby.matchAll(/<section class="mp-panel" id="mp-panel-(\w+)"[^>]*data-panel="\w+"( hidden)?>/g)].map((m) => [m[1], Boolean(m[2])]);
+  eq(panels14, [['solo', false], ['ranked', true], ['friend', true], ['board', true]], '14 처음에는 연습 패널 하나만 보인다 (나머지는 hidden)');
+  const part = (name) => lobby.slice(lobby.indexOf(`id="mp-panel-${name}"`), lobby.indexOf('</section>', lobby.indexOf(`id="mp-panel-${name}"`)));
+  ok(part('solo').includes('data-act="solo"') && ['data-act="table"', 'data-act="create-public"', 'data-ui="rooms"', 'data-ui="lock-ranked"', 'data-ui="brass"'].every((k) => lobby.slice(lobby.indexOf('id="mp-panel-ranked"'), lobby.indexOf('id="mp-panel-friend"')).includes(k)) && part('friend').includes('data-act="create"') && part('friend').includes('data-ui="join-form"') && lobby.slice(lobby.indexOf('id="mp-panel-board"')).includes('data-ui="board"'), '14 연습 · 랭킹전(빠른 매칭 · 공개 방 · 탄피) · 친선전(만들기 · 코드 입장) · 순위가 각자의 칸에');
+  ok(/const TAB_NAMES = \['solo', 'ranked', 'friend', 'board'\];/.test(lobby) && lobby.includes("setTab(savedTab(), { save: false });") && lobby.includes("e.key === 'ArrowRight'") && css14.includes('.mp-tab[aria-selected="true"]') && css14.includes('.mp-panel {'), '14 탭: 마지막에 본 칸을 기억 · 처음은 연습 · 방향키 · 선택 표시');
+  ok(/class="title-menu"[\s\S]*?id="btn-profile-tile"[\s\S]*?<b>프로필<\/b>[\s\S]*?id="btn-armory"[\s\S]*?<b>상점<\/b>[\s\S]*?id="btn-howto"[\s\S]*?<b>도감<\/b>/.test(html14) && !html14.includes('title-btn-armory') && !html14.includes('title-btn-howto') && app.includes("profileTile: $('btn-profile-tile'),") && app.includes("el.profileTile.addEventListener('click', () => openProfile());"), '14 홈: 게임 시작 아래에 [프로필] [상점] [도감]이 따로 한 줄 (프로필 · 상점은 시작 창 밖)');
   ok(/avatarNode\(r\.avatarId, 'is-sm', document, r\.frameId\)/.test(lobby) && /avatarNode\(entry\.avatarId, 'is-sm', document, entry\.frameId\)/.test(app), '14 랭킹 · 순위표 닉네임 옆에 아바타 + 프레임');
   ok(['foe-avatar', 'foe-record', 'me-avatar', 'me-record', 'pc-avatar', 'pf-profile'].every((id) => html.includes(`id="${id}"`)) && html.includes('src="./src/ui/profileEditor.js"') && html.includes('href="./src/ui/profile.css"'), '14 인게임 양쪽 아바타 · 전적 자리 · 편집 창 · 스타일 연결');
   ok(/showVersus\([\s\S]{0,200}?\.then\(\(\) => \{ if \(pvpOpponent\(\) === foe\) startGame\(true\); \}\)/.test(app) && /pvpResumed\(\) \|\| !me \|\| !foe/.test(app), '14 매칭이 성사되면 VS 연출 뒤에 판 (다시 들어온 판은 바로)');
@@ -801,7 +811,7 @@ function memoryStorage(initial = {}) {
   const lobby = read('../src/ui/multiplayer.js');
   ok(/class="pc-stats"><span class="pc-rank rank-no" id="pc-rank">[^<]*<\/span><em id="pc-rate">/.test(html), '15 타이틀 카드: 순위와 승률이 서로 다른 칸');
   ok(app.includes("const rank = standing && !standing.rank ? '배치 전' : `랭킹 ${rankText(standing)}`;") && app.includes('const rate = `승률 ${rateText(profile.wins, profile.losses)}`;') && !/`랭킹 \$\{profile\.winRateText\}`/.test(app), "15 '랭킹 71.4%' 처럼 섞어 쓰지 않는다");
-  ok(/if \(online\) refreshStanding\(\{ force: true \}\);/.test(app) && /document\.addEventListener\(STANDING_CHANGED/.test(app) && /document\.addEventListener\(STANDING_CHANGED, \(\) => paintMe\(\)\)/.test(lobby), '15 온라인 판이 끝나면 새로 받아 타이틀 · 로비 카드를 다시');
+  ok(/if \(online\) refreshStanding\(\{ force: true \}\);/.test(app) && /document\.addEventListener\(STANDING_CHANGED/.test(app), '15 온라인 판이 끝나면 새로 받아 타이틀 카드를 다시');
   ok(/const res = await fetchStanding\(\);/.test(app) && !/leaderboard\.getStandings|buildVirtualLadder|가상 라이벌/.test(app), '15 순위표는 서버의 실제 랭킹 (가상 라이벌 아님)');
   const css = read('../style.css');
   eq(['1', '2', '3'].filter((n) => !css.includes(`.rank-no[data-top="${n}"]`)), [], '15 1~3위 강조 색');
@@ -883,7 +893,7 @@ function memoryStorage(initial = {}) {
   ok(html.indexOf('id="wallet"') < html.indexOf('id="gold-wallet"') && /\.wallet\[hidden\] \{ display: none; \}/.test(read('../src/ui/shop.css')), '17 탄피 옆에 골드 · 준비 전에는 숨긴다');
   const lobby = read('../src/ui/multiplayer.js');
   const app = read('../src/ui/app.js');
-  ok(lobby.includes('data-ui="gold-wrap"') && lobby.includes("case 'gold-charge':") && /openOnTap\(li, r\);/.test(lobby) && /openOnTap\(li, entry\.player\);/.test(app), '17 로비 골드 칸 · 순위표 두 곳 모두 눌러서 프로필');
+  ok(/openOnTap\(li, r\);/.test(lobby) && /openOnTap\(li, entry\.player\);/.test(app), '17 로비 · 앱의 순위표 두 곳 모두 눌러서 프로필');
   const card = read('../src/ui/rankerCard.js');
   ok(!/innerHTML/.test(card) && /'승률'/.test(card) && /'전적'/.test(card) && /entry\.bio/.test(card) && /document, entry\.frameId\)/.test(card), '17 프로필 창: 아바타 + 프레임 · 소개 · 승률 · 전적 (글자는 textContent)');
   const editor = read('../src/ui/profileEditor.js');

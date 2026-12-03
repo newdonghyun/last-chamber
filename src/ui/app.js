@@ -248,6 +248,7 @@ const el = {
   tauntFx: $('taunt-fx'),
   tauntText: $('taunt-text'),
   playerCard: $('player-card'),
+  profileTile: $('btn-profile-tile'),
   pcAvatar: $('pc-avatar'),
   pcTier: $('pc-tier'),
   pcName: $('pc-name'),
@@ -3053,6 +3054,7 @@ document.addEventListener(STANDING_CHANGED, () => {
   if (el.profile.open) renderRecord();
 });
 el.playerCard.addEventListener('click', () => openProfile());
+el.profileTile.addEventListener('click', () => openProfile()); // 홈 메뉴의 [프로필] — 위쪽 내 카드와 같은 창
 el.btnProfileClose.addEventListener('click', closeProfile);
 el.profile.addEventListener('click', (ev) => { if (ev.target === el.profile) closeProfile(); }); // 바깥 어두운 곳
 el.nickForm.addEventListener('submit', onNickSubmit);

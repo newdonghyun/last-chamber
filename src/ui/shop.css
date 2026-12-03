@@ -40,8 +40,6 @@
   .hud-right.has-gold .gold-plus { width: 19px; height: 19px; font-size: 14px; }
   .hud-right.has-gold .daily-btn { width: 34px; height: 34px; }
 }
-.mp-wallet { flex-wrap: wrap; gap: 6px 14px; }
-.mp-cash.is-gold b { color: #ffd86a; }
 
 /* ── 무기고의 골드 전용 스킨 ── */
 .skin-card.is-premium { background: radial-gradient(ellipse 90% 70% at 18% 20%, rgba(242, 193, 78, .18), transparent 70%), linear-gradient(180deg, #221e15, #121110); box-shadow: inset 0 0 0 1px rgba(242, 193, 78, .65), 0 6px 16px rgba(0, 0, 0, .4); }
