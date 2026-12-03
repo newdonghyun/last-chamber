@@ -2023,16 +2023,29 @@ async function phase19() {
   eq([(await A.call('send_emote', { type: 'EMOTE', id: 'devil_mask' })).error, heard().length], ['ITEM_LOCKED', 1], '131 안 산 팩의 이모티콘은 보낼 수 없다 (상대에게도 가지 않는다)');
 
   await grant({ username: A.account.username, amount: 400 }, ADMIN);
-  const bought = await shop(A, 'buy', { itemId: 'emote_pack_devil' });
-  eq([bought.result.ok, bought.gold, bought.unlocked, bought.wallet.brass], [true, 150, ['emote_pack_devil'], 300], '132 도발 팩 250 골드 → 영구 해금 (탄피 그대로)');
-  eq([(await shop(A, 'buy', { itemId: 'emote_pack_devil' })).result.reason, (await shop(A)).gold], ['owned', 150], '132 다시 사지 않는다');
-  for (const id of ['devil_mask', 'devil_live', 'devil_pull', 'devil_clap']) {
+  const bought = await shop(A, 'buy', { itemId: 'devil_mask' });
+  eq([bought.result.ok, bought.gold, bought.unlocked, bought.wallet.brass], [true, 330, ['devil_mask'], 300], '132 이모티콘 하나만 70 골드 → 그것만 영구 해금 (탄피 그대로)');
+  eq([(await shop(A, 'buy', { itemId: 'devil_mask' })).result.reason, (await shop(A)).gold], ['owned', 330], '132 다시 사지 않는다');
+  await pause();
+  eq((await A.call('send_emote', { type: 'EMOTE', id: 'devil_mask' })).ok, true, '132 산 이모티콘은 보낸다');
+  await pause();
+  eq((await A.call('send_emote', { type: 'EMOTE', id: 'devil_live' })).error, 'ITEM_LOCKED', '132 같은 묶음의 다른 이모티콘은 따로 사야 한다 (하나만 샀는데 한꺼번에 열리지 않는다)');
+  eq([(await shop(A, 'buy', { itemId: 'sweat' })).ok, (await shop(A, 'buy', { itemId: 'nope' })).ok], [false, false], '132 기본 이모티콘 · 모르는 id 는 살 수 없다');
+  for (const id of ['devil_live', 'devil_pull', 'devil_clap']) {
+    eq((await shop(A, 'buy', { itemId: id })).result.ok, true, `132 나머지도 한 개씩 산다 (${id})`);
+  }
+  eq([(await shop(A)).gold, (await shop(A)).unlocked], [120, ['devil_mask', 'devil_live', 'devil_pull', 'devil_clap']], '132 네 개를 따로 사면 70 × 4 = 280 골드 · 해금 목록에 이모티콘 id');
+  for (const id of ['devil_live', 'devil_pull', 'devil_clap']) {
     await pause();
     eq((await A.call('send_emote', { type: 'EMOTE', id })).ok, true, `132 산 뒤에는 보낸다 (${id})`);
   }
   await B.waitFor('receive_emote', (m) => m.id === 'devil_clap');
   eq(heard().map((m) => m.id), ['sweat', 'devil_mask', 'devil_live', 'devil_pull', 'devil_clap'], '132 상대가 차례대로 받는다');
   eq([(await B.call('send_emote', { type: 'EMOTE', id: 'devil_mask' })).error, (await B.call('send_emote', { type: 'TAUNT', id: 'knock' })).ok], ['ITEM_LOCKED', true], '132 상대는 따로 사야 한다 · 예전 도발 액션은 그대로');
+  await grant({ username: B.account.username, amount: 250 }, ADMIN);
+  eq((await shop(B, 'buy', { itemId: 'emote_pack_devil' })).result.ok, true, '132 예전에 팔던 팩(250 골드)도 서버는 받는다 — 이미 산 계정을 위해');
+  await pause();
+  eq((await B.call('send_emote', { type: 'EMOTE', id: 'devil_clap' })).ok, true, '132 예전 팩을 가진 계정은 4종 모두 쓴다');
   await server.stop();
 
   const id = randomUUID();

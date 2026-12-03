@@ -34,6 +34,7 @@ dialog.innerHTML = `
     <p class="daily-week" data-daily="week">1주차 · 첫 출석부</p>
     <p class="daily-sub" data-daily="sub">매일 출석해 7일 보상을 모두 받으세요 · 한국 시간 자정에 갱신</p>
     <ol class="daily-grid" data-daily="grid" aria-label="7일 출석 보상"></ol>
+    <p class="daily-own-note" data-daily="own-note" hidden>‘보유 중’ 칸은 이미 가진 스킨이에요 — 스킨 대신 <b>탄피</b>로 지급돼요 (칸에 적힌 탄피가 받는 양)</p>
     <p class="daily-feedback" data-daily="feedback" role="status" aria-live="polite"></p>
     <button class="daily-claim" type="button" data-daily="claim">출석 보상 받기</button>
     <button class="daily-retry" type="button" data-daily="retry" hidden>다시 불러오기</button>
@@ -44,6 +45,7 @@ const part = (name) => dialog.querySelector(`[data-daily="${name}"]`);
 const grid = part('grid');
 const feedback = part('feedback');
 const weekBadge = part('week');
+const ownNote = part('own-note');
 const subLine = part('sub');
 const claimButton = part('claim');
 const retryButton = part('retry');
@@ -110,6 +112,7 @@ function render() {
   subLine.textContent = heading.sub;
   const done = claimedDays(att);
   grid.replaceChildren(...att.rewards.map((reward) => slot(reward, done, att)));
+  ownNote.hidden = !att.rewards.some((reward) => reward.owned && reward.day > done); // 아직 못 받은 칸 중에 이미 가진 스킨이 있을 때만
   claimButton.disabled = busy || att.claimedToday;
   claimButton.textContent = busy ? '받는 중…' : att.claimedToday ? '오늘 출석 완료 · 내일 또 만나요' : '출석 보상 받기';
   feedback.textContent = message;

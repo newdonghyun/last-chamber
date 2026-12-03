@@ -25,7 +25,7 @@ import { GOLD_SKINS, toGunSkinId, fromGunSkinId } from '../src/engine/goldSkins.
 import { DEFAULT_FINISHER_ID, isKillShot } from '../src/engine/finishers.js';
 import { FINISHER_MS, finisherMarkup, finisherThumb, createFinisherPlayer } from '../src/ui/finisherFx.js';
 import { createScene, reaperHalves, REAPER_GAP, SCENES, SCENE_SECONDS } from '../src/ui/finisherScenes.js';
-import { EMOTES, EMOTE_PACKS, EMOTE_SHOW_MS, EMOTE_COOLDOWN_MS, findEmote, ownsEmote } from '../src/engine/emotes.js';
+import { EMOTES, EMOTE_PACKS, EMOTE_PRICE, EMOTE_SHOW_MS, EMOTE_COOLDOWN_MS, findEmote, findPaidEmote, ownsEmote } from '../src/engine/emotes.js';
 import { emoteMarkup, EMOTE_DEFS } from '../src/ui/emoteArt.js';
 import { GUN_ART, GUN_ART_DEFS } from '../src/ui/gunArt.js';
 import { AVATAR_DEFS, avatarMarkup } from '../src/ui/avatarArt.js';
@@ -705,7 +705,7 @@ function memoryStorage(initial = {}) {
 
   const popup = readFileSync(new URL('../src/ui/attendance.js', import.meta.url), 'utf8');
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  ok(popup.includes('일일 출석 보상') && popup.includes('출석 보상 받기') && popup.includes('closeTimer = setTimeout(close, CLOSE_AFTER_MS)') && popup.includes('await wallet.checkIn()') && popup.includes('weeklyArt(reward, itemChips(reward.item))') && popup.includes('bookHeading(att)') && popup.includes('daily-own'), '11 [일일 출석 보상] 팝업 · [출석 보상 받기] → 서버 수령 후 자동 닫힘');
+  ok(popup.includes('일일 출석 보상') && popup.includes('출석 보상 받기') && popup.includes('closeTimer = setTimeout(close, CLOSE_AFTER_MS)') && popup.includes('await wallet.checkIn()') && popup.includes('weeklyArt(reward, itemChips(reward.item))') && popup.includes('bookHeading(att)') && popup.includes('daily-own') && popup.includes('data-daily="own-note"') && popup.includes('reward.owned && reward.day > done'), '11 [일일 출석 보상] 팝업 · [출석 보상 받기] → 서버 수령 후 자동 닫힘');
   ok(popup.includes('wallet.lastError') && popup.includes('data-daily="retry"'), '11 팝업도 지갑 실패 코드와 [다시 불러오기] 를 보인다');
   ok(html.includes('id="btn-daily"') && html.includes('src="./src/ui/attendance.js"') && html.includes('href="./src/ui/attendance.css"'), '11 타이틀 우상단 [출석] 버튼 · 모듈 · 스타일 연결');
 }
@@ -964,6 +964,11 @@ function memoryStorage(initial = {}) {
   eq([EMOTE_SHOW_MS, EMOTE_COOLDOWN_MS], [2500, 3000], '18 말풍선 2.5초 · 쿨타임 3초');
   eq([ownsEmote('sweat'), ownsEmote('devil_clap'), ownsEmote('devil_clap', ['emote_pack_devil']), ownsEmote('x', ['emote_pack_devil'])], [true, false, true, false], '18 소유 확인');
   eq(cleanUnlocked(['emote_pack_devil', 'sweat']), ['emote_pack_devil'], '18 해금 목록에 팩 id');
+  // 이모티콘은 한 개씩 판다 — 하나만 사면 그것만 열린다 (예전에 산 팩은 4종 모두)
+  eq([EMOTE_PRICE, findPaidEmote('devil_mask'), findPaidEmote('sweat'), findPaidEmote('nope')], [70, { id: 'devil_mask', name: '비웃는 가면', price: 70, via: 'gold' }, null, null], '18 유료 이모티콘 한 개 70 골드 불릿 (기본 이모티콘 · 모르는 id 는 상품이 아니다)');
+  eq([ownsEmote('devil_mask', ['devil_mask']), ownsEmote('devil_live', ['devil_mask']), ownsEmote('devil_pull', ['devil_mask']), ownsEmote('devil_clap', ['devil_mask'])], [true, false, false, false], '18 하나만 사면 그것만 쓴다 (한꺼번에 열리지 않는다)');
+  eq([ownsEmote('devil_mask', ['emote_pack_devil']), ownsEmote('devil_clap', ['emote_pack_devil'])], [true, true], '18 예전에 산 팩은 4종 모두');
+  eq(cleanUnlocked(['devil_mask', 'emote_pack_devil', 'sweat', 'devil_x']), ['devil_mask', 'emote_pack_devil'], '18 해금 목록에 이모티콘 id (기본 · 모르는 id 는 걸러진다)');
   const art = EMOTES.map((e) => emoteMarkup(e.id));
   eq([new Set(art).size, art.every((a) => a.length > 300 && !/undefined|<filter/.test(a))], [6, true], '18 이모티콘마다 다른 그림');
   eq([...new Set(art.join('').match(/url\(#em-[a-z]+\)/g))].map((u) => u.slice(5, -1)).filter((id) => !EMOTE_DEFS.includes(`id="${id}"`)), [], '18 그림의 그라데이션이 모두 정의돼 있다');
@@ -980,7 +985,7 @@ function memoryStorage(initial = {}) {
   ok(/\.emote-bubble \{[^}]*pointer-events: none;/.test(css) && /\.emote-pop \{[^}]*top: -3px;/.test(css) && !/filter\s*:/.test(css.replace(/\/\*[\s\S]*?\*\//g, '')), '18 말풍선은 터치 통과 · 팝오버는 아래로 · 필터 없음');
   ok(html.indexOf('id="emote-foe"') > html.indexOf('class="dealer-row"') && html.indexOf('id="emote-foe"') < html.indexOf('class="dealer-portrait"') && /\.emote-bubble\.is-foe \{ left: 0; top: calc\(100% \+ 6px\);/.test(css), '18 상대 말풍선은 초상 아래 (체력 · 이름을 가리지 않는다)');
   const editor = read('../src/ui/profileEditor.js');
-  ok(editor.includes('id="pe-tab-emote"') && /const KINDS = Object\.freeze\(\{ avatar: AVATARS, frame: FRAMES, emote: EMOTE_ITEMS \}\);/.test(editor) && editor.includes('findEmotePack(findEmote(picked.emote).pack)'), '18 상점의 이모티콘 탭 · 팩 단위 구매');
+  ok(editor.includes('id="pe-tab-emote"') && /const KINDS = Object\.freeze\(\{ avatar: AVATARS, frame: FRAMES, emote: EMOTE_ITEMS \}\);/.test(editor) && editor.includes('findPaidEmote(picked.emote)') && !editor.includes('findEmotePack(') && editor.includes('한 개씩 골드 불릿'), '18 상점의 이모티콘 탭 · 팩 단위 구매');
 }
 
 // ───────── 20. 킬 연출 (피니시 이펙트) ─────────

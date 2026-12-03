@@ -119,7 +119,7 @@ import { checkNewNickname } from '../src/engine/nicknameRules.js';
 import { checkBio, findCosmetic, isAvatarId, isForSale, isFrameId, ownsCosmetic } from '../src/engine/profileRules.js';
 import { createPayments } from './payments.js';
 import { findGoldSkin } from '../src/engine/goldSkins.js';
-import { findEmotePack } from '../src/engine/emotes.js';
+import { findEmotePack, findPaidEmote } from '../src/engine/emotes.js';
 import { runStoreAction, checkIn, claimEmergency, claimPractice, walletView, walletStatus, grantBrass, spendBrass } from './wallet.js';
 
 // 테스트 · 이후 단계가 server/index.js 하나만 import 해도 되도록 규칙 상수와 프로필 검사기를 그대로 다시 내보낸다
@@ -456,7 +456,7 @@ export function createGameServer(options = {}) {
     if (action !== 'get' && action !== 'buy') return fail('BAD_REQUEST');
     let result = { ok: true };
     if (action === 'buy') {
-      const item = findCosmetic(req.body?.itemId) ?? findGoldSkin(req.body?.itemId) ?? findEmotePack(req.body?.itemId); // 아바타 · 프레임 · 골드 전용 스킨 · 도발 팩
+      const item = findCosmetic(req.body?.itemId) ?? findGoldSkin(req.body?.itemId) ?? findPaidEmote(req.body?.itemId) ?? findEmotePack(req.body?.itemId); // 아바타 · 프레임 · 골드 전용 스킨 · 이모티콘(한 개씩) · 예전 도발 팩
       if (!isForSale(item)) return fail('BAD_REQUEST');
       result = await users.shopBuy(rec.id, item);
       if (result.error) return fail(result.error);

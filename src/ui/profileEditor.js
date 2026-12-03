@@ -1,6 +1,6 @@
 /**
  * ODD ROULETTE - [프로필 꾸미기 · 상점] 창: 아바타 · 프로필 프레임을 고르고(기본 제공 · 업적 해금 · 상점) 한 줄 소개와 함께 저장한다.
- *   [이모티콘] 탭은 대전 중 말풍선 이모티콘 — 눌러서 미리 보고 듣고, 도발 팩(골드 불릿)을 산다 (장착 없이 산 것은 모두 대전에서 쓴다).
+ *   [이모티콘] 탭은 대전 중 말풍선 이모티콘 — 눌러서 미리 보고 듣고, 마음에 드는 것만 한 개씩 산다 (골드 불릿 · 장착 없이 산 것은 대전에서 쓴다).
  *   [총기 스킨] 탭은 테이블 중앙 리볼버의 모양 · 소리 — [사운드 미리듣기]로 들어 보고, 골드 불릿으로 사고, [저장]하면 장착한다.
  *     장착 칸은 무기고와 같은 지갑 한 칸(equipped.gun)이다. 총 그림 · 소리는 app.js 가 'lastchamber:gun-preview' · 'lastchamber:gun-sound' 로 받아 처리한다.
  *   [킬 연출] 탭은 결정타 순간의 연출(equipped.finisher) — [미리보기]로 인게임과 같은 1.3초 화면 · 소리를 보고, 같은 방법으로 사고 장착한다 (app.js 'lastchamber:finisher-preview').
@@ -22,7 +22,7 @@ import { PlayerProfile, CATALOG, DEFAULT_ID, KIND, getItem } from './storeData.j
 import { finisherThumb } from './finisherFx.js';
 import { GOLD_SKINS, findGoldSkin } from '../engine/goldSkins.js';
 import { emoteNode } from './emoteArt.js';
-import { EMOTES, findEmote, findEmotePack, ownsEmote } from '../engine/emotes.js';
+import { EMOTES, EMOTE_PRICE, findEmote, findPaidEmote, ownsEmote } from '../engine/emotes.js';
 import { AVATARS, FRAMES, DEFAULT_FRAME_ID, BIO_MAX, BIO_TEXT, checkBio, findCosmetic, goalProgress, isForSale, ownsCosmetic } from '../engine/profileRules.js';
 
 const fmt = (n) => Number(n || 0).toLocaleString('ko-KR');
@@ -33,8 +33,8 @@ const SECTIONS = Object.freeze([ // 파는 것이 맨 위 — 아래에 두면 �
   ['owned', '보유 중', '무기고에서 얻은 총'],
   ['free', '기본 제공'],
 ]);
-// 이모티콘은 팩 단위로 판다 — 칸의 가격은 팩 가격
-const EMOTE_ITEMS = Object.freeze(EMOTES.map((e) => Object.freeze({ ...e, via: e.pack ? 'gold' : 'free', price: findEmotePack(e.pack)?.price })));
+// 이모티콘은 한 개씩 판다 — 칸의 가격은 그 이모티콘의 가격
+const EMOTE_ITEMS = Object.freeze(EMOTES.map((e) => Object.freeze({ ...e, via: e.pack ? 'gold' : 'free', price: e.pack ? EMOTE_PRICE : undefined })));
 const KINDS = Object.freeze({ avatar: AVATARS, frame: FRAMES, emote: EMOTE_ITEMS });
 const TABS = Object.freeze(['avatar', 'frame', 'gun', 'finisher', 'emote']);
 const HINT = '고른 모습은 매칭 화면 · 대전 중 · 랭킹에서 상대에게 보여요';
@@ -115,9 +115,9 @@ const loadoutItems = (kind) => {
 };
 /** 다른 칸에서 미리 써 보던 잠긴 것은 장착한 것으로 되돌린다 */
 const resetLoadout = () => { for (const kind of Object.keys(LOADOUT)) if (!has(kind, picked[kind])) picked[kind] = worn(kind); };
-/** 고른 것 중 아직 갖지 않은 아이템 | null (한 번에 하나만 미리 써 본다). 이모티콘 탭이면 고른 이모티콘의 팩 */
+/** 고른 것 중 아직 갖지 않은 아이템 | null (한 번에 하나만 미리 써 본다). 이모티콘 탭이면 고른 이모티콘 하나 */
 const wanted = () => {
-  if (tab === 'emote') return emoteOwned(picked.emote) ? null : findEmotePack(findEmote(picked.emote).pack);
+  if (tab === 'emote') return emoteOwned(picked.emote) ? null : findPaidEmote(picked.emote);
   if (isLoadout(tab)) return has(tab, picked[tab]) ? null : loadoutItem(tab, picked[tab]);
   return [picked.avatar, picked.frame].filter((id) => !owned(id)).map(findCosmetic)[0] ?? null;
 };
@@ -217,9 +217,8 @@ function paintList() {
     const grid = document.createElement('div');
     grid.className = isLoadout(tab) ? 'pe-grid is-guns' : 'pe-grid'; // 두 칸짜리 큰 카드
     grid.append(...inside.map(isLoadout(tab) ? loadoutCard : choice));
-    if (tab === 'emote' && key === 'shop') { // 낱개가 아니라 팩으로 판다는 안내
-      const pack = findEmotePack(inside[0].pack);
-      grid.append(Object.assign(document.createElement('p'), { className: 'pe-pack', textContent: `[도발 팩] ${pack.name} — ${fmt(pack.price)} 골드 불릿으로 ${inside.length}종이 한 번에 열려요` }));
+    if (tab === 'emote' && key === 'shop') { // 한 개씩 산다는 안내
+      grid.append(Object.assign(document.createElement('p'), { className: 'pe-pack', textContent: `이모티콘은 한 개씩 골드 불릿 ${fmt(EMOTE_PRICE)}에 살 수 있어요 — 산 것만 대전에서 쓸 수 있어요` }));
     }
     return [head, grid];
   }).filter(Boolean).flat();
@@ -290,8 +289,7 @@ function pickEmote(id, { focus = false } = {}) {
   const emote = findEmote(id);
   if (emoteOwned(id)) say('대전 중 이모티콘 버튼에서 쓸 수 있어요');
   else {
-    const pack = findEmotePack(emote.pack);
-    say(`미리보기 — 도발 팩 「${pack.name}」 · 골드 불릿 ${fmt(pack.price)}`);
+    say(`미리보기 — 「${emote.name}」 한 개 · 골드 불릿 ${fmt(EMOTE_PRICE)}`);
   }
   render({ focus });
 }
@@ -382,7 +380,7 @@ async function purchase(item) {
   const res = await buyItem(item.id);
   busy = false;
   if (!res.ok) say(res.message, 'bad');
-  else if (res.result.ok) say(findEmotePack(item.id) ? `도발 팩 「${item.name}」 구매 완료! 대전 중 이모티콘 버튼에서 써 보세요` : `${item.name} 구매 완료! [저장]을 누르면 장착돼요`, 'ok');
+  else if (res.result.ok) say(findEmote(item.id) ? `이모티콘 「${item.name}」 구매 완료! 대전 중 이모티콘 버튼에서 써 보세요` : `${item.name} 구매 완료! [저장]을 누르면 장착돼요`, 'ok');
   else say({ owned: '이미 가진 아이템이에요', short: '잔액이 부족해요' }[res.result.reason] ?? '구매하지 못했어요. 잠시 뒤에 다시 시도해 주세요', 'bad');
   render();
 }

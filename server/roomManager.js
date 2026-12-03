@@ -722,12 +722,12 @@ export function createRoomManager({ io, cfg, log, guard, tiers, users = null, wa
     return { ok: true };
   }
 
-  /** 이 계정이 그 도발 팩을 샀는가 (이미 읽어 둔 목록에 없으면 한 번 새로 읽는다) */
-  async function ownsPack(userId, packId) {
+  /** 이 계정이 그 이모티콘을 샀는가 — 그 이모티콘을 샀거나 예전 팩을 샀거나 (이미 읽어 둔 목록에 없으면 한 번 새로 읽는다) */
+  async function ownsPack(userId, ...ids) {
     if (!userId || !users) return false;
-    if (users.get(userId)?.unlocked?.includes(packId)) return true;
+    if (ids.some((id) => users.get(userId)?.unlocked?.includes(id))) return true;
     const state = await users.shopState(userId).catch(() => null);
-    return Boolean(state?.unlocked.includes(packId));
+    return Boolean(state && ids.some((id) => state.unlocked.includes(id)));
   }
 
   /** 말풍선 이모티콘: 알려진 id 만 · 팩의 것은 산 계정만 · 쿨타임 — 상대에게는 { type, id, code } 만 보낸다 */
@@ -743,7 +743,7 @@ export function createRoomManager({ io, cfg, log, guard, tiers, users = null, wa
       return { ok: true };
     };
     if (!emote.pack) return relay();
-    return ownsPack(socket.data.user?.id, emote.pack).then((owns) => (owns ? relay() : fail('ITEM_LOCKED')));
+    return ownsPack(socket.data.user?.id, emote.id, emote.pack).then((owns) => (owns ? relay() : fail('ITEM_LOCKED')));
   }
 
   function rejoinRoom(socket, payload) {
