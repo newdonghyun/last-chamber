@@ -399,7 +399,14 @@ const onGameScreen = (token = gameId) => token === gameId && Boolean(engine) && 
 // 이중 잠금 ① 앱: 지금 판(token)의 실제 게임 화면이고 창에 포커스가 있을 때만 (② 엔진: 가려짐 · 포커스 · 인게임 플래그 — soundEngine.js)
 const documentFocused = () => typeof document.hasFocus !== 'function' || document.hasFocus();
 const gameSoundOk = (token = gameId) => onGameScreen(token) && documentFocused();
-const gameSfx = (play, token = gameId) => { if (gameSoundOk(token)) play(); };
+const gameSfx = (play, token = gameId) => { // 소리가 어긋나도 판은 멈추지 않는다 (효과음 하나가 던진 오류가 연출 흐름을 끊으면 AI 판이 그대로 멈춘다)
+  if (!gameSoundOk(token)) return;
+  try {
+    play();
+  } catch (err) {
+    console.warn('[ODD ROULETTE] 효과음 오류', err?.message ?? err);
+  }
+};
 const isPaused = () => !online && (el.rules.open || el.leave.open || el.coach.open || tabHidden); // 도감을 보거나 다른 탭·창에 가 있는 동안 게임 일시정지 (실시간 PvP 는 서버 시계가 흐르므로 멈추지 않는다)
 
 function guard(promise) {

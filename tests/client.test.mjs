@@ -365,7 +365,7 @@ function memoryStorage(initial = {}) {
   ok(/function startGame\([\s\S]*?sound\.setInGame\(true\)[\s\S]*?sound\.startAmbient\(\)/.test(app), '8 판이 시작될 때 잠금을 열고 나서 배경음을 켠다');
   ok(/async function endGame\([\s\S]{0,1800}?sound\.setInGame\(false\)/.test(app), '8 결과 화면에서 잠금을 다시 닫는다');
   ok(/setInGame\(false\)/.test(app.match(/function leaveAiGame\([^)]*\) \{[\s\S]*?\n\}\n/)?.[0] ?? ''), '8 AI 나가기에서도 잠금을 다시 닫는다');
-  ok(/const gameSoundOk = \(token = gameId\) => onGameScreen\(token\) && documentFocused\(\)/.test(app) && /const gameSfx = \(play, token = gameId\) => \{ if \(gameSoundOk\(token\)\) play\(\); \}/.test(app), '8 게임 효과음 가드: 같은 판의 게임 화면 + 창 포커스');
+  ok(/const gameSoundOk = \(token = gameId\) => onGameScreen\(token\) && documentFocused\(\)/.test(app) && /const gameSfx = \(play, token = gameId\) => \{[^\n]*\n\s*if \(!gameSoundOk\(token\)\) return;/.test(app), '8 게임 효과음 가드: 같은 판의 게임 화면 + 창 포커스');
   ok(/if \(documentFocused\(\)\) \{[\s\S]{0,80}sound\.playGunshot\(\{ double: result\.damage > 1, skin: shownGun\(\), kill: Boolean\(kill\) \}\)/.test(app) && /sound\.playBlank\(\)/.test(app), '8 총성도 포커스가 있을 때만');
   ok(!/setTimeout\(\(\) => \(kind === 'item' \? sound\./.test(app) && /setTimeout\(\(\) => gameSfx\(/.test(app), '8 예약한 도발 효과음도 울리는 시점에 다시 가드 (판이 끝난 뒤에 새지 않는다)');
   // 게임 전용 소리 호출은 가드(gameSfx · onGameScreen · gameSoundOk) 안에서만 — 직접 호출 줄 수를 고정해 새 호출이 가드 없이 늘어나는 것을 잡는다
@@ -799,6 +799,7 @@ function memoryStorage(initial = {}) {
   ok(/setText\(el\.foeRecord, 'AI 연습 상대'\)/.test(app), '14 AI 연습전에도 딜러 프로필');
   const style = read('../style.css').replace(/\r\n/g, '\n');
   eq(['.nick-form {\n  display: grid;', '.pf-heading', '.nick-form label', '.nick-row {', '.nick-msg {', '.pf-stats {', '.pf-stat dd', '.lb-summary {'].filter((rule) => !style.includes(rule)), [], '14 프로필 창의 닉네임 칸 · 전적표 모양은 그대로');
+  ok(/const gameSfx = [\s\S]{0,500}?try \{\s*play\(\);\s*\} catch/.test(app) && !/GUN_VOICES\[skin\]\?\.reload\(\)/.test(read('../src/ui/soundEngine.js')), '14 효과음 하나가 오류를 던져도 판은 멈추지 않는다 (gameSfx try/catch · 약실음이 없는 총은 reload?.())');
   // 암시장 상자 화면: 결과는 상자 바로 아래에 크게 · 등급 색 · 수집 도감 · 시즌 배너
   const chestCss = read('../src/ui/chest.css');
   const at = (needle) => html.indexOf(needle);

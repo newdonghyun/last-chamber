@@ -443,6 +443,14 @@ const gunshot = render((s) => s.playGunshot());
   const bell = (r) => r.oscs.filter((v) => v.type === 'sine' && [392, 788, 1082, 1595].includes(Math.round(v.f0)) && v.end - v.start > 0.2);
   ok(bell(shots.gun_gold).length >= 3 && reloads.gun_gold.oscs.some((v) => v.type === 'sine' && v.end - v.start > 0.4), `9 황금: 황동 종 울림 (${bell(shots.gun_gold).length}배음)`);
   ok(shots.gun_reaper.oscs.some((v) => v.fEnd <= 30 && v.end - v.start >= 0.6) && reloads.gun_reaper.oscs.some((v) => v.fEnd <= 35) && ticks(reloads.gun_reaper) < ticks(reloads.steel), '9 사신: 서브베이스(30Hz 까지) · 낮은 약실음');
+  // 전용 약실음이 없는 총도 장전 소리가 난다 (예전에는 reload 가 없다는 오류로 AI 판이 장전 연출에서 멈췄다)
+  const withReload = new Set(['gun_chrome', 'gun_gold', 'gun_reaper']);
+  const kinds = (r) => JSON.stringify(r.voices.map((v) => v.kind)); // 약실음은 매번 높낮이가 조금씩 달라서(vary) 겹의 종류만 비교
+  const defaultReload = kinds(reloads.steel);
+  const others = everyone.filter((id) => !withReload.has(id));
+  const reloadErrors = [];
+  const reloadShapes = others.map((id) => { try { return kinds(render((s) => s.playReload({ skin: id }))); } catch (err) { reloadErrors.push(`${id}: ${err.message}`); return null; } });
+  ok(reloadErrors.length === 0 && others.length >= 12 && reloadShapes.every((s) => s === defaultReload), `9 전용 약실음이 없는 총 ${others.length}자루(새 총 포함)도 기본 약실음으로 장전된다 (${reloadErrors.join(' | ') || '오류 없음'})`);
   ok(new Set(['steel', ...skins].map((id) => shape(reloads[id]))).size === 4, '9 약실 회전음은 네 가지 모두 다르다');
 
   // 판 밖(상점): 격발은 잠겨도 미리듣기는 난다

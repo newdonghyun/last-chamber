@@ -1087,7 +1087,7 @@ export class SoundEngine {
 
   /** 3) 장전: '철컥'(탄 삽입·래치) + '드르륵'(점점 느려지는 실린더 래칫) + 고정 클릭. skin = 총기 스킨 id (전용 약실음이 있으면 그 소리로) */
   playReload({ skin } = {}) {
-    return this.#play(GUN_VOICES[skin]?.reload() ?? reloadLayers().layers);
+    return this.#play(GUN_VOICES[skin]?.reload?.() ?? reloadLayers().layers); // 전용 약실음이 없는 총(대부분)은 기본 약실음
   }
 
   /**
