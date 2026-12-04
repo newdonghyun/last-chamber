@@ -426,7 +426,12 @@ const gunshot = render((s) => s.playGunshot());
   ok(shape(render((s) => s.playGunshot({ skin: 'steel' }))) === shape(plain) && shape(render((s) => s.playGunshot({ skin: 'nope' }))) === shape(plain), '9 기본 총 · 모르는 스킨은 격발음 그대로');
   const everyone = ['gold', 'cyber', 'crimson', 'silver_vampire', 'blood_gold', 'phantom_black', 'gun_chrome', 'gun_gold', 'gun_reaper', 'gun_inferno', 'gun_nebula', 'gun_dragon', 'midnight_viper', 'rose_veil', 'candy_cane'];
   const heard = Object.fromEntries(everyone.map((id) => [id, render((s) => s.playGunshot({ skin: id }))]));
-  ok(everyone.every((id) => heard[id].voices.length > plain.voices.length && heard[id].voices.every((v) => v.allExponential && v.endLevel <= 0.0001)), '9 기본 총을 뺀 열다섯 스킨 모두 전용 겹이 얹히고 무음까지 사라진다');
+  const bare = ['cyber', 'silver_vampire', 'gun_nebula', 'candy_cane']; // 실탄 녹음을 아예 빼는 총 — 첫 0.1초가 다른 총과 같은 '탕' 이 되지 않게
+  ok(everyone.every((id) => heard[id].voices.every((v) => v.allExponential && v.endLevel <= 0.0001)) && everyone.filter((id) => !bare.includes(id)).every((id) => heard[id].voices.length > plain.voices.length), '9 기본 총을 뺀 열다섯 스킨 모두 전용 겹이 얹히고 무음까지 사라진다');
+  ok(bare.every((id) => heard[id].voices.length >= 5 && heard[id].voices.every((v) => JSON.stringify(v.route) === JSON.stringify(['gain', 'shaper', 'gain', null]))), `9 녹음 없는 총 ${bare.length}자루: 합성 총성(해머 · 폭발 · 저음 펀치)을 깔지 않고 전용 겹만 리미터를 지나 난다 (${bare.map((id) => heard[id].voices.length).join('·')}겹)`);
+  ok(everyone.every((id) => Math.max(...heard[id].voices.map((v) => v.peak)) >= 0.25), '9 어느 총의 전용 겹도 들릴 만한 크기다 (음량 보정)');
+  const nearestDouble = (id) => render((s) => s.playGunshot({ skin: id, double: true })).voices.length;
+  ok(bare.every((id) => nearestDouble(id) === heard[id].voices.length * 2), '9 더블샷: 녹음이 없는 총도 전용 겹이 한 번 더 겹쳐 터진다 (단발과 다르게 들린다)');
   ok(new Set([...everyone.map((id) => shape(heard[id])), shape(plain)]).size === 16, '9 열여섯 자루의 격발음은 서로 모두 다르다');
   const viper = heard.midnight_viper;
   const rattle = viper.noises.filter((v) => v.end - v.start < 0.05 && v.filters.some((f) => f.type === 'bandpass' && f.f0 >= 5000));
@@ -488,7 +493,15 @@ const gunshot = render((s) => s.playGunshot());
   const limiter = (() => { for (let n = chrome.to; n; n = n.to) if (n.kind === 'shaper') return n; return null; })();
   ok(limiter?.kind === 'shaper' && limiter.curve && Math.max(...limiter.curve) < 1 && Math.min(...limiter.curve) > -1 && limiter.to === base.to.to, '9 전용 총성은 ±1 아래로 누르는 리미터를 지나 마스터로 (기본 총은 마스터 직결)');
   const takes = (skin) => { const at = ctx.nodes.length; sound.playGunshot({ skin }); return ctx.nodes.slice(at).filter((n) => n.kind === 'source' && n.buffer === buffer).length; };
-  ok(JSON.stringify([takes('steel'), takes('gun_chrome'), takes('gun_gold'), takes('gun_nebula'), takes('gun_reaper')]) === JSON.stringify([1, 2, 3, 3, 1]), '9 메아리: 녹음을 늦게 더 들려준다 (기본 · 사신 1번 / 크롬 2번 / 피스메이커 · 성운 3번)');
+  ok(JSON.stringify([takes('steel'), takes('gun_chrome'), takes('gun_gold'), takes('gun_reaper')]) === JSON.stringify([1, 3, 4, 1]), '9 메아리: 녹음을 늦게 더 들려준다 (기본 · 사신 1번 / 크롬 3번 / 피스메이커 4번)');
+  const bareTakes = ['cyber', 'silver_vampire', 'gun_nebula', 'candy_cane'].map(takes);
+  ok(bareTakes.every((n) => n === 0) && ['gold', 'crimson', 'blood_gold', 'phantom_black', 'gun_inferno', 'midnight_viper', 'rose_veil', 'gun_dragon'].every((id) => takes(id) >= 1), '9 광선 · 박쥐 · 성운 · 방울은 실탄 녹음을 쓰지 않는다 (나머지는 녹음 위에 얹는다)');
+  // 녹음의 비중도 총마다 다르다 — 모든 총이 같은 크기의 같은 녹음을 깔면 서로 비슷하게 들린다
+  const level = (skin) => { const at = ctx.nodes.length; sound.playGunshot({ skin }); const src = ctx.nodes.slice(at).find((n) => n.kind === 'source' && n.buffer === buffer); for (let n = src.to; n; n = n.to) if (n.kind === 'gain') return n.gain.events[0]?.[1] ?? n.gain.value; return 0; };
+  const levels = Object.fromEntries(['steel', 'midnight_viper', 'rose_veil', 'gun_inferno', 'gun_dragon', 'gun_gold'].map((id) => [id, level(id)]));
+  ok(['midnight_viper', 'rose_veil'].every((id) => levels[id] <= levels.steel * 0.55) && ['gun_inferno', 'gun_dragon'].every((id) => levels[id] <= levels.steel * 0.75) && levels.gun_gold > levels.steel, `9 녹음의 비중: 뱀 · 오르골은 기본의 절반 안팎, 불길 · 포효는 3/4 이하, 피스메이커는 기본보다 크다 (${Object.entries(levels).map(([id, v]) => id + ' ' + v.toFixed(2)).join(' · ')})`);
+  const clips = (skin) => { const at = ctx.nodes.length; sound.playGunshot({ skin }); const src = ctx.nodes.slice(at).find((n) => n.kind === 'source' && n.buffer === buffer); for (let n = src.to; n; n = n.to) if (n.kind === 'gain') { const end = n.gain.events.find((e) => e[0] === 'exp'); return end ? end[2] - n.gain.events[0][2] : Infinity; } return Infinity; };
+  ok(clips('steel') === Infinity && ['gun_chrome', 'gun_gold', 'gun_inferno', 'gold'].every((id) => clips(id) < 0.5), '9 녹음의 꼬리: 기본 총만 길게 남고 나머지는 짧게 닫는다 (메아리가 한 방 한 방 또렷하게)');
 }
 
 // ───────── 10. 킬 연출의 소리 ─────────

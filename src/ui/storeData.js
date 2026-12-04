@@ -265,7 +265,7 @@ export const GUN_SKINS = Object.freeze([
     id: 'gun_gold',
     name: '황금 피스메이커',
     en: 'Golden Peacemaker',
-    blurb: '서부의 전설을 로열 골드로. 흑단 그립과 황금 불꽃, 황동 종이 울리는 묵직한 소리',
+    blurb: '서부의 전설을 로열 골드로. 흑단 그립과 황금 불꽃, 협곡에 되울리는 묵직한 총성과 황동 종소리',
     price: goldPrice('gun_gold'),
     chips: ['#fff0ae', '#c9962e', '#101013'],
     vars: gunVars({
@@ -281,7 +281,7 @@ export const GUN_SKINS = Object.freeze([
     id: 'gun_reaper',
     name: '사신의 리볼버',
     en: 'Reaper',
-    blurb: '무광 흑철에 새긴 핏빛 룬, 총열 아래 휘어진 낫. 땅을 울리는 낮은 중저음 격발',
+    blurb: '무광 흑철에 새긴 핏빛 룬, 총열 아래 휘어진 낫. 땅이 꺼지는 중저음 격발 뒤로 조종이 두 번 울린다',
     price: goldPrice('gun_reaper'),
     chips: ['#c4101f', '#141418', '#ff5a66'],
     vars: gunVars({

@@ -18,7 +18,7 @@
  *   피격(playDamage)   (합성 총성일 때만 — 녹음이 있으면 겹치지 않는다) 둔탁한 저음 '퍽' 하나뿐 (예전의 하강 경고음 · 귀울림은 총성 직후 '띠딩'으로 들려 없앴다). 총성과 겹쳐도 넘치지 않게 같은 체인을 지난다.
  *   공포탄(playBlank)  빈 약실의 마른 '찰칵' + 짧게 공기 빠지는 '푸슉' — 작고 가볍게 (실탄과 극명한 대비). 총성 체인을 타지 않는다.
  *   클릭(playClick)    화면 조작용 '딸깍' (0.06초 · 음정 없음).
- *   총기 스킨(GUN_VOICES) 기본 총을 뺀 모든 스킨은 제 격발 소리가 있다: playGunshot({ skin }) — 녹음의 높낮이 · 필터 · 메아리를 바꾸고 전용 겹을 얹는다. 크롬 · 황금 · 사신은 약실 소리도 다르다: playReload({ skin }).
+ *   총기 스킨(GUN_VOICES) 기본 총을 뺀 모든 스킨은 제 격발 소리가 있다: playGunshot({ skin }) — 녹음은 총마다 비중 · 길이 · 높낮이 · 필터 · 메아리를 달리하고 (광선총 · 방울 같은 총은 아예 뺀다) 전용 겹이 소리의 얼굴을 정한다. 크롬 · 황금 · 사신은 약실 소리도 다르다: playReload({ skin }).
  *                      상점의 [사운드 미리듣기]는 previewGun(skin) (격발음만, 잠금 1 만). 기본 총의 소리는 그대로.
  *   킬 연출(FINISHER_SOUNDS) 블러드 문(저음 임팩트 · 핏방울 · 달의 심장 박동 · 박쥐) · 골드 러시(묵직한 황동 일격 + 쏟아지는 탄피) · 사신의 심판(참격 · 서브베이스 · 영혼 · 닫히는 쾅) · 낙뢰(하늘이 찢어지는 소리 · 우르릉 · 지직이는 전류) · 화이트 크리스마스(눈보라 · 썰매 방울 · 맑은 종의 짧은 캐럴): playFinisher(id). 결정타에서만 난다.
  *   그 밖의 소리도 길게 울리는 고음은 없다: 배경 소리는 1kHz 미만, 장전 '철컥'의 금속 울림은 0.06초 이하, 총성의 2kHz 위 금속 클릭은 0.015초뿐 (tests/sound.test.mjs 가 지킨다).
@@ -178,110 +178,138 @@ const chromeRing = (at, freq, peak, decay) => [
 const hiss = (at, filter, peak, decay, extra = {}) => ({ at, filters: [filter], peak, attack: 0.001, decay, ...extra }); // 노이즈 한 겹
 const sweep = (at, from, to, peak, decay, extra = {}) => ({ at, osc: 'sine', freq: from, to, glide: decay * 0.8, peak, attack: 0.002, decay, ...extra }); // 음이 미끄러지는 한 겹
 const crackle = (count, span, peak) => Array.from({ length: count }, (_, i) => hiss(0.04 + (i / count) * span + Math.random() * 0.03, ['bandpass', 2200 + ((i * 937) % 3800), 5], peak * (1 - i / (count * 1.6)), 0.012, { attack: 0.0004 })); // 장작 튀는 소리
+// 심장이 '쿵' 한 번 — 폰 스피커에서도 들리게 200Hz 근처 몸통 + 500Hz 이하의 둔탁한 노이즈 (50Hz 대 저음은 작은 스피커에서 사라진다)
+const thump = (at, peak) => [
+  { at, osc: 'sine', freq: 200, to: 84, glide: 0.1, peak, attack: 0.006, decay: 0.17 },
+  { at, osc: 'triangle', freq: 400, to: 170, glide: 0.09, shape: true, peak: peak * 0.3, attack: 0.004, decay: 0.1 },
+  hiss(at, ['lowpass', 560, 0.9], peak * 0.9, 0.09, { attack: 0.004 }),
+];
 /**
  * 없는 스킨(기본 총 steel)은 기본 소리 그대로. 나머지는 모두 제 소리가 있다 — 한 번 들으면 어느 총인지 알 수 있게 서로 아주 다르게.
- *   rate · gain  실탄 녹음의 빠르기(= 높낮이) · 크기 (녹음을 깔아 두는 정도: 총 같은 총은 크게, 광선총은 작게)
- *   clip         녹음의 꼬리를 이 초 안에 닫는다 (짧고 마른 소리)
+ *   (모든 총이 같은 실탄 녹음을 크게 깔면 첫 0.1초가 다 똑같은 '탕' 으로 들린다. 그래서 총마다 녹음의 비중 · 길이를 크게 달리하고, 광선총 · 방울 같은 총은 녹음을 아예 뺀다.
+ *    폰 스피커는 300Hz 아래가 거의 안 나오므로 총마다의 차이는 중 · 고음에 실는다.)
+ *   rate · gain  실탄 녹음의 빠르기(= 높낮이) · 크기. gain 0 = 녹음 없이 전용 겹만 (광선총 · 방울). 작은 gain = 녹음은 '탁' 하는 첫 타격만 거든다
+ *   boost        전용 겹 전체의 크기 배율 — 녹음이 작거나 없는 총도 다른 총과 비슷한 크기로 들리게 (1 = 그대로)
+ *   clip         녹음의 꼬리를 이 초 안에 닫는다 (짧고 마른 소리 — 메아리의 한 방 한 방이 또렷해진다)
  *   tone         녹음에 거는 필터 [type, Hz, Q, dB][] — 얇고 날카롭게 · 둔하고 먹먹하게 · 중저음 두껍게
- *   echo         녹음을 늦게 한 번 더 [늦춤(초), 크기, 로우패스(Hz)][] — 메아리
+ *   echo         녹음을 늦게 다시 [늦춤(초), 크기, 로우패스(Hz)][] — 메아리
  *   shot()       녹음(없으면 합성 총성) 위에 얹는 겹 — 녹음과 합친 뒤 전용 리미터(VOICE_KNEE)를 지나 출력이 넘치지 않는다
  *   reload()     약실을 돌리는 소리
  */
 const GUN_VOICES = Object.freeze({
-  gold: { // 24K 골드 에디션: 금빛으로 반짝이는 높은 '팅'
+  gold: { // 24K 골드 에디션: 얇은 '탁' 뒤에 금빛 종이 길게 '띠잉' 울린다
     rate: 1.04,
-    gain: 1.2,
-    clip: 0.4,
-    tone: [['peaking', 3200, 1.1, 6]],
-    shot: () => [...brassBell(0.006, 1568, 0.26, 0.9), hiss(0.003, ['highpass', 5400, 0.8], 0.3, 0.05)],
-  },
-  cyber: { // 네온 사이버: 전기가 튀는 '핑-지직' 광선음
-    rate: 1.32,
-    gain: 0.9,
-    clip: 0.22,
-    tone: [['highpass', 1400, 0.7]],
+    gain: 0.5,
+    boost: 1.35,
+    clip: 0.12,
+    tone: [['highpass', 1800, 0.7]],
     shot: () => [
-      { osc: 'square', freq: 3400, to: 140, glide: 0.2, shape: true, filters: [['lowpass', 5600, 0.8]], peak: 0.75, attack: 0.002, decay: 0.26 },
-      { osc: 'sawtooth', freq: 118, to: 58, glide: 0.14, shape: true, peak: 0.6, attack: 0.002, decay: 0.22 },
-      hiss(0, ['bandpass', 6800, 3, 1800, 0.14], 1, 0.16),
-      sweep(0.035, 920, 380, 0.16, 0.4),
+      ...brassBell(0.004, 1568, 0.46, 1.2),
+      ...brassBell(0.006, 2352, 0.14, 0.8), // 완전5도 위로 반짝임
+      hiss(0.002, ['highpass', 6000, 0.8], 0.4, 0.05),
     ],
   },
-  crimson: { // 블러드 크롬: 살을 때리는 둔하고 축축한 '퍽'
-    rate: 0.84,
-    gain: 1.55,
-    clip: 0.26,
-    tone: [['lowshelf', 180, 0.7, 7], ['lowpass', 3000, 0.7]],
+  cyber: { // 네온 사이버: 녹음 없이 전기만 — 전류가 '딱' 튀고 광선이 '삐유웅' 떨어진다
+    gain: 0,
     shot: () => [
-      { osc: 'sine', freq: 74, to: 36, glide: 0.2, peak: 0.55, attack: 0.004, decay: 0.34 },
-      hiss(0.01, ['bandpass', 900, 1.2, 240, 0.2], 0.5, 0.26),
-      hiss(0.02, ['lowpass', 380, 0.9], 0.45, 0.16),
+      hiss(0, ['highpass', 3200, 0.7], 1.1, 0.014, { attack: 0.0004 }),
+      { osc: 'square', freq: 3600, to: 120, glide: 0.22, shape: true, filters: [['lowpass', 6200, 0.8]], peak: 0.8, attack: 0.002, decay: 0.3 },
+      { osc: 'sawtooth', freq: 180, to: 70, glide: 0.14, shape: true, filters: [['lowpass', 1800, 0.8]], peak: 0.55, attack: 0.002, decay: 0.24 },
+      hiss(0.02, ['bandpass', 6800, 3, 1800, 0.18], 1.1, 0.2), // 지직
+      sweep(0.04, 1400, 460, 0.2, 0.4),
     ],
   },
-  silver_vampire: { // 실버 뱀파이어: 박쥐가 우는 불협 비명
-    rate: 1.1,
-    gain: 1.1,
-    clip: 0.3,
-    tone: [['highpass', 600, 0.7]],
+  crimson: { // 블러드 크롬: 살을 때리는 둔하고 축축한 '퍽-찰박' — 핏방울이 뚝뚝
+    rate: 0.8,
+    gain: 0.7,
+    boost: 1.45,
+    clip: 0.15,
+    tone: [['lowshelf', 220, 0.7, 6], ['lowpass', 2200, 0.7]],
     shot: () => [
-      sweep(0.01, 3300, 1850, 0.24, 0.55),
-      sweep(0.01, 3490, 2080, 0.21, 0.5),
-      sweep(0.05, 1700, 980, 0.14, 0.45),
-      hiss(0.004, ['highpass', 6200, 0.7], 0.42, 0.34),
+      { osc: 'sine', freq: 210, to: 80, glide: 0.1, peak: 0.8, attack: 0.003, decay: 0.2 },
+      hiss(0.004, ['bandpass', 2600, 1.2, 380, 0.14], 1.1, 0.17), // 찰박
+      hiss(0.02, ['lowpass', 520, 0.9], 0.8, 0.2),
+      sweep(0.1, 640, 250, 0.2, 0.12), // 뚝
+      sweep(0.19, 560, 220, 0.14, 0.12), // 뚝
     ],
   },
-  blood_gold: { // 블러드 골드: 총성 뒤로 '두근-두근' 심장이 뛴다
-    rate: 0.9,
-    gain: 1,
-    tone: [['lowpass', 4600, 0.7]],
-    shot: () => [...beat(0.17, 58, 0.62), ...beat(0.35, 52, 0.52), ...brassBell(0.01, 880, 0.045, 0.3)],
+  silver_vampire: { // 실버 뱀파이어: 녹음 없이 박쥐만 — '끽-끽-끽' 날카로운 울음 뒤에 불협 비명
+    gain: 0,
+    boost: 1.9,
+    shot: () => [
+      hiss(0, ['highpass', 5000, 0.8], 0.6, 0.03),
+      ...[0.004, 0.11, 0.22].map((at, i) => sweep(at, 2300, 4100, 0.34 - i * 0.03, 0.1, { glide: 0.08, attack: 0.004 })),
+      sweep(0.36, 4300, 1900, 0.3, 0.55),
+      sweep(0.36, 4580, 2250, 0.26, 0.5),
+      hiss(0.36, ['highpass', 6200, 0.7], 0.3, 0.3),
+    ],
+  },
+  blood_gold: { // 블러드 골드: 먹먹한 총성 뒤로 '쿵-쿵 ... 쿵-쿵' 심장이 두 번 뛴다
+    rate: 0.82,
+    gain: 0.7,
+    boost: 1.35,
+    clip: 0.17,
+    tone: [['lowpass', 2400, 0.7]],
+    shot: () => [
+      ...thump(0.22, 0.95),
+      ...thump(0.38, 0.8),
+      ...thump(0.86, 0.6),
+      ...thump(1.02, 0.45),
+      ...brassBell(0.01, 880, 0.06, 0.3),
+    ],
   },
   phantom_black: { // 팬텀 블랙: 소음기를 낀 듯 먹먹한 '푸슉' 뒤에 유령의 숨
     rate: 0.96,
     gain: 1.2,
+    boost: 1.2,
     clip: 0.32,
     tone: [['lowpass', 1300, 0.7]],
     shot: () => [
       hiss(0, ['bandpass', 900, 0.9, 260, 0.26], 0.7, 0.34),
-      { at: 0.03, osc: 'sine', freq: 392, to: 370, glide: 0.6, peak: 0.1, attack: 0.14, decay: 0.8 },
-      { at: 0.03, osc: 'sine', freq: 588, to: 556, glide: 0.6, peak: 0.07, attack: 0.16, decay: 0.75 },
+      { at: 0.03, osc: 'sine', freq: 392, to: 370, glide: 0.6, peak: 0.12, attack: 0.14, decay: 0.8 },
+      { at: 0.03, osc: 'sine', freq: 588, to: 556, glide: 0.6, peak: 0.09, attack: 0.16, decay: 0.75 },
     ],
   },
-  gun_chrome: { // 크롬 실버: 얇고 맑은 '탕' + 쨍하게 메아리치는 금속성
-    rate: 1.16,
+  gun_chrome: { // 크롬 실버: 얇고 날카로운 '탕' + 쨍하게 두 번 메아리치는 금속성
+    rate: 1.22,
     gain: 1.1,
-    tone: [['highpass', 700, 0.7], ['highshelf', 4200, 0.7, 6]],
-    echo: [[0.1, 0.26, 7000]],
+    boost: 1.4,
+    clip: 0.28,
+    tone: [['highpass', 1500, 0.7], ['highshelf', 4200, 0.7, 7]],
+    echo: [[0.12, 0.34, 7000], [0.25, 0.17, 6200]],
     shot: () => [
-      hiss(0, ['highpass', 4200, 0.8], 0.26, 0.05),
-      ...chromeRing(0.004, 3140, 0.085, 0.32),
-      ...chromeRing(0.1, 3140, 0.04, 0.2),
+      hiss(0, ['highpass', 4200, 0.8], 0.3, 0.05),
+      ...chromeRing(0.004, 3140, 0.1, 0.34),
+      ...chromeRing(0.12, 3140, 0.05, 0.22),
     ],
     reload: () => {
       const { layers, lockAt } = reloadLayers({ latch: 4300, latchBody: 300, snap: 3200, snapBody: 260, spin: 2700, tick: 5600, steps: 15, gap: 0.023, lock: 3900, lockBody: 280 });
       return [...layers, ...chromeRing(0.075, 3520, 0.09, 0.08), ...chromeRing(lockAt, 4190, 0.11, 0.09)];
     },
   },
-  gun_gold: { // 황금 피스메이커: 서부의 협곡에 울리는 묵직한 '쾅' + 황동 종
-    rate: 0.92,
-    gain: 1.05,
-    tone: [['lowpass', 3400, 0.7], ['peaking', 420, 1, 4]],
-    echo: [[0.19, 0.38, 2400], [0.42, 0.2, 1700]],
-    shot: () => brassBell(0.012, 392, 0.16, 0.95),
+  gun_gold: { // 황금 피스메이커: 서부의 협곡에 '쾅… 쾅… 쾅' 세 번 되울리는 묵직한 총성 + 황동 종
+    rate: 0.8,
+    gain: 1.15,
+    clip: 0.24,
+    tone: [['lowpass', 3000, 0.7], ['peaking', 380, 1, 5]],
+    echo: [[0.21, 0.5, 2600], [0.46, 0.3, 1900], [0.76, 0.16, 1400]],
+    shot: () => brassBell(0.012, 392, 0.22, 1),
     reload: () => {
       const { layers, lockAt } = reloadLayers({ latch: 2000, latchBody: 150, snap: 1250, snapBody: 118, spin: 800, tick: 2300, steps: 11, gap: 0.037, lock: 1550, lockBody: 128 });
       return [...layers, ...brassBell(0.075, 659, 0.07, 0.22), ...brassBell(lockAt, 523, 0.17, 0.6)];
     },
   },
-  gun_reaper: { // 사신의 리볼버: 땅이 꺼지는 서브베이스 + 멀리서 울리는 조종(弔鐘)
-    rate: 0.62,
-    gain: 0.9,
-    tone: [['lowshelf', 200, 0.7, 8], ['lowpass', 1500, 0.7]],
+  gun_reaper: { // 사신의 리볼버: 땅이 꺼지는 서브베이스 + 멀리서 두 번 울리는 조종(弔鐘)
+    rate: 0.55,
+    gain: 0.75,
+    clip: 0.4,
+    tone: [['lowshelf', 200, 0.7, 8], ['lowpass', 1100, 0.7]],
     shot: () => [
-      sweep(0, 64, 28, 0.58, 0.8, { glide: 0.55, attack: 0.006 }),
-      { osc: 'triangle', freq: 128, to: 58, glide: 0.45, shape: true, peak: 0.11, attack: 0.008, decay: 0.55 }, // 작은 스피커용 배음
+      sweep(0, 64, 28, 0.5, 0.8, { glide: 0.55, attack: 0.006 }),
+      { osc: 'triangle', freq: 128, to: 58, glide: 0.45, shape: true, peak: 0.12, attack: 0.008, decay: 0.55 }, // 작은 스피커용 배음
       hiss(0, ['lowpass', 420, 1, 90, 0.45], 0.45, 0.65), // 으르렁
-      ...brassBell(0.17, 138, 0.15, 1.5), // 조종
+      ...brassBell(0.17, 196, 0.34, 1.6), // 조종 (폰에서도 들리게 196Hz 부터)
+      ...brassBell(0.95, 196, 0.22, 1.4), // 한 번 더, 멀리서
     ],
     reload: () => {
       const { layers, lockAt } = reloadLayers({ latch: 1300, latchBody: 92, snap: 850, snapBody: 70, spin: 420, tick: 1450, steps: 9, gap: 0.05, lock: 900, lockBody: 72 });
@@ -292,76 +320,80 @@ const GUN_VOICES = Object.freeze({
       ];
     },
   },
-  gun_inferno: { // 지옥불: 폭발 뒤에 활활 타오르는 불길과 장작 튀는 소리
-    rate: 0.86,
-    gain: 1,
+  gun_inferno: { // 지옥불: 짧은 폭발 뒤에 '화아악' 번지는 불길과 장작 튀는 소리
+    rate: 0.9,
+    gain: 0.6,
+    boost: 1.7,
+    clip: 0.16,
     tone: [['peaking', 900, 0.8, 4]],
     shot: () => [
-      sweep(0, 70, 34, 0.5, 0.5, { glide: 0.3 }),
-      hiss(0.03, ['bandpass', 380, 0.9, 1900, 0.5], 0.5, 0.7, { attack: 0.09 }), // 확 번지는 불길
-      hiss(0.08, ['highpass', 3000, 0.7], 0.12, 0.5, { attack: 0.12 }), // 열기
-      ...crackle(12, 0.62, 0.34),
+      sweep(0, 110, 44, 0.34, 0.45, { glide: 0.3 }),
+      hiss(0.02, ['bandpass', 300, 0.9, 2600, 0.55], 1, 0.9, { attack: 0.1 }), // 확 번지는 불길
+      hiss(0.06, ['highpass', 3200, 0.7], 0.22, 0.75, { attack: 0.15 }), // 열기
+      ...crackle(16, 0.95, 0.5),
     ],
   },
-  gun_nebula: { // 은하 성운: 우주를 가르는 광선 뒤로 별이 쏟아지는 소리
-    rate: 1.2,
-    gain: 0.95,
-    clip: 0.3,
-    tone: [['highpass', 900, 0.7]],
-    echo: [[0.13, 0.32, 5200], [0.27, 0.18, 4200]],
+  gun_nebula: { // 은하 성운: 녹음 없이 우주만 — 광선이 위로 '휘잉' 감겨 오르고 별이 반짝이며 따라 오른다
+    gain: 0,
+    boost: 1.55,
     shot: () => [
-      sweep(0, 4300, 240, 0.5, 0.46, { glide: 0.36 }),
-      hiss(0, ['bandpass', 7400, 2, 2200, 0.2], 0.9, 0.22),
-      ...[1318.5, 1760, 2093, 2637, 3136].map((f, i) => sweep(0.1 + i * 0.065, f, f, 0.15 - i * 0.014, 0.65, { glide: 0.5, attack: 0.012 })), // 별이 반짝이며 오른다
+      hiss(0, ['highpass', 4000, 0.8], 0.45, 0.03),
+      sweep(0, 300, 5200, 0.5, 0.32, { glide: 0.26, attack: 0.01 }),
+      hiss(0, ['bandpass', 600, 1.5, 7000, 0.28], 0.8, 0.32, { attack: 0.03 }),
+      ...[1318.5, 1760, 2093, 2637, 3136].map((f, i) => sweep(0.22 + i * 0.07, f, f, 0.22 - i * 0.02, 0.85, { glide: 0.5, attack: 0.012 })), // 별이 반짝이며 오른다
+      ...[1318.5, 1760, 2093, 2637, 3136].map((f, i) => sweep(0.44 + i * 0.07, f * 1.004, f, 0.08 - i * 0.008, 0.6, { glide: 0.4, attack: 0.02 })), // 메아리
     ],
   },
   midnight_viper: { // 미드나이트 바이퍼: 독사가 '쉬익' 숨을 들이켜고, 물기 직전 꼬리를 떤다
     rate: 1.12,
-    gain: 1.05,
-    clip: 0.3,
-    tone: [['highpass', 700, 0.7], ['peaking', 3600, 1.2, 4]],
+    gain: 0.5,
+    boost: 2.2,
+    clip: 0.12,
+    tone: [['highpass', 900, 0.7], ['peaking', 3600, 1.2, 4]],
     shot: () => [
-      hiss(0, ['bandpass', 4800, 1.1, 8600, 0.34], 0.7, 0.42, { attack: 0.07 }), // 쉬익
-      ...Array.from({ length: 12 }, (_, i) => hiss(0.1 + i * 0.027, ['bandpass', 5600 + (i % 2) * 900, 5], 0.26 * (1 - Math.abs(i - 5) / 9), 0.016, { attack: 0.0006 })), // 꼬리 떨림 (방울뱀)
-      sweep(0.02, 330, 190, 0.1, 0.34),
+      hiss(0, ['bandpass', 4800, 1.1, 8600, 0.34], 0.95, 0.46, { attack: 0.08 }), // 쉬익
+      ...Array.from({ length: 14 }, (_, i) => hiss(0.1 + i * 0.027, ['bandpass', 5600 + (i % 2) * 900, 5], 0.4 * (1 - Math.abs(i - 6) / 10), 0.016, { attack: 0.0006 })), // 꼬리 떨림 (방울뱀)
+      sweep(0.02, 330, 190, 0.12, 0.34),
     ],
   },
   rose_veil: { // 로즈 베일: 오르골처럼 맑은 음이 장미 꽃잎처럼 한 계단씩 내려온다
     rate: 1,
-    gain: 1,
-    clip: 0.34,
-    tone: [['lowpass', 3200, 0.7]],
-    echo: [[0.14, 0.22, 3200]],
+    gain: 0.35,
+    boost: 2.3,
+    clip: 0.1,
+    tone: [['lowpass', 1800, 0.7]],
     shot: () => [
       ...[1760, 1397, 1175, 880].flatMap((freq, i) => [
-        { at: 0.012 + i * 0.075, osc: 'sine', freq, peak: 0.13 - i * 0.012, attack: 0.002, decay: 0.5 },
-        { at: 0.012 + i * 0.075, osc: 'triangle', freq: freq * 2.76, peak: 0.02, attack: 0.001, decay: 0.07 }, // 오르골 쇠판의 '딩' 끝
+        { at: 0.012 + i * 0.075, osc: 'sine', freq, peak: 0.24 - i * 0.025, attack: 0.002, decay: 0.55 },
+        { at: 0.012 + i * 0.075, osc: 'triangle', freq: freq * 2.76, peak: 0.04, attack: 0.001, decay: 0.07 }, // 오르골 쇠판의 '딩' 끝
       ]),
-      hiss(0.03, ['bandpass', 2400, 0.8], 0.18, 0.3, { attack: 0.08 }), // 꽃잎이 날리는 숨결
+      ...[1760, 1397, 1175, 880].map((freq, i) => ({ at: 0.16 + i * 0.075, osc: 'sine', freq, peak: 0.06 - i * 0.008, attack: 0.002, decay: 0.45 })), // 메아리
+      hiss(0.03, ['bandpass', 2400, 0.8], 0.22, 0.3, { attack: 0.08 }), // 꽃잎이 날리는 숨결
     ],
   },
-  candy_cane: { // 캔디 케인: 썰매 방울이 '짤랑' — 높은 방울 여섯 개가 어긋나게 울린다
-    rate: 1.2,
-    gain: 1,
-    clip: 0.3,
-    tone: [['highpass', 900, 0.7]],
+  candy_cane: { // 캔디 케인: 녹음 없이 방울만 — 썰매 방울 여덟 개가 어긋나게 '짤랑짤랑'
+    gain: 0,
+    boost: 2.1,
     shot: () => [
-      ...[3136, 3951, 3322, 4186, 2794, 3729].flatMap((freq, i) => [
-        { at: 0.006 + i * 0.034, osc: 'sine', freq, peak: 0.1, attack: 0.001, decay: 0.34 - i * 0.02 },
-        { at: 0.006 + i * 0.034, osc: 'sine', freq: freq * 2.76, peak: 0.04, attack: 0.001, decay: 0.12 },
+      hiss(0, ['highpass', 6000, 0.8], 0.55, 0.05),
+      ...[3136, 3951, 3322, 4186, 2794, 3729, 3520, 4435].flatMap((freq, i) => [
+        { at: 0.004 + i * 0.03 + (i % 3) * 0.006, osc: 'sine', freq, peak: 0.2, attack: 0.001, decay: 0.4 - i * 0.02 },
+        { at: 0.004 + i * 0.03 + (i % 3) * 0.006, osc: 'sine', freq: freq * 2.76, peak: 0.08, attack: 0.001, decay: 0.14 },
       ]),
-      hiss(0.004, ['highpass', 6800, 0.8], 0.3, 0.12),
+      hiss(0.01, ['bandpass', 7200, 4], 0.35, 0.32, { attack: 0.02 }), // 방울이 부딪는 쇳소리
     ],
   },
   gun_dragon: { // 흑룡: 으르렁대는 포효 뒤에 숨결이 뿜어진다
-    rate: 0.7,
-    gain: 0.95,
-    tone: [['lowpass', 1900, 0.7]],
+    rate: 0.66,
+    gain: 0.7,
+    boost: 1.45,
+    clip: 0.22,
+    tone: [['lowpass', 1500, 0.7]],
     shot: () => [
-      { osc: 'sawtooth', freq: 58, to: 44, glide: 0.6, shape: true, filters: [['lowpass', 760, 0.8]], peak: 0.3, attack: 0.04, decay: 0.78 },
-      { osc: 'sawtooth', freq: 62.5, to: 47, glide: 0.6, shape: true, filters: [['lowpass', 760, 0.8]], peak: 0.26, attack: 0.04, decay: 0.78 }, // 어긋난 한 겹 → 목이 떨리는 맥놀이
-      hiss(0.02, ['bandpass', 240, 1.1, 720, 0.45], 0.55, 0.78, { attack: 0.07 }), // 포효
-      hiss(0.26, ['bandpass', 1500, 0.9, 4200, 0.5], 0.22, 0.6, { attack: 0.14 }), // 불 숨결
+      { osc: 'sawtooth', freq: 86, to: 60, glide: 0.6, shape: true, filters: [['lowpass', 900, 0.8]], peak: 0.34, attack: 0.04, decay: 0.8 },
+      { osc: 'sawtooth', freq: 92, to: 64, glide: 0.6, shape: true, filters: [['lowpass', 900, 0.8]], peak: 0.3, attack: 0.04, decay: 0.8 }, // 어긋난 한 겹 → 목이 떨리는 맥놀이
+      hiss(0.02, ['bandpass', 260, 1.1, 900, 0.45], 0.9, 0.8, { attack: 0.07 }), // 포효
+      hiss(0.26, ['bandpass', 1500, 0.9, 4200, 0.5], 0.3, 0.6, { attack: 0.14 }), // 불 숨결
     ],
   },
 });
@@ -372,6 +404,11 @@ const voiceCurve = () => curveOf((u) => { // 입력은 절반으로 줄여 들�
   return a <= VOICE_KNEE ? x : Math.sign(x) * (VOICE_KNEE + (1 - VOICE_KNEE) * Math.tanh((a - VOICE_KNEE) / (1 - VOICE_KNEE)));
 });
 const shifted = (layers, by) => (by ? layers.map((layer) => ({ ...layer, at: (layer.at ?? 0) + by })) : layers);
+const DOUBLE_GAP = 0.09; // 더블샷: 전용 겹을 한 번 더, 이만큼 늦게 (두 방이 겹쳐 터진다 — 녹음이 없는 총도 더블샷이 단발과 다르게 들리도록)
+const voiceLayers = (voice, double) => { // boost = 전용 겹 전체의 크기 배율 (녹음이 작거나 없는 총의 음량을 다른 총과 맞춘다)
+  const loud = (layers, scale) => layers.map((layer) => ({ ...layer, peak: layer.peak * scale * (voice.boost ?? 1) }));
+  return double ? [...loud(voice.shot(), 1), ...loud(shifted(voice.shot(), DOUBLE_GAP), 0.8)] : loud(voice.shot(), 1);
+};
 
 // ───────── 킬 연출의 소리 (연출 길이 1.3초 — src/ui/finisherScenes.js · finishers.css 의 장면에 맞춘다) ─────────
 // 황동 탄피 하나가 바닥에 튕기는 '챙': 낮은 금속음 하나 + 접촉음 (겹 둘 — 한꺼번에 예약해도 가볍게)
@@ -1043,10 +1080,12 @@ export class SoundEngine {
   }
 
   #gunshot(double, voice, delay = 0, limited = false) {
+    const toVoiceBus = (layers) => shifted(layers, delay).map((layer) => ({ ...layer, out: this.#voiceBus }));
+    if (voice?.gain === 0) return this.#play(toVoiceBus(voiceLayers(voice, double))); // 녹음 없이 전용 겹만 (광선총 · 방울) — 녹음이 아직 오지 않았어도 같은 소리
     if (this.#shot) { // 실탄 녹음
       const sample = this.#playShot(double, voice, delay, limited);
       if (!sample || !voice) return sample;
-      return Math.max(sample, this.#play(shifted(voice.shot(), delay).map((layer) => ({ ...layer, out: this.#voiceBus }))));
+      return Math.max(sample, this.#play(toVoiceBus(voiceLayers(voice, double))));
     }
     this.loadShotSample(); // 아직 없으면 불러 두고 이번에는 합성음
     const power = double ? DOUBLE_POWER : 1;
@@ -1068,7 +1107,7 @@ export class SoundEngine {
       { bus: 'room', filters: [['lowpass', 3000, 0.7, 700, 0.07]], peak: 0.8 * power, attack: 0.001, decay: 0.07 },
     ];
     if (double) layers.push({ bus: 'gun', osc: 'sine', freq: 78, to: 36, glide: 0.22, peak: 0.75, attack: 0.008, decay: 0.29 }); // 더블샷: 바닥이 울리는 한 겹 더
-    if (voice) layers.push(...voice.shot().map((layer) => ({ ...layer, bus: 'gun' }))); // 합성음 위의 전용 겹은 총성 체인으로 (넘치지 않게)
+    if (voice) layers.push(...voiceLayers(voice, double).map((layer) => ({ ...layer, bus: 'gun' }))); // 합성음 위의 전용 겹은 총성 체인으로 (넘치지 않게)
     const dry = this.#play(shifted(layers, delay));
     return dry ? Math.max(dry, delay + ROOM_SECONDS + 0.08) : 0; // 잔향까지
   }
