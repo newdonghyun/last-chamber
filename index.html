@@ -5,22 +5,24 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#050506" />
   <meta name="color-scheme" content="dark" />
-  <meta name="description" content="실탄일까 공포탄일까? 링크 하나로 친구와 붙는 1:1 눈치싸움" />
-  <!-- 링크 공유 미리보기 (카카오톡 · 디스코드 · SNS). og:url 은 두지 않는다 — 두면 ?room= 초대 코드가 빠진 주소로 안내하는 곳이 있다 -->
+  <meta name="description" content="실탄과 공포탄, 7가지 전술 아이템으로 상대를 읽는 1:1 느와르 러시안 룰렛 웹게임. 설치 없이 브라우저에서 즉시 대결하세요." />
+  <!-- 링크 공유 미리보기 (카카오톡 · 디스콰이엇 · 디시인사이드 · X · 디스코드). 초대 링크(?room=코드)로 열면 서버가 og:url 에도 그 코드를 붙인다 (server/index.js) — 수집기가 코드 빠진 주소로 안내하지 않게 -->
   <meta property="og:type" content="website" />
   <meta property="og:locale" content="ko_KR" />
   <meta property="og:site_name" content="오드 룰렛" />
-  <meta property="og:title" content="오드 룰렛 (ODD ROULETTE)" />
-  <meta property="og:description" content="실탄일까 공포탄일까? 링크 하나로 친구와 붙는 1:1 눈치싸움" />
-  <!-- 미리보기 그림은 전체 주소여야 한다 (SNS 수집기는 상대 경로를 못 읽는다) — 서버 주소를 옮기면 아래 두 곳도 함께 -->
-  <meta property="og:image" content="https://last-chamber-aaz9.onrender.com/assets/og-image.png" />
+  <meta property="og:title" content="오드 룰렛 (ODD ROULETTE) — 1:1 심리전 리볼버 대결" />
+  <meta property="og:description" content="실탄과 공포탄, 7가지 전술 아이템으로 상대를 읽는 1:1 느와르 러시안 룰렛 웹게임. 설치 없이 브라우저에서 즉시 대결하세요." />
+  <meta property="og:url" content="https://last-chamber-aaz9.onrender.com" />
+  <!-- 미리보기 그림은 전체 주소여야 한다 (SNS 수집기는 상대 경로를 못 읽는다) — 서버 주소를 옮기면 og:url 과 아래 그림 두 곳도 함께 -->
+  <meta property="og:image" content="https://last-chamber-aaz9.onrender.com/public/og-thumbnail.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
-  <meta property="og:image:alt" content="오드 룰렛 — 실탄일까, 공포탄일까?" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:alt" content="리볼버와 ODD ROULETTE 로고 — 1:1 심리전 리볼버 대결" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:image" content="https://last-chamber-aaz9.onrender.com/assets/og-image.png" />
-  <meta name="twitter:title" content="오드 룰렛 (ODD ROULETTE)" />
-  <meta name="twitter:description" content="실탄일까 공포탄일까? 링크 하나로 친구와 붙는 1:1 눈치싸움" />
+  <meta name="twitter:image" content="https://last-chamber-aaz9.onrender.com/public/og-thumbnail.png" />
+  <meta name="twitter:title" content="오드 룰렛 (ODD ROULETTE) — 1:1 심리전 리볼버 대결" />
+  <meta name="twitter:description" content="실탄과 공포탄, 7가지 전술 아이템으로 상대를 읽는 1:1 느와르 러시안 룰렛 웹게임. 설치 없이 브라우저에서 즉시 대결하세요." />
   <!-- PWA: 홈 화면에 추가하면 주소창 없이 앱처럼 전체 화면으로 실행 (Android Chrome · iOS Safari) -->
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="apple-touch-icon" href="./assets/icons/apple-touch-icon.png" />
@@ -547,6 +549,8 @@
       <h2 class="result-title" id="result-title" lang="en">VICTORY</h2>
       <span class="result-rule" aria-hidden="true"></span>
       <p class="result-shells" id="result-shells" lang="en"><b id="reward-total">± 0</b> SHELLS</p>
+      <!-- 랭킹전에서 새 티어에 닿았을 때만: 승급 보상 골드 불릿 (app.js showReward 가 채운다) -->
+      <p class="result-tier" id="result-tier" hidden></p>
       <!-- 보상이 없는 판에만: 왜 ± 0 인지 -->
       <p class="result-reason" id="result-reason"></p>
       <!-- 광고를 실제로 쓸 수 있는 곳에서만 보인다 -->

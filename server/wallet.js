@@ -8,7 +8,8 @@
  *     { brass, owned: { gun: [...], table: [...] }, equipped: { gun, table },
  *       attendanceDays(이번 7일 사이클에서 마지막으로 받은 날 1~7, 0 = 아직), lastCheckin('YYYY-MM-DD' 한국 시간 | null),
  *       emergency: { date, count },                      // 긴급 보급을 받은 날 · 그날 받은 횟수
- *       extra: { flames, equippedFlame, taunts, equippedTaunt, chest: { pity, opened }, practice: { date, count } } }   (예전에 저장된 다른 키는 읽지 않는다)
+ *       extra: { flames, equippedFlame, taunts, equippedTaunt, chest: { pity, opened }, practice: { date, count }, weeks, tierGold: { paid, owed } } }   (예전에 저장된 다른 키는 읽지 않는다)
+ *         tierGold = 티어 승급 골드 불릿: paid = 이미 보상을 받은 티어 id · owed = 지갑에는 적었지만 아직 골드 계좌에 못 넣은 금액 (src/engine/tierRewards.js)
  *   Supabase players 컬럼: shells · unlocked_skins · equipped_skin · attendance_days · last_checkin_date · emergency_date · emergency_count · wallet_extra
  *   (SQL 은 server/userStore.js 의 WALLET_SQL).
  *
@@ -17,7 +18,8 @@
  *   시간 규칙은 모두 한국 시간(Asia/Seoul, UTC+9) 날짜 기준: 출석 하루 1회 · 긴급 보급 하루 3회 · AI 연습 보상 하루 5판.
  */
 
-import { PlayerProfile, BRASS_START, rewardFor } from '../src/ui/storeData.js';
+import { PlayerProfile, BRASS_START, rewardFor, TIERS, tierOf } from '../src/ui/storeData.js';
+import { TIER_GOLD } from '../src/engine/tierRewards.js';
 
 export const WALLET_RULES = Object.freeze({
   emergencyAmount: 50, // [긴급 보급] 한 번에 받는 탄피
@@ -66,6 +68,15 @@ const cleanDate = (v) => (typeof v === 'string' && DATE.test(v.slice(0, 10)) ? v
 const int = (v, min, max, fallback = min) => (Number.isFinite(v) ? Math.min(max, Math.max(min, Math.floor(v))) : fallback);
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
+/** 저장된 티어 보상 기록을 믿지 않고 거른다: 보상이 있는 티어 id 만 · 중복 없이, 받을 금액은 0 이상 정수 */
+function cleanTierGold(v) {
+  const paid = Array.isArray(v?.paid) ? v.paid : [];
+  return {
+    paid: Object.keys(TIER_GOLD).filter((id) => paid.includes(id)),
+    owed: int(v?.owed, 0, 100_000),
+  };
+}
+
 const memoryStorage = (text) => {
   let value = text;
   return { getItem: () => value, setItem: (_key, next) => { value = next; } };
@@ -112,6 +123,7 @@ function fromSnapshot(snap, prev = {}) {
       chest: { pity: snap.chest.pity, opened: snap.chest.opened },
       practice: { date: cleanDate(practice.date), count: int(practice.count, 0, 999) },
       weeks: int(prev.extra?.weeks, 0, 9999), // 끝까지 받은 출석부(7일) 수 — 0 이면 아직 첫 출석부
+      tierGold: cleanTierGold(prev.extra?.tierGold), // 티어 승급 골드 불릿 기록
     },
   };
 }
@@ -233,6 +245,31 @@ export function runStoreAction(w, stats, action, args, rng, now = Date.now()) {
   Object.assign(w, fromSnapshot(profile.snapshot(), w));
   if (result.item) result = { ...result, item: { id: result.item.id, kind: result.item.kind } }; // 상자 결과는 id · 종류만 — 화면은 자기 카탈로그로 그린다
   return result;
+}
+
+// ───────── 티어 승급 골드 불릿 ─────────
+
+/**
+ * 랭킹전에서 MMR 이 prevMmr → nextMmr 로 바뀐 뒤 부른다. 새로 닿은 티어(올라간 칸마다) 중 아직 보상을 안 받은 것의 골드 불릿을 지갑에 '받을 금액'으로 적는다.
+ * 티어가 안 올랐거나 이미 받은 티어뿐이면 null. 골드 계좌에 넣는 것은 userStore.payOwedGold.
+ * → { amount, tiers: [{ id, amount }] } | null
+ */
+export function claimTierGold(w, prevMmr, nextMmr) {
+  const from = tierOf(prevMmr).index;
+  const to = tierOf(nextMmr).index;
+  if (to <= from) return null;
+  const record = w.extra.tierGold;
+  const tiers = [];
+  for (let i = from + 1; i <= to; i += 1) {
+    const id = TIERS[i].id;
+    const amount = TIER_GOLD[id] ?? 0;
+    if (amount > 0 && !record.paid.includes(id)) {
+      record.paid.push(id);
+      record.owed += amount;
+      tiers.push({ id, amount });
+    }
+  }
+  return tiers.length ? { amount: tiers.reduce((sum, t) => sum + t.amount, 0), tiers } : null;
 }
 
 // ───────── 출석 · 긴급 보급 · 연습 보상 ─────────

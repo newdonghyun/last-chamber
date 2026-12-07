@@ -12,11 +12,14 @@
  *   · 친선전 재대결(rematch): 친선 비밀방은 판이 끝난 뒤 2분 동안 두 사람의 연결을 기억한다 — 둘 다 청하면 같은 두 사람으로 새 비밀방을 열어 바로 시작,
  *     한쪽이 자리를 뜨면(연결 끊김) 상대에게 rematch_state 'left', 시간이 지나면 'expired'. 랭킹전은 재대결이 없다
  *   · 이모트(send_emote) 중계 · 클라이언트가 보낸 프로필의 모양 검사(cleanProfile) · 로그인한 소켓은 서버가 확인한 닉네임으로(profileOf)
+ *   · 대리 상대(봇) 좌석(startBotRoom): 빠른 매칭에서 상대를 못 찾은 골드 미만 유저와 둔다 — 서버가 AI 딜러로 두고(고민 시간 뒤 아이템 · 격발) 가끔 기본 이모티콘으로 반응.
+ *     화면에는 사람끼리의 랭킹전과 똑같이 보내고, 정산은 사람 쪽만 (봇은 계정이 없어 전적 · 순위표에 남지 않는다) — server/botPlayer.js
  *   · 랭킹 어뷰징 방지: 1라운드가 끝나기 전에 항복 · 연결 끊김으로 끝난 판(EARLY_END)과, 같은 두 계정이 하루(한국 시간)에 PAIR_LIMIT 판을 넘겨 만난 판(PAIR_LIMIT)은
  *     MMR · 전적 · 탄피 보상을 모두 무효로 한다 (참가비는 돌려준다) — game_over 의 voided 로 알린다.
  *   · 서버 지갑(wallets): 참가비는 대기열에서 이미 냈고(matchmaker), 판이 끝나면 서버가 상금 · 기본 보상을 지급한다 — game_over 의 reward · wallet 으로 알린다.
  *   · 판이 끝나면 로그인한 좌석의 서버 전적(승/패 · 연승 · MMR)을 기록한다 (server/userStore.js) — 랭킹전(공개 방 · 빠른 매칭)만. 친선 비밀방은 기록하지 않는다
  *     game_over 에 그 좌석의 record(현재 서버 전적) · ranked · mmrDelta(랭킹전에서 바뀐 MMR)로 알려 준다
+ *     MMR 이 올라 새 티어에 닿았으면 그 티어의 골드 불릿(티어마다 계정당 한 번)을 서버 지갑이 지급하고 game_over 의 tierGold 로 알린다
  *   소켓 이벤트 이름 · 페이로드 규약은 server/index.js 맨 위 주석, 등급별 대기열은 server/matchmaker.js.
  *
  *   전송 격리: 전체 방송(io.emit · socket.broadcast)은 쓰지 않는다. 인게임 이벤트는 좌석마다 따로(자기 시점 상태 — 투시경 같은 비공개 정보가 섞이지 않게),
@@ -30,12 +33,13 @@
 
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { GameEngine } from '../src/engine/gameEngine.js';
-import { rewardFor, getItem } from '../src/ui/storeData.js';
+import { rewardFor, getItem, tierOf } from '../src/ui/storeData.js';
 import { findGoldSkin, toGunSkinId } from '../src/engine/goldSkins.js';
 import { DEFAULT_FINISHER_ID } from '../src/engine/finishers.js';
 import { cleanAvatarId, cleanBio, cleanFrameId, DEFAULT_AVATAR_ID, DEFAULT_FRAME_ID } from '../src/engine/profileRules.js';
 import { findEmote } from '../src/engine/emotes.js';
 import { kstDate } from './wallet.js';
+import { between, createBotBrain, BOT_EMOTE_IDS } from './botPlayer.js';
 
 // ───────── 규칙 · 설정 ─────────
 
@@ -57,6 +61,14 @@ export const ROOM_DEFAULTS = Object.freeze({
   hostAwayMs: 5 * 60_000, // 친선 비밀방의 방장이 자리를 비워도(초대 링크를 보내러 다른 앱으로 · 연결 끊김) 방을 남겨 두는 시간
   pairDailyLimit: 3, // 같은 두 계정의 랭킹 정산(MMR · 보상)이 하루(한국 시간)에 반영되는 최대 판 수
   clock: () => Date.now(), // 한국 시간 날짜 계산용 시계 (테스트에서 바꾼다)
+  // ── 빠른 매칭의 대리 상대 (server/botPlayer.js) ──
+  botWaitMs: Object.freeze([4500, 6000]), // 골드 미만 유저가 이만큼(이 범위에서 무작위) 기다려도 상대가 없으면 봇 (null = 봇 없음)
+  botThinkMs: Object.freeze([1500, 3500]), // 봇이 행동 하나를 고르는 시간
+  botPauseMs: 1500, // 격발 · 재장전 직후에는 화면의 연출이 끝날 때까지 이만큼 더 (판 시작 때는 VS 화면까지 두 배)
+  botEmoteChance: 0.16, // 격발 뒤 봇이 이모티콘을 보낼 확률
+  botReplyChance: 0.45, // 상대의 이모티콘 · 도발에 답할 확률
+  botEmoteDelayMs: Object.freeze([700, 1900]),
+  botEmoteGapMs: 9000, // 봇 이모티콘 사이의 최소 간격
 });
 
 // 4자리 방 코드: 헷갈리는 글자(0 O 1 I)를 뺀 영문 대문자 + 숫자 32종 → 약 100만 가지
@@ -187,6 +199,9 @@ export function createRoomManager({ io, cfg, log, guard, tiers, users = null, wa
   const otherSeat = (room, seat) => room.seats.find((s) => s !== seat);
   // userId: 앉을 때 로그인한 유저 (재접속으로 소켓이 바뀌어도 좌석의 주인은 그대로 — 판 결과는 이 유저에게 기록된다)
   const makeSeat = (id, socket, profile, paid = 0) => ({ id, token: makeToken(), socketId: socket.id, userId: socket.data.user?.id ?? null, profile, paid, connected: true, graceTimer: null, graceUntil: 0 }); // paid = 대기열에서 서버가 미리 받은 참가비
+  // 대리 상대의 좌석: 소켓 · 계정 · 지갑이 없다 (보내는 것은 emitTo 가 알아서 버리고, 전적 · 보상은 userId 가 있는 좌석만 받는다)
+  const makeBotSeat = (id, profile) => ({ id, token: makeToken(), socketId: null, userId: null, profile, paid: 0, connected: true, graceTimer: null, graceUntil: 0, bot: createBotBrain(id) });
+  const botSeatOf = (room) => room.seats.find((s) => s.bot);
   const attach = (socket, room) => {
     leaveRematch(socket); // 다른 방에 앉으면 지난 판의 재대결은 접은 것
     socket.data.where = { kind: 'room', code: room.code };
@@ -223,6 +238,8 @@ export function createRoomManager({ io, cfg, log, guard, tiers, users = null, wa
     clearTimeout(room.turnTimer);
     clearTimeout(room.ttlTimer);
     clearTimeout(room.awayTimer);
+    clearTimeout(room.botTimer);
+    clearTimeout(room.botEmoteTimer);
     for (const seat of room.seats) clearTimeout(seat.graceTimer);
   }
 
@@ -290,7 +307,51 @@ export function createRoomManager({ io, cfg, log, guard, tiers, users = null, wa
     const winnerId = room.engine.getPublicState(room.seats[0].id).winner;
     if (reason !== 'item' && !winnerId) armTurn(room); // 아이템은 턴을 끝내지 않으므로 시간도 그대로
     broadcast(room, reason, extra);
-    if (winnerId) finishGame(room, room.seats.find((seat) => seat.id === winnerId), 'normal');
+    if (winnerId) {
+      finishGame(room, room.seats.find((seat) => seat.id === winnerId), 'normal');
+      return;
+    }
+    planBot(room, reason === 'item' ? 0 : cfg.botPauseMs);
+    if (reason !== 'item') botEmote(room, cfg.botEmoteChance);
+  }
+
+  // ── 대리 상대(봇) ──
+  /** 봇의 차례면 고민 시간 뒤에 행동하도록 예약한다 (pause = 상대 화면의 연출을 기다리는 시간). 턴 제한은 넘기지 않는다 */
+  function planBot(room, pause) {
+    clearTimeout(room.botTimer);
+    const seat = botSeatOf(room);
+    if (!seat || room.status !== 'playing' || !room.engine.getPublicState(seat.id).turn?.isMine) return;
+    const wait = Math.max(0, Math.min(pause + between(cfg.botThinkMs, rand), room.deadline - Date.now() - 1000));
+    room.botTimer = setTimeout(() => guard(() => botAct(room, seat)), wait);
+  }
+
+  function botAct(room, seat) {
+    if (room.status !== 'playing') return;
+    const action = seat.bot.decide(room.engine);
+    if (!action) return;
+    let item = action.type === 'item';
+    let result = item ? room.engine.useItem(seat.id, action.slotIndex) : room.engine.shoot(seat.id, action.target);
+    if (!result.ok) { // 일어나지 않아야 하지만 판이 멈추지 않게 상대에게 격발한다
+      cfg.onError(new Error(`봇 행동 실패: ${result.error}`));
+      item = false;
+      result = room.engine.shoot(seat.id, 'opponent');
+      if (!result.ok) return; // 남은 것은 턴 타이머가 처리한다
+    }
+    settle(room, item ? 'item' : 'shoot', { by: seat.id });
+  }
+
+  /** 가끔 기본 이모티콘으로 반응한다 — 사람의 말풍선 이모티콘과 같은 이벤트로 */
+  function botEmote(room, chance) {
+    const seat = botSeatOf(room);
+    if (!seat || room.status !== 'playing' || room.botEmoting || Date.now() < (room.botEmoteAfter ?? 0) || rand() >= chance) return;
+    room.botEmoting = true;
+    room.botEmoteTimer = setTimeout(() => guard(() => {
+      room.botEmoting = false;
+      if (room.status !== 'playing') return;
+      room.botEmoteAfter = Date.now() + cfg.botEmoteGapMs;
+      const id = BOT_EMOTE_IDS[Math.floor(rand() * BOT_EMOTE_IDS.length)];
+      emitTo(room, otherSeat(room, seat), 'receive_emote', { type: 'EMOTE', id, code: room.code });
+    }), between(cfg.botEmoteDelayMs, rand));
   }
 
   function overPayload(room, seat) {
@@ -301,12 +362,14 @@ export function createRoomManager({ io, cfg, log, guard, tiers, users = null, wa
     const record = seat.userId && users ? users.publicView(users.get(seat.userId)) : null; // 이 좌석 유저의 서버 전적 (로그인한 좌석만 — 상대 것은 보내지 않는다)
     const mmrDelta = room.deltas?.[seat.id]; // 랭킹전에서 실제로 기록된 이번 판 MMR 변동 (친선전 · 기록 안 된 좌석은 없음)
     const reward = room.rewards?.[seat.id]; // 서버 지갑이 이 좌석에 지급한 탄피 (지갑을 쓰지 않는 좌석은 없음)
+    const tierGold = room.tierGold?.[seat.id]; // 이번 판으로 새 티어에 닿아 받은 골드 불릿 { amount, tiers: [{ id, amount }] } (승급이 아니면 없음)
     return {
       code: room.code, mode: room.mode, ranked: isRanked(room), tier: room.tier, fee, prize, winner: room.result.winner, youWon: won, reason: room.result.reason, payout: won && !room.voided ? prize : 0,
       score: { you: view.me.wins, opponent: view.opponent.wins }, players, ...(record ? { record } : {}), ...(Number.isFinite(mmrDelta) ? { mmrDelta } : {}),
       ...(room.mode === 'private' ? { rematch: Boolean(otherSeat(room, seat).backId) } : {}), // 친선전: 상대가 남아 있어 재대결을 청할 수 있는가
       voided: room.voided ?? null, // 'EARLY_END' | 'PAIR_LIMIT' | null — 무효면 MMR · 전적 · 탄피 보상이 없다 (참가비는 환불)
       ...(reward ? { reward, wallet: wallets?.view(seat.userId) ?? null } : {}),
+      ...(tierGold ? { tierGold } : {}),
     };
   }
 
@@ -319,6 +382,7 @@ export function createRoomManager({ io, cfg, log, guard, tiers, users = null, wa
    */
   function recordResults(room) {
     room.deltas = {};
+    room.tierGold = {};
     if (!users || !isRanked(room) || room.voided) return; // 무효 판(조기 종료 · 같은 상대 반복)은 MMR · 전적을 건드리지 않는다
     const [a, b] = room.seats;
     if (a.userId && a.userId === b.userId) return;
@@ -331,6 +395,10 @@ export function createRoomManager({ io, cfg, log, guard, tiers, users = null, wa
     for (const seat of room.seats) {
       const after = seat.userId ? users.get(seat.userId)?.mmr : undefined;
       if (Number.isFinite(before[seat.id]) && Number.isFinite(after)) room.deltas[seat.id] = after - before[seat.id];
+      if (Number.isFinite(before[seat.id]) && Number.isFinite(after) && tierOf(after).index > tierOf(before[seat.id]).index) { // 새 티어에 닿았다 → 승급 골드 불릿 (티어마다 한 번 · 서버 지갑이 센다)
+        const gold = wallets?.tierUp?.(seat.userId, before[seat.id], after);
+        if (gold) room.tierGold[seat.id] = gold;
+      }
     }
   }
 
@@ -502,8 +570,9 @@ export function createRoomManager({ io, cfg, log, guard, tiers, users = null, wa
     for (const seat of room.seats) emitTo(room, seat, 'match_found', matchPayload(room, seat, false));
     armTurn(room);
     broadcast(room, 'start');
+    planBot(room, cfg.botPauseMs * 2); // 봇이 선공이면: 상대의 VS 화면 · 첫 장전 연출이 끝난 뒤
     listChanged(room); // 시작된 공개 방은 로비 목록에서 빠진다
-    log('판 시작', room.code, room.mode, room.tier);
+    log('판 시작', room.code, room.mode, room.tier, botSeatOf(room) ? '(대리 상대)' : '');
   }
 
   function forfeit(room, loser) { // 연결 끊김 · 나가기 → 상대 부전승
@@ -681,6 +750,19 @@ export function createRoomManager({ io, cfg, log, guard, tiers, users = null, wa
     return true;
   }
 
+  /**
+   * 상대를 못 찾은 빠른 매칭을 대리 상대(봇)와 시작한다. player = startMatchedRoom 의 한 사람, botProfile = botPlayer.js makeBotProfile.
+   * 화면에 보내는 것은 사람끼리의 매칭과 똑같다 (mode 'queue' 랭킹전). 방을 만들지 못하면 false.
+   */
+  function startBotRoom(tier, player, botProfile) {
+    const room = rooms.size < cfg.maxRooms ? newRoom('queue', tier) : null;
+    if (!room) return false;
+    room.seats.push(makeSeat('P1', player.socket, player.profile, player.paid ?? 0), makeBotSeat('P2', botProfile));
+    attach(player.socket, room);
+    startGame(room);
+    return true;
+  }
+
   function leaveRoom(socket) { // 방 나가기 (대기열에서 나가기는 matchmaker.leaveQueue — server/index.js 가 소켓의 위치를 보고 고른다)
     const seated = seatOfSocket(socket);
     if (seated?.room.status === 'waiting') closeRoom(seated.room);
@@ -719,6 +801,7 @@ export function createRoomManager({ io, cfg, log, guard, tiers, users = null, wa
     if (now - socket.data.lastEmote < cfg.emoteGapMs) return fail('RATE_LIMITED');
     socket.data.lastEmote = now;
     emitTo(seated.room, otherSeat(seated.room, seated.seat), 'receive_emote', { ...payload, code: seated.room.code });
+    botEmote(seated.room, cfg.botReplyChance);
     return { ok: true };
   }
 
@@ -740,6 +823,7 @@ export function createRoomManager({ io, cfg, log, guard, tiers, users = null, wa
     const relay = () => {
       if (seatOfSocket(socket)?.room !== seated.room || seated.room.status !== 'playing') return fail('NOT_IN_GAME'); // 확인하는 사이 판이 끝났다
       emitTo(seated.room, otherSeat(seated.room, seated.seat), 'receive_emote', { type: 'EMOTE', id: emote.id, code: seated.room.code });
+      botEmote(seated.room, cfg.botReplyChance);
       return { ok: true };
     };
     if (!emote.pack) return relay();
@@ -818,5 +902,5 @@ export function createRoomManager({ io, cfg, log, guard, tiers, users = null, wa
     rooms.clear();
   }
 
-  return { createPrivateRoom, joinPrivateRoom, createPublicRoom, joinPublicRoom, publicRooms, startMatchedRoom, leaveRoom, surrender, rejoinRoom, resumeRoom, hostedRoomOf, seatedElsewhere, rematch, gameAction, sendEmote, onDisconnect, stats, shutdown };
+  return { createPrivateRoom, joinPrivateRoom, createPublicRoom, joinPublicRoom, publicRooms, startMatchedRoom, startBotRoom, leaveRoom, surrender, rejoinRoom, resumeRoom, hostedRoomOf, seatedElsewhere, rematch, gameAction, sendEmote, onDisconnect, stats, shutdown };
 }

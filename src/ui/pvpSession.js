@@ -87,6 +87,12 @@ function onPvpStart(e) {
   }
 }
 
+/** game_over.tierGold → { amount, tiers: [{ id, amount }] } | null (서버가 보낸 값의 모양만 믿는다 — 지급은 서버가 이미 했고, 이 값은 안내용) */
+function readTierGold(v) {
+  const tiers = (Array.isArray(v?.tiers) ? v.tiers : []).filter((t) => typeof t?.id === 'string' && Number.isFinite(t.amount) && t.amount > 0).map((t) => ({ id: t.id, amount: Math.floor(t.amount) }));
+  return tiers.length ? { amount: tiers.reduce((sum, t) => sum + t.amount, 0), tiers } : null;
+}
+
 /** 이 이벤트를 처리해도 되는가: 지금 세션 · 닫히지 않음 · 내 방 코드와 같음 (다른 방 · 지난 판 이벤트는 버린다) */
 const mine = (s, m) => S === s && !s.closed && typeof m?.code === 'string' && m.code === s.code;
 
@@ -106,6 +112,7 @@ function bind(s) {
     voided: m?.voided === 'EARLY_END' || m?.voided === 'PAIR_LIMIT' ? m.voided : null, // 서버가 무효로 판정한 판 (MMR · 전적 · 탄피 보상 없음)
     reward: m?.reward && Number.isFinite(m.reward.brass) ? { brass: Math.max(0, Math.floor(m.reward.brass)), refunded: Math.max(0, Math.floor(m.reward.refunded) || 0) } : null, // 서버 지갑이 지급한 탄피
     wallet: m?.wallet && typeof m.wallet === 'object' ? m.wallet : null, // 정산 뒤 서버 지갑 (이 기기의 거울을 맞춘다)
+    tierGold: readTierGold(m?.tierGold), // 이번 판으로 새 티어에 처음 닿아 서버가 지급한 골드 불릿 (승급이 아니면 null)
     rematch: m?.rematch === true, // 친선전: 상대가 남아 있어 재대결을 신청할 수 있다
   }));
   on('rematch_state', (m) => { s.rematch = REMATCH_STATE[m?.status] ?? s.rematch; }); // 내 화면이 마지막 연출 중일 때 상대가 먼저 신청 · 이탈한 경우
@@ -351,7 +358,7 @@ export async function pvpSettle(won) {
   if (managed) hooks.profile.adoptWallet(over.wallet); // 지갑의 원본은 서버 — 거울을 맞춘다 (위에서 더한 탄피는 이 값으로 덮인다)
   if (!ranked && over?.rematch && S === s && !s.closed && s.socket.connected) holdForRematch(s);
   else pvpEnd();
-  return { ...outcome, brass: managed ? hooks.profile.brass : outcome.brass, refunded: over?.reward?.refunded ?? 0, pvp: { tier: s.match.tier, mode: s.match.mode, ranked, fee, payout, record } };
+  return { ...outcome, brass: managed ? hooks.profile.brass : outcome.brass, refunded: over?.reward?.refunded ?? 0, tierGold: over?.tierGold ?? null, pvp: { tier: s.match.tier, mode: s.match.mode, ranked, fee, payout, record } };
 }
 
 // ───────── 친선전 재대결 ─────────

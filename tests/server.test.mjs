@@ -12,6 +12,7 @@
 //   Phase 11 (서버 지갑): 지갑 API 검증(구매 · 장착 · 서버 상자) · 출석 7일 사이클(한국 시간 자정 · 날짜 위조 무시) · 긴급 보급 하루 3회 · 연습 보상 하루 5판 · DB 컬럼 저장/복원 · 지갑 컬럼 없는 DB 폴백
 //                (참가비 선결제 · 환불 · 상금 · 조기 종료 무효 · 같은 상대 하루 3판 제한 · 서버가 정한 스킨 표시 · 로비 접속자 통계)
 //   Phase 10 (닉네임): 가입 닉네임 필수 · 규칙 · 비속어 · 중복 확인 API · 대소문자 무시 중복 · 동시 가입 · DB unique 충돌 · 예전 닉네임 계정 호환
+//   Phase 24 (대리 상대): 골드 미만만 4.5~6초 뒤 봇 · 골드부터는 계속 대기 · 정산(MMR · 탄피 · 승급 보상) · 순위표 제외
 //   Phase 9 (항복): 공개 방 · 빠른 매칭 항복 = 항복자 −20 · 상대 +25 를 DB 요청 하나로 정산 · 친선 비밀방은 기록 없음 · 중복 · 동시 항복 · 재접속 · 끊김 유예 중 항복 · 방 격리
 import http from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -23,6 +24,13 @@ import { createGameServer, QUEUE_TIERS, clientAddress } from '../server/index.js
 import { roomChannel, ROOM_DEFAULTS, profileOf } from '../server/roomManager.js';
 import { ACCOUNT_SQL, PROFILE_SQL, SHOP_SQL, GUN_SKIN_SQL, FINISHER_SQL } from '../server/userStore.js';
 import { hashPassword, issueToken, TOKEN_TTL_SEC } from '../server/auth.js';
+import { claimTierGold, defaultWallet, normalizeWallet } from '../server/wallet.js';
+import { TIER_GOLD } from '../src/engine/tierRewards.js';
+import { TIERS, rewardFor } from '../src/ui/storeData.js';
+import { createMatchmaker } from '../server/matchmaker.js';
+import { BOT_BELOW_TIER, BOT_EMOTE_IDS, BOT_NICKNAMES, botEligible, makeBotProfile } from '../server/botPlayer.js';
+import { AIDealer } from '../src/engine/aiDealer.js';
+import { checkNewNickname } from '../src/engine/nicknameRules.js';
 
 const T0 = performance.now();
 let pass = 0;
@@ -75,8 +83,8 @@ const head = (port, urlPath) => new Promise((resolve, reject) => {
 });
 
 
-/** 테스트 서버: 모두 127.0.0.1 에서 접속하므로 IP · 계정 제한을 넉넉히 둔다 (제한 자체는 Phase 14 에서 좁혀 검사) */
-const testServer = (options = {}) => createGameServer({ signupPer10Min: 10_000, signupPerDay: 10_000, roomsPerMinute: 10_000, joinFailsPerMinute: 10_000, maxSocketsPerIp: 10_000, eventsPerSec: 1000, ...options }); // eventsPerSec: 여러 판을 1초 안에 연달아 두면 기본 상한(30)에 걸려 surrender · join_queue 가 거절된다
+/** 테스트 서버: 모두 127.0.0.1 에서 접속하므로 IP · 계정 제한을 넉넉히 둔다 (제한 자체는 Phase 14 에서 좁혀 검사) · 대리 상대(봇)는 Phase 24 에서만 켠다 */
+const testServer = (options = {}) => createGameServer({ botWaitMs: null, signupPer10Min: 10_000, signupPerDay: 10_000, roomsPerMinute: 10_000, joinFailsPerMinute: 10_000, maxSocketsPerIp: 10_000, eventsPerSec: 1000, ...options }); // eventsPerSec: 여러 판을 1초 안에 연달아 두면 기본 상한(30)에 걸려 surrender · join_queue 가 거절된다
 
 // ───────── 계정 도우미 ─────────
 const PASSWORD = 'secret-pass1';
@@ -1400,8 +1408,12 @@ async function phase14() {
   for (const path of ['/server/index.js', '/server/userStore.js', '/tests/server.test.mjs', '/package.json', '/.env', '/.git/config', '/scripts/build-www.mjs', '/notes.txt', '/backup.sql', '/capacitor.config.json', '/node_modules/express/package.json']) {
     eq(await status(path), 404, `80 공개하지 않는 경로: ${path}`);
   }
-  eq(await Promise.all(['/', '/index.html', '/style.css', '/src/ui/app.js', '/manifest.webmanifest', '/public/sounds/live-shot.mp3', '/assets/og-image.png'].map(status)), [200, 200, 200, 200, 200, 200, 200], '80 게임에 필요한 파일은 그대로 (실탄 녹음 · 미리보기 그림 포함)');
+  eq(await Promise.all(['/', '/index.html', '/style.css', '/src/ui/app.js', '/manifest.webmanifest', '/public/sounds/live-shot.mp3', '/assets/og-image.png', '/public/og-thumbnail.png'].map(status)), [200, 200, 200, 200, 200, 200, 200, 200], '80 게임에 필요한 파일은 그대로 (실탄 녹음 · 미리보기 그림 포함)');
   eq([(await headersOf('/public/sounds/live-shot.mp3')).get('content-type'), await status('/public/../server/index.js')], ['audio/mpeg', 404], '80 녹음은 audio/mpeg 로 · public 을 거쳐 서버 파일로 갈 수 없다');
+  const pageOf = async (urlPath) => (await httpCall(port, 'GET', urlPath)).text.match(/property="og:url" content="([^"]*)"/)?.[1];
+  eq([await pageOf('/'), await pageOf('/?room=a7k9'), await pageOf('/index.html?room=A7K9'), await pageOf('/?room=<script>'), await pageOf('/?room=OOOO')],
+    ['https://last-chamber-aaz9.onrender.com', 'https://last-chamber-aaz9.onrender.com/?room=A7K9', 'https://last-chamber-aaz9.onrender.com/?room=A7K9', 'https://last-chamber-aaz9.onrender.com', 'https://last-chamber-aaz9.onrender.com'],
+    '80 초대 링크의 미리보기 주소에는 방 코드가 남는다 (모양이 틀린 값은 끼워 넣지 않는다)');
   const health = await (await fetch(`${base}/healthz`)).json();
   eq([health.ok, 'dbHost' in health, 'dbKey' in health, 'node' in health, 'users' in health, typeof health.dbError, health.ipSource], [true, false, false, false, false, 'boolean', 'socket'], '80 /healthz 는 상태만 (DB 주소 · 키 종류 · 버전 · 오류 원문 없음)');
 
@@ -2248,6 +2260,218 @@ async function phase22() {
   await server.stop();
 }
 
+// ───────── Phase 23: 랭킹전 티어 승급 골드 불릿 ─────────
+async function phase23() {
+  // 규칙(지갑): 올라간 티어마다 한 번 — 이미 받은 티어 · 강등 · 같은 티어는 0
+  const w = defaultWallet();
+  eq([TIERS.map((t) => TIER_GOLD[t.id] ?? 0), TIERS.map((t) => t.min)], [[0, 10, 20, 30, 50, 100], [0, 1100, 1300, 1600, 1900, 2500]], '160 티어별 승급 보상: 브론즈 0 · 실버 10 · 골드 20 · 플래티넘 30 · 마스터 50 · 마피아 100');
+  eq([claimTierGold(w, 1075, 1099), claimTierGold(w, 1099, 1100), claimTierGold(w, 1100, 1125), claimTierGold(w, 1125, 1099), w.extra.tierGold],
+    [null, { amount: 10, tiers: [{ id: 'silver', amount: 10 }] }, null, null, { paid: ['silver'], owed: 10 }], '160 새 티어에 닿을 때만 · 같은 티어 · 강등은 없다');
+  eq([claimTierGold(w, 1099, 1100), w.extra.tierGold.owed], [null, 10], '160 강등됐다 다시 올라도 같은 티어는 한 번뿐');
+  eq(claimTierGold(w, 1250, 1950)?.amount, 20 + 30 + 50, '160 한 번에 여러 티어를 넘으면 합쳐서 (받은 적 없는 티어만)');
+  const kept = normalizeWallet(JSON.parse(JSON.stringify(w)));
+  eq([kept.extra.tierGold, normalizeWallet({ extra: { tierGold: { paid: ['silver', 'silver', 'nope', 'bronze'], owed: -5 } } }).extra.tierGold], [{ paid: ['silver', 'gold', 'platinum', 'master'], owed: 110 }, { paid: ['silver'], owed: 0 }], '160 저장 · 불러오기를 거쳐도 기록이 그대로 · 이상한 값은 걸러진다');
+
+  // 판: 실제 랭킹전으로 1100 에 닿으면 game_over 에 tierGold · 골드 계좌에 +10
+  const server = testServer({ quiet: true, onError, userDataFile: null, authSecret: 'test-secret' });
+  const port = await server.start(0, '127.0.0.1');
+  const shop = shopApi(port);
+  const A = await player(port, '승급갑');
+  const B = await player(port, '승급을');
+  const idOf = (who) => who.account.user_id;
+  const duel = async () => { // A 가 이기는 랭킹전 한 판 (B 가 1라운드 뒤 항복)
+    const [mA, mB] = await queueMatch(A, B);
+    await finishRound1(A, B, mA.code);
+    await B.call('surrender');
+    return [await A.waitFor('game_over', (m) => m.code === mA.code), await B.waitFor('game_over', (m) => m.code === mB.code)];
+  };
+  for (let i = 0; i < 3; i += 1) server.users.recordMatch(idOf(A), idOf(B)); // A 1075 · B 940
+  eq([(await shop(A)).gold, server.users.get(idOf(A)).mmr], [0, 1075], '161 승급 전: 골드 0 · MMR 1075');
+  const [oA, oB] = await duel();
+  eq([oA.mmrDelta, oA.record.mmr, oA.tierGold, oB.tierGold], [25, 1100, { amount: 10, tiers: [{ id: 'silver', amount: 10 }] }, undefined], '161 실버(1100)에 처음 닿으면 game_over 에 tierGold — 진 쪽에는 없다');
+  const after = await shop(A);
+  eq([after.gold, after.wallet.brass > 300], [10, true], '161 골드 불릿 +10 이 서버 계좌에 들어갔다 (탄피 정산과는 별개)');
+  eq(server.users.walletNow(idOf(A)).extra.tierGold, { paid: ['silver'], owed: 0 }, '161 받은 티어는 기록되고 받을 금액은 비었다');
+  for (let i = 0; i < 3; i += 1) server.users.recordMatch(idOf(B), idOf(A)); // A 1040 — 실버에서 내려갔다
+  for (let i = 0; i < 2; i += 1) server.users.recordMatch(idOf(A), idOf(B)); // A 1090
+  const [oA2] = await duel(); // 1115 — 다시 실버
+  eq([oA2.record.mmr, oA2.tierGold, (await shop(A)).gold], [1115, undefined, 10], '161 강등됐다 다시 올라도 같은 티어 보상은 두 번 없다');
+  const friendly = await A.call('create_private_room', { profile: {} });
+  await B.call('join_private_room', { code: friendly.code, profile: {} });
+  await A.waitFor('match_found', (m) => m.code === friendly.code);
+  await finishRound1(A, B, friendly.code);
+  await B.call('surrender');
+  const fo = await A.waitFor('game_over', (m) => m.code === friendly.code);
+  eq([fo.ranked, fo.tierGold, (await shop(A)).gold], [false, undefined, 10], '161 친선전은 티어도 보상도 없다');
+  await server.stop();
+}
+
+// ───────── Phase 24: 빠른 매칭의 대리 상대 (골드 미만만) ─────────
+/** 서버 없이 대기열만: 지어낸 소켓 · 방 · 유저로 누가 봇을 만나는지 본다 */
+function fakeQueue({ botWaitMs = [10, 20] } = {}) {
+  const sockets = new Map();
+  const records = new Map();
+  const log = { matched: [], bots: [] };
+  const rooms = {
+    seatedElsewhere: () => false,
+    startMatchedRoom: (tier, players) => { log.matched.push(players.map((p) => p.socket.id)); return true; },
+    startBotRoom: (tier, player, botProfile) => { log.bots.push({ tier, id: player.socket.id, botProfile }); return true; },
+  };
+  const users = { get: (id) => records.get(id), checkNickname: async () => ({ ok: true, available: true }) };
+  const matchmaker = createMatchmaker({ io: { sockets: { sockets } }, rooms, users, botWaitMs, onError });
+  const join = (id, mmr, tier = 'free') => {
+    records.set(id, { mmr, nickname: id });
+    const socket = { id, connected: true, data: { where: null, user: { id, nickname: id, rec: records.get(id) } }, emit: () => {} };
+    sockets.set(id, socket);
+    matchmaker.joinQueue(socket, { tier, profile: {} });
+    return socket;
+  };
+  return { matchmaker, join, sockets, log };
+}
+
+async function phase24() {
+  eq([ROOM_DEFAULTS.botWaitMs, ROOM_DEFAULTS.botThinkMs, BOT_BELOW_TIER], [[4500, 6000], [1500, 3500], 'gold'], '162 대기 4.5~6초 · 고민 1.5~3.5초 · 골드 미만만');
+  eq([0, 1000, 1099, 1100, 1299, 1300, 1600, 1900, 2500, undefined].map((mmr) => botEligible(mmr)), [true, true, true, true, true, false, false, false, false, false], '162 브론즈 · 실버만 대상 (골드부터 · 모르는 값은 아니다)');
+
+  // 이름 · 프로필
+  ok(BOT_NICKNAMES.length >= 30 && new Set(BOT_NICKNAMES.map((n) => n.toLowerCase())).size === BOT_NICKNAMES.length, '163 닉네임 후보 30개 이상 · 겹침 없음');
+  eq(BOT_NICKNAMES.filter((n) => !checkNewNickname(n).ok), [], '163 모두 가입 닉네임 규칙을 지킨다');
+  let n = 0;
+  const rng = () => { n = (n * 48271 + 12345) % 2147483647; return n / 2147483647; };
+  const made = [];
+  for (let i = 0; i < 300; i += 1) made.push(await makeBotProfile({ mmr: i % 2 ? 1290 : 1000, avoid: ['noirfox'], isTaken: async (name) => name === 'Raven07', rng }));
+  ok(made.every((p) => p.mmr < 1300 && p.mmr >= 880 && p.wins >= 0 && p.losses >= 0 && p.tier === (p.mmr >= 1100 ? 'silver' : 'bronze')), '163 봇의 MMR 은 골드 미만 · 티어와 맞는다');
+  ok(made.every((p) => p.nickname !== 'noirfox' && p.nickname !== 'Raven07'), '163 상대의 이름 · 가입한 이름은 쓰지 않는다');
+  eq([...new Set(made.map((p) => p.gunSkinId))].sort(), ['default', 'gun_chrome', 'gun_gold'], '163 총기: 대부분 기본, 간혹 크롬 실버 · 황금 피스메이커');
+  const skinned = made.filter((p) => p.gunSkinId !== 'default').length / made.length;
+  ok(skinned > 0.12 && skinned < 0.42, `163 스킨은 간혹 (${Math.round(skinned * 100)}%)`);
+  ok(new Set(made.map((p) => p.avatarId)).size >= 6 && new Set(made.map((p) => p.frameId)).size >= 3, '163 아바타 · 프레임이 다양하다');
+
+  // 대기열: 누가 봇을 만나는가
+  for (const [label, mmr] of [['브론즈', 1000], ['실버 끝', 1295]]) {
+    const q = fakeQueue();
+    q.join('solo', mmr);
+    await sleep(60);
+    eq([q.log.bots.map((b) => b.id), q.matchmaker.queued()], [['solo'], 0], `164 ${label}: 기다려도 상대가 없으면 봇 · 대기열에서 빠진다`);
+  }
+  for (const mmr of [1300, 1600, 1900, 2500]) {
+    const q = fakeQueue();
+    q.join('high', mmr);
+    await sleep(60);
+    eq([q.log.bots.length, q.log.matched.length, q.matchmaker.queued()], [0, 0, 1], `165 MMR ${mmr}(골드 이상): 시간이 지나도 봇 없이 계속 대기`);
+    q.matchmaker.clear();
+  }
+  const paired = fakeQueue();
+  paired.join('a', 1000);
+  paired.join('b', 1000);
+  await sleep(60);
+  eq([paired.log.matched, paired.log.bots.length], [[['a', 'b']], 0], '166 실제 상대가 먼저 오면 사람끼리 · 봇 없음');
+  const quit = fakeQueue();
+  const left = quit.join('c', 1000);
+  quit.matchmaker.leaveQueue(left);
+  const gone = quit.join('d', 1000, 'pro');
+  gone.connected = false;
+  quit.matchmaker.onDisconnect(gone);
+  await sleep(60);
+  eq([quit.log.bots.length, quit.matchmaker.queued()], [0, 0], '166 취소하거나 끊기면 봇도 오지 않는다');
+  const off = fakeQueue({ botWaitMs: null });
+  off.join('e', 1000);
+  await sleep(40);
+  eq(off.log.bots.length, 0, '166 botWaitMs 를 끄면 봇 없음');
+
+  // 실제 서버 · 기본 시간(4.5~6초): 브론즈는 봇과 시작, 골드는 계속 대기
+  {
+    const server = testServer({ quiet: true, onError, userDataFile: null, authSecret: 'test-secret', botWaitMs: ROOM_DEFAULTS.botWaitMs });
+    const port = await server.start(0, '127.0.0.1');
+    const shop = shopApi(port);
+    const G = await player(port, '골드대기');
+    const B = await player(port, '새내기');
+    server.users.get(G.account.user_id).mmr = 1300;
+    await shop(G);
+    const t = performance.now();
+    await G.call('join_queue', { tier: 'pro', profile: {} });
+    await B.call('join_queue', { tier: 'free', profile: {} });
+    const found = await B.waitFor('match_found', (m) => m.mode === 'queue', 8000);
+    const waited = performance.now() - t;
+    ok(waited > 4400 && waited < 7000, `167 브론즈: 약 5초 뒤 상대가 잡힌다 (${Math.round(waited)}ms)`);
+    eq([found.ranked, found.tier, found.fee, BOT_NICKNAMES.includes(found.opponent.profile.nickname)], [true, 'free', 0, true], '167 일반 랭킹전 그대로의 match_found');
+    await sleep(Math.max(0, 6600 - (performance.now() - t)));
+    eq([G.inbox.filter((m) => m.event === 'match_found').length, (await shop(G)).wallet.brass], [0, 100], '167 골드: 6초가 지나도 상대 없이 대기 (참가비는 낸 채)');
+    await G.call('leave_queue');
+    eq((await shop(G)).wallet.brass, 300, '167 취소하면 참가비를 돌려받는다');
+    await B.call('surrender');
+    const early = await B.waitFor('game_over', (m) => m.code === found.code);
+    eq([early.voided, early.youWon, server.users.get(B.account.user_id).losses], ['EARLY_END', false, 0], '167 1라운드 전에 항복하면 사람끼리와 똑같이 무효');
+    await server.stop();
+  }
+
+  // 판: 빠른 봇과 끝까지 두어 정산 · 순위표를 본다
+  const server = testServer({ quiet: true, onError, userDataFile: null, authSecret: 'test-secret', botWaitMs: [20, 30], botThinkMs: [4, 8], botPauseMs: 0, botEmoteChance: 1, botReplyChance: 1, botEmoteDelayMs: [2, 4], botEmoteGapMs: 0 });
+  const port = await server.start(0, '127.0.0.1');
+  const shop = shopApi(port);
+  const A = await player(port, '도전자');
+  const id = A.account.user_id;
+  const human = await player(port, '비교대상'); // 사람 프로필의 모양 (봇과 같아야 한다)
+  const shape = (p) => Object.keys(p).sort();
+  await shop(A);
+
+  /** 대리 상대와 한 판: 이쪽도 AI 딜러의 판단으로 둔다 → { found, over } */
+  const duel = async () => {
+    A.inbox.length = 0;
+    await A.call('join_queue', { tier: 'free', profile: {} });
+    const found = await A.waitFor('match_found', (m) => m.mode === 'queue', 3000);
+    const dealer = new AIDealer(found.you);
+    const memory = { knownShell: null };
+    let read = 0;
+    let sentEmote = false;
+    const until = Date.now() + 15_000;
+    while (Date.now() < until) {
+      const over = A.inbox.find((m) => m.event === 'game_over' && m.payload.code === found.code);
+      if (over) return { found, over: over.payload };
+      const updates = A.inbox.filter((m) => m.event === 'state_update' && m.payload.code === found.code);
+      for (; read < updates.length; read += 1) dealer.observe(updates[read].payload.events, memory);
+      const state = updates.at(-1)?.payload.state;
+      if (state && !state.winner && state.turn?.isMine) {
+        if (!sentEmote) { sentEmote = true; await A.call('send_emote', { type: 'EMOTE', id: 'nod' }); }
+        const action = dealer.decideNextAction(state, memory);
+        await A.call('game_action', action.type === 'item' ? { type: 'use_item', index: action.slotIndex } : { type: 'shoot', target: action.target });
+      }
+      await sleep(10);
+    }
+    throw new Error('대리 상대와의 판이 끝나지 않았다');
+  };
+
+  const accounts = server.users.size();
+  let won = null;
+  let games = 0;
+  let botActed = false;
+  let emotes = [];
+  let marked = false;
+  for (; games < 30 && !won; games += 1) {
+    const rec = server.users.get(id);
+    rec.mmr = 1080; // 이기면 1105 — 실버에 처음 닿는다
+    const brass = server.users.walletNow(id).brass;
+    const { found, over } = await duel();
+    const streak = server.users.get(id).streak;
+    const delta = over.youWon ? 25 : -20;
+    eq([over.reason, over.ranked, over.voided, over.mmrDelta, over.record.mmr], ['normal', true, null, delta, 1080 + delta], `168 판 ${games + 1}: 랭킹 점수 ${delta > 0 ? '+' : ''}${delta}`);
+    eq([over.reward.brass, server.users.walletNow(id).brass - brass], [rewardFor(over.youWon, over.youWon ? streak : 0).total, rewardFor(over.youWon, over.youWon ? streak : 0).total], `168 판 ${games + 1}: 탄피 보상이 서버 지갑에`);
+    eq(shape(found.opponent.profile), shape(found.myProfile), '168 상대 프로필의 모양이 사람과 같다');
+    botActed ||= A.inbox.some((m) => m.event === 'state_update' && m.payload.by === found.opponent.id);
+    emotes = emotes.concat(A.inbox.filter((m) => m.event === 'receive_emote').map((m) => m.payload));
+    marked ||= A.inbox.some((m) => /"(bot|isBot|ai)"\s*:/i.test(JSON.stringify(m.payload)));
+    if (over.youWon) won = over;
+  }
+  ok(won, `169 ${games}판 안에 승리 확인`);
+  eq([won.record.wins, won.tierGold, (await shop(A)).gold], [1, { amount: 10, tiers: [{ id: 'silver', amount: 10 }] }, 10], '169 승리: 전적 +1 · 실버 최초 승급 골드 불릿 10');
+  eq([server.users.get(id).wins + server.users.get(id).losses, botActed, marked], [games, true, false], '169 모든 판이 전적에 · 상대가 직접 두었다 · 봇 표시는 보내지 않는다');
+  ok(emotes.length > 0 && emotes.every((e) => e.type === 'EMOTE' && BOT_EMOTE_IDS.includes(e.id)), `169 상대가 기본 이모티콘으로 반응 (${emotes.length}번)`);
+  const board = await server.users.leaderboard(50);
+  eq([board.map((r) => r.nickname), server.users.size()], [['도전자'], accounts], '170 순위표에는 사람만 — 봇은 계정으로 저장되지 않는다');
+  ok(!board.some((r) => BOT_NICKNAMES.includes(r.nickname)) && server.users.get(human.account.user_id).wins === 0, '170 다른 계정의 전적은 그대로');
+  await server.stop();
+}
+
 try {
   await phase1();
   await phase2();
@@ -2271,6 +2495,8 @@ try {
   await phase20();
   await phase21();
   await phase22();
+  await phase23();
+  await phase24();
 } catch (err) {
   fails.push(`테스트 중단: ${err.message}`);
   console.log(`  ✗ 테스트 중단: ${err.stack ?? err.message}`);

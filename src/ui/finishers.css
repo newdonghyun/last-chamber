@@ -121,6 +121,10 @@
 .finisher.is-calm :is(.fn-grade, .fn-half) { opacity: 1; }
 .finisher.is-calm.is-standard .fn-flash { display: block; opacity: .55; }
 @keyframes fn-calm { 0% { opacity: 0; } 18%, 80% { opacity: 1; } 100% { opacity: 0; } }
+/* 모션 줄이기: 색 번짐만으로는 킬 연출이 안 터진 것처럼 보여서 상점의 정지 그림을 가운데에 한 장 (움직임 없이 나타났다 사라지는 것은 위의 fn-calm) */
+.finisher .fn-still { display: none; }
+.finisher.is-calm .fn-still { position: absolute; top: 46%; left: 50%; display: block; width: min(80vw, 56vh); aspect-ratio: 16 / 10; translate: -50% -50%; overflow: hidden; border-radius: 14px; box-shadow: 0 0 0 2px rgba(255, 255, 255, .4), 0 12px 36px rgba(0, 0, 0, .7); }
+.finisher.is-calm .fn-still svg { display: block; width: 100%; height: 100%; }
 
 /* ── [프로필 꾸미기 · 상점]의 [킬 연출] 탭 (칸 모양은 shop.css 의 .pe-gun-card) ── */
 .pe-fn-art { display: block; width: 100%; aspect-ratio: 16 / 10; overflow: hidden; border-radius: 10px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); }

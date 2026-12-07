@@ -50,8 +50,10 @@ import { myLook, LOOK_CHANGED } from './myCard.js'; // 내 아바타 · 프레�
 import { openOnTap } from './rankerCard.js'; // 순위표에서 누른 유저의 프로필 창
 import { shopState, refreshShop, buyItem, SHOP_CHANGED } from './shopClient.js'; // 골드 불릿 전용 스킨
 import { installGunArt } from './gunArt.js'; // 골드 전용 총의 그림
+import { flameArt } from './flameArt.js'; // 총구 화염 그림 (상자 결과 · 수집 도감)
 import { createFinisherPlayer, finisherThumb } from './finisherFx.js'; // 킬 연출 (결정타 순간의 화면 · 정지 그림)
 import { DEFAULT_FINISHER_ID, isKillShot } from '../engine/finishers.js';
+import { tierGoldOf } from '../engine/tierRewards.js'; // 티어 승급 골드 불릿
 import { createEmoteUi } from './emoteUi.js'; // 도발 이모티콘 (말풍선)
 import { findEmote } from '../engine/emotes.js';
 import { showVersus } from './versus.js'; // 매칭 성사(VS) 연출
@@ -201,6 +203,7 @@ const el = {
   rewardActions: $('reward-actions'),
   rewardNote: $('reward-note'),
   resultReason: $('result-reason'),
+  resultTier: $('result-tier'),
   btnDouble: $('btn-double'),
   doubleSub: $('double-sub'),
   btnProtect: $('btn-protect'),
@@ -636,6 +639,8 @@ function closeResult() {
   el.btnDouble.hidden = true;
   rewardNote('');
   el.resultReason.textContent = '';
+  setHidden(el.resultTier, true);
+  el.resultTier.replaceChildren();
   el.btnAgain.disabled = false;
   el.btnAgain.classList.remove('is-offered');
   for (const btn of [el.btnDouble, el.btnProtect]) {
@@ -697,8 +702,22 @@ function showReward(outcome) {
   el.rewardActions.hidden = el.btnDouble.hidden && el.btnProtect.hidden;
   tweenNumber(el.rewardTotal, 0, net, { format: shellText, ms: 750 });
   el.resultReason.textContent = noRewardReason(outcome);
+  showTierGold(outcome);
   const brassText = net > 0 ? `탄피 ${fmt(net)}개를 얻었다` : net < 0 ? `탄피 ${fmt(-net)}개를 잃었다` : '탄피 변동 없음';
-  el.srLog.textContent = `${outcome.won ? '승리' : '패배'}. ${brassText}. ${modeText(outcome)}.${outcome.limited ? ' 오늘 AI 연습 보상 한도를 채웠다.' : ''}${outcome.tierChange ? ` ${outcome.tierChange === 'up' ? '승급' : '강등'}: ${outcome.tier.label}.` : ''}`;
+  el.srLog.textContent = `${outcome.won ? '승리' : '패배'}. ${brassText}. ${modeText(outcome)}.${outcome.limited ? ' 오늘 AI 연습 보상 한도를 채웠다.' : ''}${outcome.tierChange ? ` ${outcome.tierChange === 'up' ? '승급' : '강등'}: ${outcome.tier.label}.` : ''}${outcome.tierGold ? ` 승급 보상으로 골드 불릿 ${fmt(outcome.tierGold.amount)}개를 받았다.` : ''}`;
+}
+
+// 랭킹전에서 새 티어에 처음 닿았다: 승급 보상으로 서버가 넣어 준 골드 불릿을 결과 화면에 알린다 (잔액은 상점 거울을 다시 받아 맞춘다)
+function showTierGold(outcome) {
+  const gold = outcome.tierGold;
+  setHidden(el.resultTier, !gold);
+  if (!gold) return;
+  const name = outcome.tierChange === 'up' ? outcome.tier.ko : '';
+  const row = h('span', 'rt-gold');
+  row.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-gold"></use></svg>';
+  row.append('골드 불릿 ', h('b', '', `+${fmt(gold.amount)}`));
+  el.resultTier.replaceChildren(h('span', 'rt-head', 'TIER UP'), ...(name ? [h('span', '', `${name} 승급 보상`)] : [h('span', '', '승급 보상')]), row);
+  if (userSession.isLoggedIn) refreshShop(); // 골드 잔액 · 해금 다시 받기
 }
 
 /** 결과 → 타이틀(로비) */
@@ -939,7 +958,7 @@ function renderRecord() {
   const fill = h('i');
   fill.style.setProperty('--p', String(tier.progress));
   bar.append(fill);
-  progress.append(bar, h('p', '', tier.next ? `다음 티어 ${tier.next.ko} (${tier.next.en}) · ${fmt(tier.toNext)} MMR 남음` : '최고 티어에 올랐다'));
+  progress.append(bar, h('p', '', tier.next ? `다음 티어 ${tier.next.ko} (${tier.next.en}) · ${fmt(tier.toNext)} MMR 남음${tierGoldOf(tier.next.id) ? ` · 처음 오르면 골드 불릿 +${fmt(tierGoldOf(tier.next.id))}` : ''}` : '최고 티어에 올랐다'));
   el.pfHero.replaceChildren(tierBadge(tier, 'is-xl'), text, mmr, progress);
 
   const practice = profile.practice;
@@ -1411,7 +1430,7 @@ function chipRow(colors) {
   return chips;
 }
 
-// 상자 아이템의 그림: 총 · 테이블은 상점 카드와 같은 미리보기, 화염은 내 총에 끼운 모습, 킬 연출은 정지 그림
+// 상자 아이템의 그림: 총 · 테이블은 상점 카드와 같은 미리보기, 화염은 총구에서 터지는 모습(크게), 킬 연출은 정지 그림
 function lootArt(item) {
   if (item.kind === 'gun' || item.kind === 'table') return skinPreview(item.kind, item);
   if (item.kind === 'finisher') {
@@ -1422,8 +1441,12 @@ function lootArt(item) {
     box.append(art);
     return box;
   }
-  const gunVars = getItem(KIND.GUN, profile.equippedId(KIND.GUN))?.vars ?? {};
-  return skinPreview(KIND.GUN, { vars: { ...gunVars, ...item.vars } });
+  const gunVars = getItem(KIND.GUN, profile.equippedId(KIND.GUN))?.vars ?? {}; // 스킨 고유 화염은 장착한 총의 색
+  const box = h('div', 'skin-preview is-flame');
+  box.setAttribute('aria-hidden', 'true');
+  for (const [key, value] of Object.entries({ ...skinDefaults[KIND.GUN], ...gunVars, ...item.vars })) box.style.setProperty(key, value);
+  box.innerHTML = flameArt(); // 총구에서 터지는 한 방을 크게 — 총 그림 끝에 작게 붙이면 화염끼리 구별이 안 됐다
+  return box;
 }
 
 const lootEquipped = (item) => (item.kind === 'flame' ? profile.equippedFlame === item.id : profile.equippedId(item.kind) === item.id);

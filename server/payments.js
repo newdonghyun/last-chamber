@@ -2,7 +2,7 @@
  * ODD ROULETTE - 골드 불릿 결제 연동 자리 (POST /api/payments/prepare · /api/payments/verify)
  *
  *   지금은 PG(토스페이먼츠 · 포트원 등)가 연결돼 있지 않다 → 두 요청 모두 PAYMENT_NOT_READY 로 답하고 아무것도 지급하지 않는다.
- *   골드 불릿이 늘어나는 길은 관리자 지급(POST /api/admin/grant-gold) 하나뿐이다.
+ *   골드 불릿이 늘어나는 길은 관리자 지급(POST /api/admin/grant-gold)과 랭킹전 티어 승급 보상(server/wallet.js claimTierGold)뿐이다.
  *
  *   PG 를 연결할 때 provider 를 넘긴다:
  *     provider.prepare({ userId, pack })    → { ok: true, orderId, clientData }   주문을 만들고 결제창에 필요한 값 (비밀 키는 보내지 않는다)

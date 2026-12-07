@@ -185,7 +185,7 @@ export function createFinisherPlayer({ doc = globalThis.document, reducedMotion 
     node.className = `finisher is-${LOOKS[id].slug}${calm ? ' is-calm' : ''}`;
     node.setAttribute('aria-hidden', 'true');
     node.setAttribute('popover', 'manual'); // 열려 있는 창(상점 · 결과)보다 위에, 아무것도 막지 않고
-    node.innerHTML = markup;
+    node.innerHTML = calm ? `${markup}<div class="fn-still">${finisherThumb(id)}</div>` : markup; // 모션 줄이기: 색 번짐만으로는 터지지 않은 것처럼 보여서, 정지 그림 한 장을 가운데 띄운다
     doc.body.append(node);
     try {
       node.showPopover();

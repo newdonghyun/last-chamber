@@ -6,10 +6,12 @@
  *   대기열에 있는 소켓은 socket.data.where = { kind: 'queue', tier } — 방에 들어가면 roomManager 가 { kind: 'room', code } 로 바꾼다.
  *   참가비(fee > 0): 서버 지갑이 있는 계정은 대기열에 들어갈 때 서버가 탄피를 먼저 받아 둔다(wallets.spend — 모자라면 INSUFFICIENT_BRASS).
  *   매칭 전에 취소 · 끊김이면 그대로 돌려주고, 매칭되면 방이 승자 상금 · 조기 종료 환불로 정산한다 (server/roomManager.js).
+ *   대리 상대: 골드 미만 계정이 botWaitMs 안에 실제 상대를 못 만나면 rooms.startBotRoom 으로 봇과 시작한다 (모든 등급 · server/botPlayer.js). 골드부터는 실제 유저만 기다린다.
  *   소켓 이벤트 이름 · 페이로드 규약은 server/index.js 맨 위 주석.
  */
 
 import { profileOf, fail } from './roomManager.js';
+import { between, botEligible, makeBotProfile } from './botPlayer.js';
 
 /** 매칭 등급: fee = 참가비(탄피), prize = 승자가 받는 탄피 (2명이 낸 판돈의 90%) */
 export const QUEUE_TIERS = Object.freeze({
@@ -24,10 +26,13 @@ export const QUEUE_TIERS = Object.freeze({
  *   rooms  방 관리자 (createRoomManager 의 반환값) — 매칭이 성사되면 rooms.startMatchedRoom 을 부른다
  *   tiers  등급표 (기본 QUEUE_TIERS)
  *   wallets  서버 지갑 창구 { managed(userId), spend(userId, n), grant(userId, n) } — 없으면 참가비를 받지 않는다 (클라이언트가 예전처럼 처리)
+ *   users    유저 저장소 (MMR · 닉네임 중복 확인) · botWaitMs [최소, 최대] — 둘 다 있어야 대리 상대를 붙인다
+ *   guard · onError  타이머 · 비동기 일의 예외가 프로세스를 죽이지 않게
  * 이벤트 처리 함수는 (socket, payload) → ack 로 돌려줄 { ok, ... } 를 반환한다 (소켓 이벤트와의 연결은 server/index.js).
  */
-export function createMatchmaker({ io, rooms, tiers = QUEUE_TIERS, wallets = null }) {
-  const queues = Object.fromEntries(Object.keys(tiers).map((tier) => [tier, []])); // tier → [{ socketId, profile, userId, paid }]
+export function createMatchmaker({ io, rooms, tiers = QUEUE_TIERS, wallets = null, users = null, botWaitMs = null, guard = (fn) => fn(), onError = console.error }) {
+  const queues = Object.fromEntries(Object.keys(tiers).map((tier) => [tier, []])); // tier → [{ socketId, profile, userId, paid, botTimer }]
+  const recentBots = []; // 방금 쓴 봇 이름 — 같은 상대가 연달아 나오지 않게
 
   function joinQueue(socket, payload) {
     const tier = payload?.tier;
@@ -41,11 +46,44 @@ export function createMatchmaker({ io, rooms, tiers = QUEUE_TIERS, wallets = nul
       if (!wallets.spend(userId, fee)) return fail('INSUFFICIENT_BRASS');
       paid = fee;
     }
-    queues[tier].push({ socketId: socket.id, profile: profileOf(socket, payload.profile), userId, paid }); // 로그인한 소켓이면 서버가 확인한 닉네임
+    const entry = { socketId: socket.id, profile: profileOf(socket, payload.profile), userId, paid, botTimer: null }; // 로그인한 소켓이면 서버가 확인한 닉네임
+    queues[tier].push(entry);
     socket.data.where = { kind: 'queue', tier };
     socket.emit('queue_joined', { tier, fee, prize });
     tryMatch(tier);
+    if (queues[tier].includes(entry)) armBot(tier, entry); // 바로 맺어지지 않았다
     return { ok: true, tier, fee, prize };
+  }
+
+  // ── 대리 상대 ──
+  const wantsBot = (entry) => Boolean(users && entry.userId) && botEligible(users.get(entry.userId)?.mmr);
+
+  function armBot(tier, entry) {
+    clearTimeout(entry.botTimer);
+    if (!botWaitMs || !wantsBot(entry)) return;
+    entry.botTimer = setTimeout(() => guard(() => { matchBot(tier, entry).catch(onError); }), between(botWaitMs));
+  }
+
+  /** 아직 같은 대기를 하고 있는가 (그새 상대가 잡혔거나 · 취소했거나 · 끊겼으면 아니다) */
+  const stillWaiting = (tier, entry) => queues[tier].includes(entry) && Boolean(io.sockets.sockets.get(entry.socketId)?.connected);
+
+  async function matchBot(tier, entry) {
+    if (!stillWaiting(tier, entry) || !wantsBot(entry)) return;
+    const botProfile = await makeBotProfile({
+      mmr: users.get(entry.userId).mmr,
+      avoid: [entry.profile.nickname, ...recentBots],
+      isTaken: (name) => users.checkNickname(name).then((r) => r.ok && !r.available, () => false), // 가입한 유저의 이름은 쓰지 않는다
+    });
+    if (!stillWaiting(tier, entry)) return; // 이름을 고르는 사이 실제 상대가 잡혔거나 나갔다
+    const queue = queues[tier];
+    queue.splice(queue.indexOf(entry), 1);
+    if (!rooms.startBotRoom(tier, { socket: io.sockets.sockets.get(entry.socketId), profile: entry.profile, paid: entry.paid }, botProfile)) { // 서버가 가득 참 — 계속 기다린다
+      queue.unshift(entry);
+      armBot(tier, entry);
+      return;
+    }
+    recentBots.push(botProfile.nickname);
+    if (recentBots.length > 8) recentBots.shift();
   }
 
   /** 대기열에서 빼고, 미리 받아 둔 참가비는 돌려준다 */
@@ -54,6 +92,7 @@ export function createMatchmaker({ io, rooms, tiers = QUEUE_TIERS, wallets = nul
     const i = queue.findIndex((entry) => entry.socketId === socketId);
     if (i < 0) return;
     const [entry] = queue.splice(i, 1);
+    clearTimeout(entry.botTimer);
     if (entry.paid > 0) wallets?.grant(entry.userId, entry.paid);
   }
 
@@ -75,6 +114,8 @@ export function createMatchmaker({ io, rooms, tiers = QUEUE_TIERS, wallets = nul
         queue.unshift(a, b);
         break;
       }
+      clearTimeout(a.botTimer);
+      clearTimeout(b.botTimer);
     }
   }
 
@@ -101,7 +142,10 @@ export function createMatchmaker({ io, rooms, tiers = QUEUE_TIERS, wallets = nul
   const queued = () => Object.values(queues).reduce((n, queue) => n + queue.length, 0); // 모든 등급의 대기 인원
 
   function clear() { // 서버를 닫을 때
-    for (const queue of Object.values(queues)) queue.length = 0;
+    for (const queue of Object.values(queues)) {
+      for (const entry of queue) clearTimeout(entry.botTimer);
+      queue.length = 0;
+    }
   }
 
   return { joinQueue, leaveQueue, onDisconnect, queuedElsewhere, queued, clear };

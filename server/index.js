@@ -21,7 +21,7 @@
  *   POST /api/shop { token, action: 'get' | 'buy', itemId? }  치장 상점 → { ok, result, gold, unlocked, stats, wallet, state }   SHOP_SETUP_REQUIRED(SHOP_SQL 실행 전)
  *     가격 · 화폐는 서버의 목록(src/engine/profileRules.js)이 정한다. result = { ok } | { ok: false, reason: 'owned' | 'short' | 'rejected' }
  *     골드 전용 총기 · 테이블 스킨(src/engine/goldSkins.js)도 여기서 사고, 장착은 지갑의 equip
- *     골드 불릿(유료 재화)은 치장 아이템 구매에만 쓴다 — 대전 참가비 · 보상 · 탄피에는 어디에도 쓰이지 않는다
+ *     골드 불릿(유료 재화)은 치장 아이템 구매에만 쓴다 — 대전 참가비 · 탄피에는 어디에도 쓰이지 않는다. 받는 길은 충전 · 관리자 지급 · 랭킹전 티어 승급 보상(티어마다 계정당 한 번, src/engine/tierRewards.js)
  *   POST /api/payments/prepare { token, packId } · /api/payments/verify { token, ... }   결제 연동 자리 (server/payments.js) — 지금은 PAYMENT_NOT_READY, 아무것도 지급하지 않는다
  *   POST /api/admin/grant-gold { username, amount } + 헤더 x-admin-key   관리자 지급. 환경 변수 ADMIN_KEY(16자 이상)가 없으면 404
  *   POST /api/standing { token? }                       랭킹 TOP 10 + (토큰이 있으면) 내 전적 · 순위 → { ok, top, me }   — 판이 끝난 뒤 · 앱을 켤 때 화면이 묻는다
@@ -72,7 +72,7 @@
  *                 profile = { nickname, mmr, tier, cosmetics, avatarId, frameId, bio, wins, losses } — 이름 · 아바타 · 소개 · 전적은 서버 계정 값
  *   state_update  { code, reason: 'start'|'shoot'|'item'|'timeout'|'rejoin', by?, auto?, state, logFrom, events, deadline, now, opponentConnected }
  *                 state = getPublicState(내 좌석) · events = getLog(내 좌석, logFrom) (rejoin 은 logFrom 0 부터 전체) · deadline = 이 턴이 자동 격발되는 서버 시각(ms) · now = 서버 현재 시각(시계 보정용)
- *   game_over     { code, mode, ranked, tier, fee, prize, winner, youWon, reason: 'normal'|'forfeit'|'surrender', payout, score: { you, opponent }, players: { P1: { mmr }, P2: { mmr } }, record?, mmrDelta? (랭킹전에서 기록된 내 MMR 변동) }
+ *   game_over     { code, mode, ranked, tier, fee, prize, winner, youWon, reason: 'normal'|'forfeit'|'surrender', payout, score: { you, opponent }, players: { P1: { mmr }, P2: { mmr } }, record?, mmrDelta? (랭킹전에서 기록된 내 MMR 변동), tierGold? ({ amount, tiers: [{ id, amount }] } — 이번 판으로 새 티어에 처음 닿아 받은 골드 불릿) }
  *                 record = { nickname, wins, losses, games, streak, maxStreak, mmr } — 받는 사람의 계정 서버 전적 (이번 판까지 반영)
  *                 voided = 'EARLY_END'(1라운드가 끝나기 전 항복 · 끊김) | 'PAIR_LIMIT'(같은 두 계정이 하루 3판을 넘김) | null — 무효면 MMR · 전적 · 탄피 보상 없음 (참가비는 환불)
  *                 reward = { brass, refunded } 서버 지갑이 이 판에 지급한 탄피 · 돌려준 참가비,  wallet = 정산 뒤 지갑 (거울을 맞춘다)
@@ -99,7 +99,7 @@
  *   server/index.js        진입점: Express 정적 파일 + 계정 API + Socket.io 이벤트 라우팅 · 소켓 로그인 · 소켓당 초당 이벤트 제한 · 위의 규약 주석
  *   server/auth.js         아이디 · 비밀번호 규칙 · 비밀번호 해시 · 로그인 토큰 · 로그인 시도 제한
  *   server/roomManager.js  방 · 판: 공개 방(로비 목록) · 친선 비밀방(코드) · 재접속 토큰 · 방마다 GameEngine · 20초 턴 타이머 · 15초 끊김 부전승 · 이모트 중계 · 프로필 검사(cleanProfile)
- *   server/matchmaker.js   free · pro · vip 등급표(QUEUE_TIERS)와 등급별 빠른 매칭 대기열 · 2명이 모이면 방을 만들어 시작
+ *   server/matchmaker.js   free · pro · vip 등급표(QUEUE_TIERS)와 등급별 빠른 매칭 대기열 · 2명이 모이면 방을 만들어 시작 (골드 미만이 오래 기다리면 server/botPlayer.js 의 대리 상대)
  *   server/userStore.js    계정(가입 · 로그인 · 토큰 확인 · 닉네임 변경) · 랭킹 전적 · TOP 10 · 상점(골드 불릿 · 해금) · 파일/Supabase 저장
  *   server/payments.js     결제(PG) 연동 자리 — 지금은 준비 중
  */
@@ -107,6 +107,7 @@
 import { createServer } from 'node:http';
 import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 import { realpathSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
@@ -120,14 +121,15 @@ import { checkBio, findCosmetic, isAvatarId, isForSale, isFrameId, ownsCosmetic 
 import { createPayments } from './payments.js';
 import { findGoldSkin } from '../src/engine/goldSkins.js';
 import { findEmotePack, findPaidEmote } from '../src/engine/emotes.js';
-import { runStoreAction, checkIn, claimEmergency, claimPractice, walletView, walletStatus, grantBrass, spendBrass } from './wallet.js';
+import { parseInviteCode } from '../src/ui/invite.js';
+import { runStoreAction, checkIn, claimEmergency, claimPractice, walletView, walletStatus, grantBrass, spendBrass, claimTierGold } from './wallet.js';
 
 // 테스트 · 이후 단계가 server/index.js 하나만 import 해도 되도록 규칙 상수와 프로필 검사기를 그대로 다시 내보낸다
 export { TURN_MS, GRACE_MS, ROOM_TTL_MS, RESULT_TTL_MS, QUEUE_TIERS, cleanProfile };
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-// 서버 전체 설정의 기본값 — 방 관련 값(턴 · 유예 · 만료 · 방 수 · 이모트 간격)은 roomManager 의 ROOM_DEFAULTS
+// 서버 전체 설정의 기본값 — 방 관련 값(턴 · 유예 · 만료 · 방 수 · 이모트 간격 · 대리 상대)은 roomManager 의 ROOM_DEFAULTS
 const SERVER_DEFAULTS = {
   eventsPerSec: 30, // 소켓당 초당 이벤트 상한
   pingInterval: 5000, // 끊긴 연결을 빨리 알아채려고 기본(25초)보다 짧게
@@ -226,6 +228,21 @@ function blockServerInternals(req, res, next) {
   }
   if (!PUBLIC_TOP.has(top) || req.path.includes('~')) return res.status(404).end(); // ~ = 윈도우 8.3 짧은 이름
   return next();
+}
+
+/**
+ * 초대 링크(?room=코드)로 연 첫 화면: 공유 미리보기의 og:url 에도 그 코드를 붙인다 — 그대로 두면 카드를 누른 친구가 코드 없는 주소로 가는 곳이 있다.
+ * 코드 모양이 맞는 것만 끼워 넣는다 (그 밖의 요청은 정적 파일 그대로).
+ */
+const OG_URL = /(<meta property="og:url" content=")([^"]*)(")/;
+function invitePage(req, res, next) {
+  const at = req.originalUrl.indexOf('?');
+  const code = at < 0 ? null : parseInviteCode(req.originalUrl.slice(at));
+  if (!code) return next();
+  return readFile(path.join(ROOT, 'index.html'), 'utf8').then(
+    (html) => res.type('html').send(html.replace(OG_URL, (_, head, url, tail) => `${head}${url.replace(/\/$/, '')}/?room=${code}${tail}`)),
+    next,
+  );
 }
 
 // ───────── CORS: 앱 · 토스 웹뷰 출처 ─────────
@@ -327,10 +344,19 @@ export function createGameServer(options = {}) {
       const w = users.walletNow(userId);
       return w ? walletView(w) : null;
     },
+    // 랭킹전에서 MMR 이 올라 새 티어에 닿았다: 그 티어의 골드 불릿을 (처음이면) 지갑에 적고 골드 계좌에 넣는다 → { amount, tiers: [{ id, amount }] } | null
+    tierUp: (userId, prevMmr, nextMmr) => {
+      const w = users.walletNow(userId);
+      const got = w ? claimTierGold(w, prevMmr, nextMmr) : null;
+      if (!got) return null;
+      users.commitWallet(userId); // 받을 금액을 먼저 지갑에 남긴다 — 아래 지급이 도중에 끊겨도 다음 상점 요청이 마저 넣는다
+      users.payOwedGold(userId).catch(() => {});
+      return got;
+    },
   };
   const MIN_ENTRY_FEE = Math.min(...Object.values(QUEUE_TIERS).map((t) => t.fee).filter((f) => f > 0)); // 가장 싼 유료 테이블의 참가비 — 이 미만이면 긴급 보급 대상
   const rooms = createRoomManager({ io, cfg, log, guard, tiers: QUEUE_TIERS, users, wallets, onRoomsChanged: sendRoomList, queuedElsewhere: (userId, socketId) => matchmaker.queuedElsewhere(userId, socketId) });
-  const matchmaker = createMatchmaker({ io, rooms, tiers: QUEUE_TIERS, wallets });
+  const matchmaker = createMatchmaker({ io, rooms, tiers: QUEUE_TIERS, wallets, users, botWaitMs: cfg.botWaitMs, guard, onError: cfg.onError });
   const lobbyStats = () => ({ online: io.engine.clientsCount, queued: matchmaker.queued(), rooms: rooms.publicRooms().length });
   const stats = () => {
     const health = users.health();
@@ -633,6 +659,7 @@ export function createGameServer(options = {}) {
     res.status(400).json(fail('BAD_REQUEST'));
   });
   app.use(blockServerInternals);
+  app.get(['/', '/index.html'], invitePage); // 초대 링크만 따로 — 나머지는 아래 정적 파일
   app.use(express.static(ROOT, { dotfiles: 'ignore' }));
 
   // ── Socket.io 이벤트 라우팅: 이벤트 이름 → 처리하는 쪽 ──

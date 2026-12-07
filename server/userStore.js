@@ -265,7 +265,7 @@ const duplicateOf = (err) => {
  *   saveDelayMs 바뀐 뒤 파일에 쓰기까지 모으는 시간
  *   authSecret  로그인 토큰 서명에 섞는 서버 비밀 (환경 변수 AUTH_SECRET)
  *   now         시계 (테스트용)        onError(err)  읽기 · 쓰기 실패를 알린다 (서버는 계속 돈다)        log(...)  상태 로그
- * → { signup, checkNickname, login, authenticate, rename, setProfile, shopState, shopBuy, grantGold, rankOf, ready, get, recordResult, recordMatch, getWallet, commitWallet, walletNow, leaderboard, health, publicView, size, flush, close }
+ * → { signup, checkNickname, login, authenticate, rename, setProfile, shopState, shopBuy, grantGold, payOwedGold, rankOf, ready, get, recordResult, recordMatch, getWallet, commitWallet, walletNow, leaderboard, health, publicView, size, flush, close }
  */
 export function createUserStore({
   file = null, db = null, maxUsers = USER_DEFAULTS.maxUsers, saveDelayMs = USER_DEFAULTS.saveDelayMs, authSecret = '',
@@ -845,11 +845,13 @@ export function createUserStore({
   /** 상점 화면의 상태 → { gold, unlocked } | null(상점을 쓸 수 없음) */
   async function shopState(id) {
     if (!(await ensureShop())) return null;
-    const state = await readShop(id);
-    if (!state) return null;
+    if (!(await readShop(id))) return null;
     const rec = users.get(id);
     await keepEarned(rec);
-    if (await getWallet(id)) claimSkins(rec);
+    if (await getWallet(id)) {
+      claimSkins(rec);
+      await payOwedGold(id); // 못 넣고 남은 승급 보상이 있으면 이때 마저
+    }
     return { gold: rec.gold, unlocked: [...rec.unlocked] };
   }
 
@@ -913,22 +915,54 @@ export function createUserStore({
     }
     if (!id) return { ok: false, error: 'USER_NOT_FOUND' };
     return shopSerial(id, async () => {
-      const rec = users.get(id);
-      let gold;
-      if (client) {
-        gold = await chained(id, async () => {
-          const res = check(await client.rpc('grant_gold_bullets', { p_user_id: id, p_amount: amount }), `골드 지급(${username})`);
-          markDb(null);
-          return res.data;
-        });
-        if (!Number.isFinite(gold)) return { ok: false, error: 'USER_NOT_FOUND' };
-      } else {
-        if (!rec) return { ok: false, error: 'USER_NOT_FOUND' };
-        gold = count((rec.gold ?? 0) + amount);
-        markDirty();
+      const res = await addGold(id, amount, username);
+      return res.ok ? { ok: true, username, nickname, gold: res.gold } : res;
+    });
+  }
+
+  /** 골드 계좌에 더한다 (상점 줄 안에서 부른다 — 관리자 지급 · 티어 승급 보상이 같이 쓴다) → { ok: true, gold } | { ok: false, error: 'USER_NOT_FOUND' } */
+  async function addGold(id, amount, label = id) {
+    const rec = users.get(id);
+    let gold;
+    if (client) {
+      gold = await chained(id, async () => {
+        const res = check(await client.rpc('grant_gold_bullets', { p_user_id: id, p_amount: amount }), `골드 지급(${label})`);
+        markDb(null);
+        return res.data;
+      });
+      if (!Number.isFinite(gold)) return { ok: false, error: 'USER_NOT_FOUND' };
+    } else {
+      if (!rec) return { ok: false, error: 'USER_NOT_FOUND' };
+      gold = count((rec.gold ?? 0) + amount);
+      markDirty();
+    }
+    if (rec) rec.gold = gold;
+    return { ok: true, gold };
+  }
+
+  /**
+   * 티어 승급으로 지갑에 적어 둔 '받을 골드 불릿'(wallet.extra.tierGold.owed)을 골드 계좌에 넣고 지갑에서 지운다.
+   * 넣은 뒤에 지우므로 도중에 실패해도 금액은 지갑에 남아 다음 상점 요청 · 승급 때 다시 시도한다. 상점을 쓸 수 없으면(DB 에 SHOP_SQL 전) 그대로 둔다.
+   * → 넣은 금액 (없거나 못 넣으면 0)
+   */
+  async function payOwedGold(id) {
+    const owed = users.get(id)?.wallet?.extra?.tierGold?.owed ?? 0;
+    if (!(owed > 0) || !(await ensureShop())) return 0;
+    return shopSerial(id, async () => {
+      const record = users.get(id)?.wallet?.extra?.tierGold;
+      const amount = record?.owed ?? 0;
+      if (!(amount > 0)) return 0; // 앞선 요청이 이미 넣었다
+      try {
+        const res = await addGold(id, amount, `티어 승급 보상(${users.get(id)?.nickname ?? id})`);
+        if (!res.ok) return 0;
+        record.owed = Math.max(0, record.owed - amount);
+        commitWallet(id);
+        return amount;
+      } catch (err) {
+        markDb(err);
+        onError(err);
+        return 0;
       }
-      if (rec) rec.gold = gold;
-      return { ok: true, username, nickname, gold };
     });
   }
 
@@ -1053,6 +1087,7 @@ export function createUserStore({
     shopState,
     shopBuy,
     grantGold,
+    payOwedGold,
     rankOf,
     ready: (id) => meta.get(id)?.chain ?? Promise.resolve(), // 그 유저의 DB 쓰기가 지금까지 줄 선 것까지 다 끝날 때 (메모리 모드면 바로)
     get: (id) => users.get(id) ?? null,

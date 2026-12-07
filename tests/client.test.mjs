@@ -36,7 +36,9 @@ import { myStanding, rememberStanding, rankText, rateText, topRank } from '../sr
 import { fetchStanding } from '../src/ui/accountApi.js';
 import { CHEST_ITEMS, chestOdds, chestPool, activeSeasons, seasonActive, buildVirtualLadder, getItem, FINISHERS, DEFAULT_ID } from '../src/ui/storeData.js';
 import { GameEngine } from '../src/engine/gameEngine.js';
-import { PlayerProfile, STORAGE_KEY, MMR as CLIENT_MMR, REWARD } from '../src/ui/storeData.js';
+import { PlayerProfile, STORAGE_KEY, MMR as CLIENT_MMR, REWARD, TIERS } from '../src/ui/storeData.js';
+import { TIER_GOLD, tierGoldOf } from '../src/engine/tierRewards.js';
+import { flameArt, burstPath } from '../src/ui/flameArt.js';
 import { parseInviteCode, buildInviteLink, rememberInvite, peekInvite, clearInvite, cleanInviteUrl, captureInvite, INVITE_KEY } from '../src/ui/invite.js';
 import { retryUntil } from '../src/ui/wake.js';
 import { WalletClient } from '../src/ui/walletClient.js';
@@ -725,11 +727,13 @@ function memoryStorage(initial = {}) {
 {
   const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
   const html = read('../index.html');
-  const desc = '실탄일까 공포탄일까? 링크 하나로 친구와 붙는 1:1 눈치싸움';
+  const desc = '실탄과 공포탄, 7가지 전술 아이템으로 상대를 읽는 1:1 느와르 러시안 룰렛 웹게임. 설치 없이 브라우저에서 즉시 대결하세요.';
+  const shareTitle = '오드 룰렛 (ODD ROULETTE) — 1:1 심리전 리볼버 대결';
   ok(html.includes('<title>오드 룰렛 (ODD ROULETTE) - 1:1 리볼버 심리전</title>'), '13 브라우저 제목');
-  ok(['og:title', 'twitter:title'].every((k) => html.includes(k + '" content="오드 룰렛 (ODD ROULETTE)"')) && ['og:description', 'twitter:description'].every((k) => html.includes(k + '" content="' + desc + '"')) && !html.includes('property="og:url"'), '13 링크 미리보기 태그 (og:url 은 두지 않는다 — 초대 코드가 빠지지 않게)');
-  const image = 'https://last-chamber-aaz9.onrender.com/assets/og-image.png';
-  const png = readFileSync(new URL('../assets/og-image.png', import.meta.url));
+  ok(['og:title', 'twitter:title'].every((k) => html.includes(k + '" content="' + shareTitle + '"')) && ['og:description', 'twitter:description'].every((k) => html.includes(k + '" content="' + desc + '"')), '13 링크 미리보기 태그 (제목 · 설명)');
+  ok(html.includes('property="og:type" content="website"') && html.includes('property="og:url" content="https://last-chamber-aaz9.onrender.com"'), '13 og:type · og:url');
+  const image = 'https://last-chamber-aaz9.onrender.com/public/og-thumbnail.png';
+  const png = readFileSync(new URL('../public/og-thumbnail.png', import.meta.url));
   ok(html.includes(`property="og:image" content="${image}"`) && html.includes(`name="twitter:image" content="${image}"`) && html.includes('name="twitter:card" content="summary_large_image"'), '13 미리보기 그림 태그 (전체 주소 · 큰 카드)');
   eq([png.subarray(1, 4).toString(), png.readUInt32BE(16), png.readUInt32BE(20), png.length < 1_000_000], ['PNG', 1200, 630, true], '13 미리보기 그림: 1200x630 PNG · 1MB 미만');
   eq((html.match(/<h1 class="title-heading is-brand"[^>]*>오드 룰렛<span lang="en">ODD ROULETTE<\/span><\/h1>/g) ?? []).length, 2, '13 타이틀 · 로그인 화면의 로고');
@@ -1195,6 +1199,36 @@ function memoryStorage(initial = {}) {
   ok(!/(^|[^-])filter\s*:|drop-shadow|backdrop-filter|infinite/.test(crate.replace(/\/\*[\s\S]*?\*\//g, '')), '21 상자 연출은 filter · 그림자 필터 · 무한 애니메이션 없이 transform · opacity 만');
   ok(css.includes('.chest-stage.is-open .ck-lid-open { opacity: 1; transform: none; }') && css.includes('.chest-stage.is-open .ck-flame-wrap { opacity: 1;'), '21 모션 줄이기: 움직임 없이도 열린 모습(뚜껑 · 불꽃)은 보인다');
   ok(app.includes('sound.playCrateShake()') && app.includes('sound.playCrateOpen(big)') && app.includes("const big = item.rarity !== 'common'") && !/--spin-to/.test(app), '21 상자를 열면 덜컹 소리 → 열림 소리 (희귀는 더 화려하게)');
+}
+
+// ───────── 22. 티어 승급 골드 불릿 · 총구 화염 그림 ─────────
+{
+  const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const app = read('../src/ui/app.js');
+  const html = read('../index.html');
+  const pvp = read('../src/ui/pvpSession.js');
+  const chestCss = read('../src/ui/chest.css');
+
+  // 승급 보상표: 브론즈(시작 티어)만 없다 · 티어가 위로 갈수록 많다 · 합계는 가장 비싼 골드 스킨(500)보다 적다
+  eq([TIERS.map((t) => tierGoldOf(t.id)), tierGoldOf('nope')], [[0, 10, 20, 30, 50, 100], 0], '22 티어별 승급 골드 불릿: 브론즈 0 · 실버 10 · 골드 20 · 플래티넘 30 · 마스터 50 · 마피아 100');
+  eq([Object.keys(TIER_GOLD).every((id) => TIERS.some((t) => t.id === id)), Object.values(TIER_GOLD).reduce((a, b) => a + b, 0) < 500], [true, true], '22 보상표의 티어 id 는 모두 실제 티어 · 합계는 소정의 수준');
+  ok(pvp.includes('tierGold: readTierGold(m?.tierGold)') && pvp.includes('tierGold: over?.tierGold ?? null') && /function readTierGold\(v\) \{[\s\S]*?t\.amount > 0/.test(pvp), '22 game_over 의 tierGold 를 모양만 믿고 정산 결과로 넘긴다');
+  ok(html.includes('id="result-tier"') && app.includes('function showTierGold(outcome)') && app.includes('showTierGold(outcome);') && app.includes('if (userSession.isLoggedIn) refreshShop();') && app.includes('tierGoldOf(tier.next.id)'), '22 결과 화면에 승급 보상 줄 · 골드 잔액 다시 받기 · 프로필에 다음 티어 보상');
+  ok(app.includes('setHidden(el.resultTier, true);') && read('../style.css').includes('.result-tier {'), '22 결과 화면을 닫으면 승급 줄도 걷힌다 · 스타일');
+
+  // 모션 줄이기 환경: 색 번짐만이 아니라 정지 그림 한 장이 뜬다 (킬 연출이 안 터진 것처럼 보이던 문제)
+  const fx = read('../src/ui/finisherFx.js');
+  const fnCss = read('../src/ui/finishers.css');
+  ok(fx.includes('<div class=\"fn-still\">${finisherThumb(id)}</div>') && fnCss.includes('.finisher.is-calm .fn-still {') && fnCss.includes('.finisher .fn-still { display: none; }'), '22 모션 줄이기: 킬 연출은 정지 그림 한 장을 가운데 띄운다 (평소에는 숨김)');
+
+  // 화염 그림: 총구에서 터지는 한 방 — 네 겹 + 불똥 + 연기, 필터 없이 가볍게, 색은 화염 변수에서
+  const art = flameArt();
+  ok(art === flameArt() && !/undefined|NaN|<filter|filter=|<script|Gradient/.test(art) && (art.match(/<(path|ellipse|circle|rect)/g) ?? []).length < 40, '22 화염 그림은 늘 같은 모양 · 필터 · 그라디언트 없이 요소 40개 미만');
+  ok(['fa-edge', 'fa-hot', 'fa-color', 'fa-core', 'fa-sparks', 'fa-smoke', 'fa-gun'].every((name) => art.includes(`class="${name}`)) && ['--muzzle-edge', '--muzzle-hot', '--muzzle-color', '--muzzle-core', '--smoke-color'].every((v) => chestCss.includes(`var(${v})`)), '22 불꽃 네 겹의 색은 --muzzle-* · 연기는 --smoke-color 에서 칠한다');
+  const reach = (d) => Math.max(...[...d.matchAll(/(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/g)].map((m) => Number(m[1])));
+  ok(reach(burstPath(1)) > reach(burstPath(0.74)) && reach(burstPath(0.74)) > reach(burstPath(0.5)) && reach(burstPath(1)) > 120 && !/NaN/.test(burstPath(1)), '22 안쪽 겹일수록 짧다 · 가장 바깥 불꽃은 그림 폭의 대부분 (예전 미리보기는 총구 밖 44칸뿐)');
+  ok(app.includes('box.innerHTML = flameArt();') && app.includes("'skin-preview is-flame'") && !/skinPreview\(KIND\.GUN, \{ vars: \{ \.\.\.gunVars/.test(app), '22 상자 결과 · 도감의 화염 칸은 이 그림 (총 그림 끝에 작게 붙이지 않는다)');
+  ok(!/backdrop-filter|infinite/.test(chestCss.replace(/\/\*[\s\S]*?\*\//g, '')) && chestCss.includes('@media (prefers-reduced-motion: reduce) { .fa-burst, .fa-smoke { animation: none; } }'), '22 화염 그림 움직임은 한 번만 터지고 끝 · 모션 줄이기에서는 정지');
 }
 
 const ms = Math.round(performance.now() - T0);
