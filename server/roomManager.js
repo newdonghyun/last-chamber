@@ -64,7 +64,7 @@ export const ROOM_DEFAULTS = Object.freeze({
   // ── 빠른 매칭의 대리 상대 (server/botPlayer.js) ──
   botWaitMs: Object.freeze([4500, 6000]), // 골드 미만 유저가 이만큼(이 범위에서 무작위) 기다려도 상대가 없으면 봇 (null = 봇 없음)
   botThinkMs: Object.freeze([1500, 3500]), // 봇이 행동 하나를 고르는 시간
-  botPauseMs: 1500, // 격발 · 재장전 직후에는 화면의 연출이 끝날 때까지 이만큼 더 (판 시작 때는 VS 화면까지 두 배)
+  botPauseMs: 900, // 격발 · 재장전 직후에는 화면의 연출이 끝날 때까지 이만큼 더 (판 시작 때는 VS 화면까지 두 배)
   botEmoteChance: 0.16, // 격발 뒤 봇이 이모티콘을 보낼 확률
   botReplyChance: 0.45, // 상대의 이모티콘 · 도발에 답할 확률
   botEmoteDelayMs: Object.freeze([700, 1900]),

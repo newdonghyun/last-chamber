@@ -542,17 +542,19 @@
     </div>
   </dialog>
 
-  <!-- ───────── 판 결과: 판 화면 위에 어둠만 깔고 글자와 1px 선 (상자 · 아이콘 없음) ───────── -->
-  <dialog class="result" id="result" aria-labelledby="result-title" aria-describedby="result-shells result-reason">
+  <!-- ───────── 판 결과: 판 화면 위에 어둠만 깔고 글자와 1px 선 (아이콘 없음 · 상자는 [한 판 더] 하나) ───────── -->
+  <dialog class="result" id="result" aria-labelledby="result-title" aria-describedby="result-shells result-reason result-goal">
     <div class="result-stage">
-      <p class="result-kicker" lang="en">ROUND OVER</p>
-      <h2 class="result-title" id="result-title" lang="en">VICTORY</h2>
+      <p class="result-kicker">게임 종료</p>
+      <h2 class="result-title" id="result-title">승리</h2>
       <span class="result-rule" aria-hidden="true"></span>
-      <p class="result-shells" id="result-shells" lang="en"><b id="reward-total">± 0</b> SHELLS</p>
+      <p class="result-shells" id="result-shells">탄피 <b id="reward-total">± 0</b></p>
       <!-- 랭킹전에서 새 티어에 닿았을 때만: 승급 보상 골드 불릿 (app.js showReward 가 채운다) -->
       <p class="result-tier" id="result-tier" hidden></p>
       <!-- 보상이 없는 판에만: 왜 ± 0 인지 -->
       <p class="result-reason" id="result-reason"></p>
+      <!-- 다음 목표 한 줄: 랭킹전은 다음 티어, 그 밖은 탄약 상자 (app.js goalText) -->
+      <p class="result-goal" id="result-goal"></p>
       <!-- 광고를 실제로 쓸 수 있는 곳에서만 보인다 -->
       <div class="reward-actions" id="reward-actions" hidden>
         <button class="ad-btn" id="btn-double" type="button" hidden>
@@ -566,8 +568,8 @@
       </div>
       <p class="reward-note" id="reward-note" role="status" aria-live="polite"></p>
       <div class="result-buttons">
-        <button class="result-link" id="btn-to-lobby" type="button" lang="en">LOBBY</button>
-        <button class="result-link" id="btn-again" type="button" lang="en">REMATCH</button>
+        <button class="result-again" id="btn-again" type="button">한 판 더</button>
+        <button class="result-link" id="btn-to-lobby" type="button">로비로</button>
       </div>
     </div>
   </dialog>

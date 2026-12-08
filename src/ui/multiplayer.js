@@ -877,10 +877,9 @@ function openLobby() {
   dialog.showModal();
   refreshLobby();
   refreshWallet();
-  rulesFirst(); // 처음 하는 사람에게는 로비 위에 룰 팝업 (대전을 고르기 전에)
 }
 
-/** 처음 하는 사람의 룰 팝업(app.js)을 거쳐 next 를 부른다 — 이미 본 사람은 곧바로 */
+/** 튜토리얼을 본 적 없는 사람의 룰 팝업(app.js)을 거쳐 next 를 부른다 — 본 사람은 곧바로 */
 function rulesFirst(next) {
   window.dispatchEvent(new CustomEvent('lastchamber:rules-first', { detail: { next } }));
 }
@@ -1022,6 +1021,12 @@ window.addEventListener('lastchamber:signed-in', (e) => {
 /** 시작 화면의 [바로 해 보기] (loginGate.js): 로비를 거치지 않고 AI 딜러 판 */
 window.addEventListener('lastchamber:play-solo', () => startSolo());
 
+/** 랭킹전 결과 화면의 [한 판 더] (app.js): 로비를 열고 방금 그 테이블에 바로 줄을 선다 (공개 방에서 둔 판은 일반 테이블) */
+window.addEventListener('lastchamber:requeue', (e) => {
+  openLobby();
+  startQueue(TABLES.find((table) => table.tier === e.detail?.tier) ?? TABLES[0]);
+});
+
 /** 온라인 대전은 로그인한 계정만 — 손님이면 로그인 화면을 부르고 false */
 function needLogin() {
   if (loggedIn()) return false;
@@ -1029,12 +1034,19 @@ function needLogin() {
   return true;
 }
 
+/** 온라인 대전 동작(매칭 · 방 만들기 · 방 입장): 로그인 확인 → 튜토리얼을 본 적 없으면 룰 팝업 → connectAndRun */
+function run(action) {
+  if (busy || needLogin()) return;
+  const opened = session;
+  rulesFirst(() => { if (opened === session) connectAndRun(action); }); // 팝업을 읽는 사이 로비를 닫았으면 그만
+}
+
 /**
  * 서버가 필요한 동작을 한 번에 하나씩 돌린다 (연결 → action). action 이 true 를 돌려주면 버튼 잠금을 유지한다.
  * 로비가 도중에 닫히면(session 변경) 결과는 화면에 반영하지 않는다.
  */
-async function run(action) {
-  if (busy || needLogin()) return;
+async function connectAndRun(action) {
+  if (busy) return;
   const mine = session;
   let keepBusy = false;
   setBusy(true);

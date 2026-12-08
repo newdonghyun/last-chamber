@@ -445,7 +445,7 @@ function memoryStorage(initial = {}) {
     eq([g.shouldShowRuleCard, g.shouldCoach({ online: false }), g.shouldCoach({ online: true })], [true, true, false], '9 처음: 3줄 룰 카드 · 코치마크 대상 (온라인 판은 코치마크 없음)');
     g.markRuleCard();
     const g2 = new GuideState({ storage: st });
-    eq([g2.shouldShowRuleCard, g2.shouldCoach()], [false, true], '9 룰 카드는 한 번 보여 주면 기록 (코치마크는 아직)');
+    eq([g2.shouldShowRuleCard, g2.shouldCoach()], [false, false], '9 튜토리얼은 하나만: 룰 팝업을 본 사람에게 코치마크를 또 띄우지 않는다');
     g2.markCoachDone();
     const g3 = new GuideState({ storage: st });
     eq([g3.shouldShowRuleCard, g3.shouldCoach(), JSON.parse(st.getItem(GUIDE_KEY))], [false, false, { ruleCard: true, coach: true }], '9 코치마크를 마치면 2번째 판부터 모두 생략');
@@ -524,8 +524,8 @@ function memoryStorage(initial = {}) {
     ok(shop.includes('starterBtn.hidden = !canBuy() || profile.starterPurchased;') && shop.includes('vipBtn.hidden = !canBuy() || profile.hasNoAdsPass;') && !shop.includes("'준비 중'"), '9 결제를 쓸 수 없으면 스타터 팩 · VIP 패스 버튼을 숨긴다');
     const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8');
     ok(/const turnLimit = \(\) => \(online \? TURN_MS : guidedGame \? GUIDED_TURN_MS : TURN_MS\)/.test(app) && /el\.coach\.open/.test(app), '9 첫 AI 판만 턴 제한이 길고, 코치마크가 열려 있는 동안 시간이 멈춘다 (온라인은 서버의 20초 그대로)');
-    ok(app.includes("el.btnStart.addEventListener('click', () => rulesFirst(() => startGame()));") && /function rulesFirst\(next = \(\) => \{\}\) \{\s*if \(!guide\.shouldShowRuleCard \|\| !el\.rulesPop\) \{\s*next\(\);/.test(app), '9 AI 판은 룰 팝업을 거쳐 시작 · 본 사람은 곧바로');
-    ok(/refreshWallet\(\);\s*rulesFirst\(\);/.test(lobby) && /rulesFirst\(\(\) => \{[\s\S]{0,200}?attemptInvite\(code\);/.test(lobby), '9 로비를 처음 열 때 · 초대 방에 들어가기 전에도 룰 팝업');
+    ok(/el\.btnStart\.addEventListener\('click', \(\) => startGame\(\)\);/.test(app) && /function rulesFirst\(next = \(\) => \{\}\) \{\s*if \(!guide\.shouldShowRuleCard \|\| !el\.rulesPop\) \{\s*next\(\);/.test(app), '9 AI 판은 룰 팝업 없이 바로 시작 (첫 턴의 코치마크 하나) · 팝업 함수는 본 사람을 곧바로 통과');
+    ok(!/refreshWallet\(\);\s*rulesFirst\(\);/.test(lobby) && /function run\(action\) \{\s*if \(busy \|\| needLogin\(\)\) return;[\s\S]{0,60}?rulesFirst\(\(\) => \{ if \(opened === session\) connectAndRun\(action\); \}\);/.test(lobby) && /rulesFirst\(\(\) => \{[\s\S]{0,200}?attemptInvite\(code\);/.test(lobby), '9 룰 팝업은 처음 온라인에 들어가기 직전에만 (매칭 · 방 · 초대) — 로비를 여는 것만으로는 뜨지 않는다');
     ok(/guide\.shouldCoach\(\{ online \}\) && !coaching/.test(app) && /guide\.markCoachDone\(\)/.test(app) && /guide\.markRuleCard\(\)/.test(app), '9 코치마크는 첫 AI 판 내 첫 턴에 한 번 · 끝(건너뛰기 포함)이면 기록');
   }
 }
@@ -877,16 +877,28 @@ function memoryStorage(initial = {}) {
   const result = html.slice(from, html.indexOf('</dialog>', from));
   const titleScreen = html.slice(html.indexOf('id="start-modal"'), html.indexOf('</dialog>', html.indexOf('id="start-modal"')));
   ok(from > 0 && !titleScreen.includes('result-title'), '16 결과는 타이틀 창이 아니라 별도의 오버레이');
-  ok(['result-title', 'reward-total', 'btn-again', 'btn-to-lobby'].every((id) => result.includes(`id="${id}"`)) && />ROUND OVER</.test(result) && /> SHELLS</.test(result.replace('</b>', '>')) && />LOBBY</.test(result) && />REMATCH</.test(result), '16 ROUND OVER · VICTORY/DEFEAT · 선 · SHELLS · LOBBY / REMATCH');
+  ok(['result-title', 'reward-total', 'result-goal', 'btn-again', 'btn-to-lobby'].every((id) => result.includes('id="' + id + '"')) && />게임 종료</.test(result) && />탄피 <b id="reward-total">/.test(result) && />로비로</.test(result) && /class="result-again" id="btn-again"[^>]*>한 판 더</.test(result) && result.indexOf('id="btn-again"') < result.indexOf('id="btn-to-lobby"') && !/lang="en"/.test(result), '16 결과 화면은 한국어: 게임 종료 · 승리/패배 · 탄피 · 다음 목표 · 큰 [한 판 더] · 그 아래 로비로');
+  ok(/\.result-again \{[^}]*width: 100%;[^}]*min-height: 56px;/.test(css) && /\.result-again\[hidden\] \{ display: none; \}/.test(css), '16 [한 판 더] 는 가장 크고 눈에 띄는 버튼');
   ok(!/title-btn|result-brass|i-brass/.test(result), '16 상자 버튼 · 탄피 아이콘 같은 장식은 없다');
   eq(['reward-lines', 'reward-streak', 'reward-mode', 'reward-rank', 'title-result', '획득 탄피'].filter((id) => html.includes(id)), [], '16 긴 설명 · 장식 문구는 없다');
-  ok(!/SURVIVED|GAME<span>OVER|PLAY AGAIN/.test(app) && /setText\(el\.resultTitle, won \? 'VICTORY' : 'DEFEAT'\)/.test(fn('showResult')), '16 승패는 영문 타이틀로만');
+  ok(!/SURVIVED|GAME<span>OVER|PLAY AGAIN/.test(app) && /setText\(el\.resultTitle, won \? '승리' : '패배'\)/.test(fn('showResult')), '16 승패는 타이틀 한 단어로만');
   ok(!/headline\([^\n]*'VICTORY'/.test(fn('endGame')) && /await wait\(killedIn === token \? KILL_BEAT_MS : RESULT_BEAT_MS\)/.test(fn('endGame')) && !/el\.title\.showModal/.test(fn('endGame')), '16 판이 끝나면 타이틀 창을 열지 않고, 승패 글자는 오버레이 한 번만');
   ok(/\.result\.is-win \.result-title \{ color: #E5C158; \}/.test(css) && /\.result\.is-lose \.result-title \{ color: #C94A4A; \}/.test(css) && /rgba\(0, 0, 0, \.75\);\n  -webkit-backdrop-filter: blur\(4px\);\n  backdrop-filter: blur\(4px\);/.test(css) && /letter-spacing: \.35em;/.test(css) && !/is-result[^-]/.test(css), '16 승 · 패 색, 어둠 + 블러, 넓은 자간');
   ok(/body\.is-result-open [^{]*\{ animation-play-state: paused !important; \}/.test(css.replace(/,\n/g, ', ')) && /classList\.add\('is-result-open'\)/.test(fn('showResult')) && /classList\.remove\('is-result-open'\)/.test(fn('closeResult')), '16 블러 뒤의 판 화면은 멈춰 둔다 (깜빡임 방지)');
   ok(app.includes('const net = outcome.total + (outcome.refunded ?? 0) - fee;') && /tweenNumber\(el\.rewardTotal, 0, net, \{ format: shellText/.test(fn('showReward')), '16 탄피는 참가비 · 환불을 반영한 증감');
   ok(/!el\.result\.open/.test(app.match(/const onGameScreen = [^\n]*/)?.[0] ?? '') && app.includes('if (el.title.open || el.result.open ||'), '16 결과가 떠 있으면 인게임 소리 · 단축키가 나지 않는다');
-  ok(/el\.btnAgain\.hidden = mode === 'ranked';/.test(fn('showResult')) && /if \(mode === 'practice'\) \{\s*rulesFirst\(\(\) => startGame\(\)\);/.test(fn('playAgain')) && /\}\s*pvpRematch\(\);/.test(fn('playAgain')), '16 REMATCH: 연습 · 친선만 (연습은 새 판, 친선은 같은 상대에게 신청)');
+  ok(/el\.btnAgain\.hidden = false;/.test(fn('showResult')) && /el\.btnAgain\.dataset\.table = outcome\?\.pvp\?\.tier \?\? 'free';/.test(fn('showResult')) && /if \(mode === 'practice'\) \{\s*startGame\(\);/.test(fn('playAgain')) && /if \(mode === 'ranked'\) \{\s*backToTitle\(\);[^\n]*\n\s*window\.dispatchEvent\(new CustomEvent\('lastchamber:requeue', \{ detail: \{ tier: table \} \}\)\);/.test(fn('playAgain')) && /\}\s*pvpRematch\(\);/.test(fn('playAgain')), '16 [한 판 더] 는 모든 판에: 연습은 새 판 · 랭킹전은 같은 테이블에 다시 매칭 · 친선은 같은 상대에게 신청');
+  {
+    const lobbySrc = readFileSync(new URL('../src/ui/multiplayer.js', import.meta.url), 'utf8');
+    ok(/addEventListener\('lastchamber:requeue', \(e\) => \{\s*openLobby\(\);\s*startQueue\(TABLES\.find\(\(table\) => table\.tier === e\.detail\?\.tier\) \?\? TABLES\[0\]\);/.test(lobbySrc), '16 랭킹전 [한 판 더]: 로비를 열고 바로 줄을 선다 (모르는 테이블이면 일반)');
+  }
+  const goal = new Function('CHEST', 'RANKED_MMR', fn('goalText') + '; return goalText;')({ price: 300 }, { win: 25 });
+  eq([
+    goal({ ranked: false, brass: 140, tier: {}, gold: 0 }),
+    goal({ ranked: false, brass: 300, tier: {}, gold: 0 }),
+    goal({ ranked: true, brass: 0, tier: { next: { ko: '실버' }, toNext: 60 }, gold: 10 }),
+    goal({ ranked: true, brass: 0, tier: { next: null, toNext: 0 }, gold: 0 }),
+  ], ['다음 목표 · 탄약 상자까지 탄피 160개', '상점에서 탄약 상자를 열 수 있어요', '다음 목표 · 실버까지 60 MMR (3승) · 골드 불릿 +10', '최고 티어 — 순위표의 맨 위를 노려 보세요'], '16 다음 목표: 연습은 탄약 상자 · 랭킹전은 다음 티어(필요한 승수 · 승급 보상) · 최고 티어');
   ok(/if \(mode === 'friendly'\) paintRematch\(pvpRematchState\(\)\);/.test(fn('showResult')) && /onRematch: \(state\) => \{ if \(el\.result\.open && el\.btnAgain\.dataset\.mode === 'friendly'\) paintRematch\(state\); \},/.test(app) && /pvpLeaveRematch\(\);[^\n]*\n\s*closeResult\(\);/.test(fn('backToTitle')), '16 친선 재대결: 상태를 화면에 · LOBBY 로 나가면 연결을 놓는다');
   ok(/상대를 기다리는 중/.test(app) && /상대가 재대결을 원해요/.test(app) && /상대가 나갔어요/.test(app) && /\.result\.is-friendly \.reward-note:empty \{ display: block; \}/.test(css) && /\.result-link:disabled/.test(css), '16 재대결 안내 한 줄 (버튼이 밀리지 않게 자리를 잡아 둔다)');
   ok(/el\.btnDouble\.hidden = [^\n]*!adsReady/.test(fn('showReward')), '16 광고를 쓸 수 없는 곳에서는 광고 버튼이 없다');

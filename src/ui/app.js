@@ -39,7 +39,7 @@ import { watchLifecycle } from './lifecycle.js';
 import { GuideState, RULE_LINES, COACH_STEPS, GUIDED_TURN_MS } from './guide.js'; // 처음 하는 사람의 룰 팝업 · 4단계 코치마크 · 넉넉한 턴 제한
 import { platformBridge as platform } from '../platform/platformBridge.js';
 import {
-  KIND, CATALOG, SKIN_VAR_KEYS, PlayerProfile, getItem, loadoutVars, adGoalOf, tierOf, formatWinRate,
+  KIND, CATALOG, SKIN_VAR_KEYS, PlayerProfile, getItem, loadoutVars, adGoalOf, tierOf, formatWinRate, MMR as RANKED_MMR,
   CHEST, CHEST_ITEMS, CHEST_SEASONS, LIMITED_FLAMES, RARITY, DEFAULT_ID, DEFAULT_FLAME_ID, TAUNTS, chestOdds, chestPool, activeSeasons, seasonActive, getFlame, getTaunt, makeTauntEvent, validateTauntEvent,
 } from './storeData.js';
 import { initPvp, pvpEngine, pvpOpponent, pvpLoadoutFor, pvpRemainingMs, pvpSettle, pvpEnd, pvpSurrender, pvpMode, pvpOver, pvpSelf, pvpResumed, pvpRematch, pvpRematchState, pvpLeaveRematch, pvpSendEmote } from './pvpSession.js'; // 실시간 PvP: 소켓 · 상태 동기화는 전부 여기 (4-3단계)
@@ -64,14 +64,14 @@ const PLAYER = 'player';
 const AI = 'ai';
 const TURN_MS = 20000; // 내 턴 제한 시간
 const URGENT_MS = 5000; // 이 이하부터 타이머 경고 점멸
-const TENSION_MS = 400; // 격발 직전 심장박동 + 줌인
-const AFTERMATH_MS = 600; // 격발 후 연출 유지
-const SLOWMO_MS = 420; // 실탄이 나가는 순간의 슬로모션 (화염·반동·연기가 느리게, 화면은 총구 쪽으로 당겨짐)
+const TENSION_MS = 300; // 격발 직전 심장박동 + 줌인
+const AFTERMATH_MS = 300; // 격발 후 연출 유지
+const SLOWMO_MS = 380; // 실탄이 나가는 순간의 슬로모션 (화염·반동·연기가 느리게, 화면은 총구 쪽으로 당겨짐)
 const FINISHER_LEAD_MS = 180; // 결정타: 총구 섬광이 터지는 것까지 보여 준 뒤 킬 연출
 const KILL_BEAT_MS = 150; // 킬 연출 뒤에는 뜸 들이지 않고 결과 화면
 const SOUND_KEY = 'lastchamber.sound'; // 소리 설정 저장 키 (localStorage)
-const AI_STEP_MS = 900; // 딜러 행동 간격
-const REVEAL_MS = 1500; // 장전 공개 오버레이 표시 시간
+const AI_STEP_MS = 450; // 딜러 행동 간격
+const REVEAL_MS = 1000; // 장전 공개 오버레이 표시 시간
 const TYPE_MS = 26; // 자막 한 글자 타이핑 간격
 const TYPE_RUSH = 3; // 밀린 자막이 있으면 한 틱에 3글자씩 (최신 상황을 빨리 따라잡기)
 const LINE_GAP_MS = 700; // 다음 자막 전 읽을 시간
@@ -188,6 +188,7 @@ const el = {
   resultTitle: $('result-title'),
   btnAgain: $('btn-again'),
   btnToLobby: $('btn-to-lobby'),
+  resultGoal: $('result-goal'),
   btnStart: $('btn-start'),
   btnHowto: $('btn-howto'),
   rules: $('rules-modal'),
@@ -639,6 +640,7 @@ function closeResult() {
   el.btnDouble.hidden = true;
   rewardNote('');
   el.resultReason.textContent = '';
+  el.resultGoal.textContent = '';
   setHidden(el.resultTier, true);
   el.resultTier.replaceChildren();
   el.btnAgain.disabled = false;
@@ -660,16 +662,19 @@ function shellText(value) {
   return `${n > 0 ? '+' : n < 0 ? '-' : '±'} ${fmt(Math.abs(n))}`;
 }
 
-// 결과: 판 화면은 그대로 두고 그 위에 어둠만 깐다 — ROUND OVER · VICTORY/DEFEAT · 선 · 탄피 증감 한 줄 · LOBBY (연습 · 친선전은 REMATCH 도)
+// 결과: 판 화면은 그대로 두고 그 위에 어둠만 깐다 — 게임 종료 · 승리/패배 · 선 · 탄피 증감 · 다음 목표 · [한 판 더] · 로비로
 function showResult(won, outcome, mode) {
   closeResult();
-  setText(el.resultTitle, won ? 'VICTORY' : 'DEFEAT');
+  setText(el.resultTitle, won ? '승리' : '패배');
   el.result.classList.toggle('is-win', won);
   el.result.classList.toggle('is-lose', !won);
-  el.btnAgain.hidden = mode === 'ranked';
+  el.btnAgain.hidden = false;
   el.btnAgain.dataset.mode = mode;
+  el.btnAgain.dataset.table = outcome?.pvp?.tier ?? 'free'; // 랭킹전 [한 판 더] 가 다시 줄 설 테이블
   if (outcome) showReward(outcome);
   else setText(el.rewardTotal, shellText(0));
+  const ranked = mode === 'ranked';
+  setText(el.resultGoal, goalText({ ranked, tier: profile.tier, brass: profile.brass, gold: ranked ? tierGoldOf(profile.tier.next?.id) : 0 }));
   el.result.classList.toggle('is-friendly', mode === 'friendly');
   if (mode === 'friendly') paintRematch(pvpRematchState());
   resultUp = true;
@@ -679,7 +684,14 @@ function showResult(won, outcome, mode) {
   (el.btnAgain.hidden ? el.btnToLobby : el.btnAgain).focus({ preventScroll: true });
 }
 
-// 보상이 없는 판은 이유를 한 줄로 (± 0 SHELLS 가 오류로 보이지 않게). 3판 · 5판은 서버의 하루 한도 (roomManager pairDailyLimit · wallet practicePerDay)
+// 다음 목표 한 줄 (한 판 더 둘 이유): 랭킹전은 다음 티어까지, 연습 · 친선전은 탄약 상자까지. gold = 다음 티어에 처음 오를 때의 골드 불릿
+function goalText({ ranked, tier, brass, gold }) {
+  if (!ranked) return brass >= CHEST.price ? '상점에서 탄약 상자를 열 수 있어요' : `다음 목표 · 탄약 상자까지 탄피 ${CHEST.price - brass}개`;
+  if (!tier.next) return '최고 티어 — 순위표의 맨 위를 노려 보세요';
+  return `다음 목표 · ${tier.next.ko}까지 ${tier.toNext} MMR (${Math.ceil(tier.toNext / RANKED_MMR.win)}승)${gold ? ` · 골드 불릿 +${gold}` : ''}`;
+}
+
+// 보상이 없는 판은 이유를 한 줄로 (탄피 ± 0 이 오류로 보이지 않게). 3판 · 5판은 서버의 하루 한도 (roomManager pairDailyLimit · wallet practicePerDay)
 function noRewardReason(outcome) {
   if (outcome.voided === 'EARLY_END') return outcome.refunded > 0 ? '1라운드 전에 끝나 무효 · 참가비는 돌려받았어요' : '1라운드 전에 끝난 판은 보상이 없어요';
   if (outcome.voided === 'PAIR_LIMIT') return outcome.ranked ? '같은 상대와는 하루 3판까지만 반영돼요' : '같은 상대와의 보상은 하루 3판까지예요';
@@ -757,11 +769,16 @@ function paintRematch(state) {
   if (hadFocus && (closed || el.btnAgain.disabled)) el.btnToLobby.focus({ preventScroll: true });
 }
 
-/** 연습 · 친선전의 REMATCH: 연습은 타이틀을 거치지 않고 새 판, 친선전은 같은 상대에게 신청 (둘 다 누르면 바로 시작) */
+/** [한 판 더]: 연습은 타이틀을 거치지 않고 새 판 · 랭킹전은 같은 테이블에 바로 다시 매칭 · 친선전은 같은 상대에게 신청 (둘 다 누르면 바로 시작) */
 function playAgain() {
-  const { mode } = el.btnAgain.dataset;
+  const { mode, table } = el.btnAgain.dataset;
   if (mode === 'practice') {
-    rulesFirst(() => startGame()); // startGame 이 오버레이를 걷는다
+    startGame(); // startGame 이 오버레이를 걷는다
+    return;
+  }
+  if (mode === 'ranked') {
+    backToTitle(); // 타이틀 위에 로비의 매칭 대기 화면이 열린다 (multiplayer.js)
+    window.dispatchEvent(new CustomEvent('lastchamber:requeue', { detail: { tier: table } }));
     return;
   }
   pvpRematch();
@@ -2033,7 +2050,7 @@ async function settlePractice(won) {
   return { ...outcome, base: res.granted, bonus: 0, total: res.granted, brass: profile.brass, limited: Boolean(res.limited) };
 }
 
-const RESULT_BEAT_MS = 1200; // 승패가 갈린 뒤 결과 오버레이가 내려앉기까지
+const RESULT_BEAT_MS = 700; // 승패가 갈린 뒤 결과 오버레이가 내려앉기까지
 
 async function endGame(s, token) {
   const won = s.winner === PLAYER;
@@ -2066,9 +2083,9 @@ async function endGame(s, token) {
   if (online) refreshStanding({ force: true }); // 서버가 승패를 반영한 순위 · 승률 (새로고침 없이)
 }
 
-// ───────── 첫 판 가이드: 룰 팝업 · 4단계 코치마크 ─────────
+// ───────── 첫 판 가이드: 4단계 코치마크(AI 판) · 룰 팝업(처음이 온라인인 사람) ─────────
 
-/** 처음 하는 사람에게는 판을 시작하기 전에 룰 팝업. 이미 본 사람은 next 를 바로 부른다 (누른 손짓 안에서 — 소리가 켜지게) */
+/** 튜토리얼 없이 온라인 대전에 들어가려는 사람에게만 룰 팝업 (multiplayer.js 가 부른다). 본 사람은 next 를 바로 부른다 (누른 손짓 안에서 — 소리가 켜지게) */
 function rulesFirst(next = () => {}) {
   if (!guide.shouldShowRuleCard || !el.rulesPop) {
     next();
@@ -2446,7 +2463,7 @@ async function presentEntry(e, rest, index) {
       render();
       if (e.round > 1) say(pick(LINES.round));
       subtitle(`라운드 ${e.round} — 체력 ${e.hp}칸씩, 먼저 2판을 따면 끝난다`);
-      await headline(`ROUND ${['I', 'II', 'III'][e.round - 1]}`, 'info', 1300);
+      await headline(`ROUND ${['I', 'II', 'III'][e.round - 1]}`, 'info', 700);
       break;
     case 'LOAD':
       await reloadSequence(e);
@@ -2459,7 +2476,7 @@ async function presentEntry(e, rest, index) {
         const list = (items) => (items?.length ? items.map((it) => ITEM_INFO[it].name).join(', ') : '없음');
         subtitle(`아이템 지급 — 나: ${list(dealBuffer[PLAYER])} · 딜러: ${list(dealBuffer[AI])}`);
         dealBuffer = {};
-        await wait(500);
+        await wait(200);
       }
       break;
     case 'TURN':
@@ -2474,7 +2491,7 @@ async function presentEntry(e, rest, index) {
       break;
     case 'SKIP':
       subtitle(e.player === PLAYER ? '섬광탄에 눈이 멀어 당신의 턴을 건너뛴다' : '섬광탄에 눈이 먼 딜러의 턴을 건너뛴다');
-      await headline('SKIP', 'info', 1100);
+      await headline('SKIP', 'info', 650);
       break;
     case 'SHOT':
       if (online && e.idx > animatedIdx) { // 상대(또는 시간 초과로 서버가 대신 쏜) 격발 — 총 연출부터
@@ -2495,7 +2512,7 @@ async function presentEntry(e, rest, index) {
       score.textContent = String(Number(score.textContent) + 1);
       say(pick(won ? LINES.roundWon : LINES.roundLost));
       subtitle(`라운드 ${e.round} ${won ? '승리' : '패배'}`, won ? 'info' : 'danger');
-      if (killedIn !== gameId) await headline(won ? 'ROUND WON' : 'ROUND LOST', won ? 'info' : 'danger', 1600);
+      if (killedIn !== gameId) await headline(won ? 'ROUND WON' : 'ROUND LOST', won ? 'info' : 'danger', 900);
       break;
     }
     default: // GAME_OVER는 advance()에서 결과 화면으로 처리
@@ -2520,7 +2537,7 @@ async function presentShot(e, rest) {
   subtitle(`${josa(shooter, '이', '가')} ${aimed}에게 격발 — ${outcome}`, live ? 'danger' : 'blank');
   say(pick(shotLines(byMe, self, live)));
   const word = live ? (e.damage > 1 ? `−${e.damage} DOUBLE SHOT` : 'BANG!') : turnKept ? 'CLICK · AGAIN' : 'CLICK';
-  if (killedIn !== gameId) await headline(word, live ? 'danger' : 'blank', 1000);
+  if (killedIn !== gameId) await headline(word, live ? 'danger' : 'blank', 550);
 }
 
 function shotLines(byMe, self, live) {
@@ -2556,8 +2573,8 @@ async function presentItem(e) {
   if (smashed) say(pick(mine ? LINES.itemBroken : LINES.ejectBreak));
   else if (!mine) say(pick(volt ? LINES.convert : LINES.dealerItem));
   const shown = volt
-    ? headline('CONVERTED', 'volt', 1200)
-    : headline(ITEM_INFO[e.item].tag + (e.stolen ? ` · ${ITEM_INFO[e.stolen].tag}` : ''), 'info', mine ? 850 : 1050);
+    ? headline('CONVERTED', 'volt', 700)
+    : headline(ITEM_INFO[e.item].tag + (e.stolen ? ` · ${ITEM_INFO[e.stolen].tag}` : ''), 'info', mine ? 500 : 700);
   if (broken) await wait(SHATTER_MS); // 부서지는 동안은 아이템 목록을 그대로 둔다
   render();
   await shown;
@@ -2607,7 +2624,7 @@ async function reloadSequence(e) {
   await wait(REVEAL_MS);
   el.reveal.classList.remove('is-visible');
   el.gun.classList.remove('barrel-spin');
-  await wait(250);
+  await wait(100);
 }
 
 function markFresh(e, index) {
@@ -3084,7 +3101,7 @@ function wireTabs(tabs, onSelect) { // 클릭 · ←/→ 로 탭 전환 (도감 
 
 // ───────── 이벤트 연결 ─────────
 
-el.btnStart.addEventListener('click', () => rulesFirst(() => startGame())); // AI 딜러 대전 (PvP 는 로비(multiplayer.js)가 이 클릭을 가로채고, 매칭이 성사되면 pvpSession.js 가 startGame(true) 를 부른다)
+el.btnStart.addEventListener('click', () => startGame()); // AI 딜러 대전 · 튜토리얼은 첫 턴의 코치마크 하나 (PvP 는 로비(multiplayer.js)가 이 클릭을 가로채고, 매칭이 성사되면 pvpSession.js 가 startGame(true) 를 부른다)
 // 매칭이 성사되면 로비 BGM 을 먼저 끈다 — initPvp 보다 앞에 두어, 참가비 부족 취소(onAbort)가 그 뒤에 되돌리게
 window.addEventListener('pvp:start', () => {
   matchPending = true;
@@ -3298,7 +3315,7 @@ document.addEventListener(TAUNT_IN, (ev) => { // Step B: 상대가 보낸 도발
 el.btnLeave.addEventListener('click', openLeave);
 el.rulesGo?.addEventListener('click', closeRulesPop);
 el.rulesPop?.addEventListener('close', closeRulesPop);
-window.addEventListener('lastchamber:rules-first', (ev) => rulesFirst(ev.detail?.next)); // 로비 · 초대 입장 (multiplayer.js)
+window.addEventListener('lastchamber:rules-first', (ev) => rulesFirst(ev.detail?.next)); // 온라인 대전에 들어가기 직전 (multiplayer.js)
 el.leave.addEventListener('click', (ev) => {
   if (ev.target === el.leave) { closeLeave(); return; } // 바깥 어두운 곳 = 취소
   const act = ev.target.closest('button[data-leave]')?.dataset.leave;

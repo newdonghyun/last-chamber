@@ -31,7 +31,7 @@
    · .tier-badge         --tier-hi/-main/-lo/-glow (티어 색, app.js 가 storeData.js TIERS 값으로 칠함) · .is-sm / .is-xl 크기
    · #profile-modal      프로필 & 랭킹 (탭 #tab-record / #tab-board · 내 기록 #pf-* · 순위표 #board-summary / #board-list)
    · #wallet / #wallet-amount / #wallet-streak   보유 탄피 · 연승 배지 (.is-gain 획득 연출)
-   · #result             .is-win | .is-lose   판 결과 오버레이 (판 화면 위: ROUND OVER · #result-title VICTORY/DEFEAT · 선 · #reward-total SHELLS · #btn-to-lobby / #btn-again · 광고 #reward-actions)
+   · #result             .is-win | .is-lose   판 결과 오버레이 (판 화면 위: 게임 종료 · #result-title 승리/패배 · 선 · #reward-total 탄피 · #result-goal 다음 목표 · 큰 #btn-again 한 판 더 · #btn-to-lobby 로비로 · 광고 #reward-actions)
                          떠 있는 동안 body.is-result-open — 뒤 판 화면의 애니메이션을 멈춘다
    · #store-modal        상점 & 무기고 (탭 #tab-guns / #tab-tables / #tab-chest / #tab-taunts · 카드 .skin-card.is-equipped / .is-locked / .is-rare · 버튼 .sk-btn)
    · #chest-stage        암시장 상자 무대: .is-spinning(덜컹, --spin-ms) → .is-open(뚜껑이 열리며 결과 공개, --chest-glow = 결과 색) · .is-rare
@@ -1093,11 +1093,11 @@ ul, ol { list-style: none; }
   text-shadow: 0 0 6px rgba(255, 255, 255, .85), 0 0 18px rgba(255, 181, 71, .9), 0 0 44px rgba(255, 140, 40, .6);
   transition: opacity .25s, scale .4s cubic-bezier(.3, 1.5, .5, 1);
 }
-.headline.is-visible { opacity: 1; scale: 1; animation: neon-on .5s steps(1) both; }
+.headline.is-visible { opacity: 1; scale: 1; animation: neon-on .3s steps(1) both; }
 .headline.tone-danger { color: #ffe6e6; text-shadow: 0 0 6px #fff, 0 0 18px var(--blood-hi), 0 0 50px var(--blood); }
 .headline.tone-blank { color: #e8f3ff; text-shadow: 0 0 6px #fff, 0 0 18px var(--steel-hi), 0 0 46px #2f6aa8; }
 .headline.tone-volt { color: var(--volt-hi); text-shadow: 0 0 6px #fff, 0 0 16px var(--volt), 0 0 40px #1f8fd6, 0 0 72px #0d5c9e; }
-.headline.tone-volt.is-visible { animation: neon-on .5s steps(1) both, volt-jitter .9s steps(1) .3s both; }
+.headline.tone-volt.is-visible { animation: neon-on .3s steps(1) both, volt-jitter .6s steps(1) .15s both; }
 @keyframes volt-jitter {
   0%, 100% { transform: none; }
   18% { transform: translate(2px, -1px) skewX(-8deg); }
@@ -1171,8 +1171,8 @@ ul, ol { list-style: none; }
 .reveal-shells .shell.is-live { filter: drop-shadow(0 0 7px rgba(217, 38, 38, .85)); }
 .reveal-shells .shell.is-blank { filter: drop-shadow(0 0 7px rgba(110, 160, 220, .9)); }
 .reveal.is-visible .shell {
-  animation: shell-drop .5s cubic-bezier(.25, 1.6, .45, 1) both;
-  animation-delay: calc(var(--i, 0) * 90ms + 120ms);
+  animation: shell-drop .35s cubic-bezier(.25, 1.6, .45, 1) both;
+  animation-delay: calc(var(--i, 0) * 60ms + 60ms);
 }
 @keyframes shell-drop { from { opacity: 0; transform: translateY(-26px) rotate(-14deg) scale(.6); } }
 .reveal-count { font: 700 var(--fs-m)/1.2 var(--font-ui); letter-spacing: .06em; }
@@ -1993,7 +1993,7 @@ button.card:disabled::after { /* 사용 불가 빗금 */
   100% { transform: scale(1); }
 }
 
-/* ── 판 결과: 판 화면 위의 시네마틱 오버레이 — 상자 · 아이콘 · 네온 없이 글자와 1px 선만 ──
+/* ── 판 결과: 판 화면 위의 시네마틱 오버레이 — 아이콘 · 네온 없이 글자와 1px 선, 상자는 [한 판 더] 버튼 하나만 ──
    블러 뒤에서 화면이 계속 움직이면 매 프레임 다시 흐려져 모바일 WebView 가 깜빡인다 → 떠 있는 동안 뒤 화면의 애니메이션을 멈춘다 (body.is-result-open) */
 .result {
   position: fixed;
@@ -2012,7 +2012,7 @@ button.card:disabled::after { /* 사용 불가 빗금 */
   -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
 }
-.result[open] { display: grid; animation: result-fade .7s ease-out both; }
+.result[open] { display: grid; animation: result-fade .4s ease-out both; }
 .result::backdrop { background: transparent; }
 .result-stage {
   width: 100%;
@@ -2023,29 +2023,50 @@ button.card:disabled::after { /* 사용 불가 빗금 */
   padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
   text-align: center;
 }
-.result-kicker { margin: 0; font: 600 11px/1 var(--font-tech); letter-spacing: .6em; text-indent: .6em; white-space: nowrap; color: #8d8b87; animation: result-fade .8s .15s ease-out both; }
+.result-kicker { margin: 0; font: 600 12px/1 var(--font-tech); letter-spacing: .3em; text-indent: .3em; white-space: nowrap; color: #8d8b87; animation: result-fade .8s .15s ease-out both; }
 .result-title {
   margin: 0;
   font: 400 clamp(34px, min(11vw, calc(var(--vh) * 14)), 92px)/1.1 var(--font-display);
   letter-spacing: .35em;
   text-indent: .35em; /* 마지막 글자 뒤의 자간만큼 앞을 띄워 시각 중심을 맞춘다 */
   white-space: nowrap;
-  animation: result-title 1.4s .2s cubic-bezier(.2, .7, .2, 1) both;
+  animation: result-title .9s .1s cubic-bezier(.2, .7, .2, 1) both;
 }
 .result.is-win .result-title { color: #E5C158; }
 .result.is-lose .result-title { color: #C94A4A; }
-.result-rule { width: min(320px, 72%); height: 1px; background: linear-gradient(90deg, transparent, rgba(216, 213, 205, .55) 20% 80%, transparent); animation: result-rule .9s .6s cubic-bezier(.2, .7, .2, 1) both; }
-.result-shells { margin: 0; font: 400 14px/1.4 var(--font-type); letter-spacing: .24em; text-indent: .24em; white-space: nowrap; color: #a9a6a0; animation: result-fade .8s .9s ease-out both; }
+.result-rule { width: min(320px, 72%); height: 1px; background: linear-gradient(90deg, transparent, rgba(216, 213, 205, .55) 20% 80%, transparent); animation: result-rule .6s .25s cubic-bezier(.2, .7, .2, 1) both; }
+.result-shells { margin: 0; font: 400 15px/1.4 var(--font-type); letter-spacing: .12em; white-space: nowrap; color: #a9a6a0; animation: result-fade .5s .35s ease-out both; }
 .result-shells b { font-weight: 400; font-variant-numeric: tabular-nums; color: #ece9e0; }
-.result-tier { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 2px 0 0; font: 600 13px/1.4 var(--font-ui); word-break: keep-all; color: #e9d9a6; animation: result-fade .8s 1.1s ease-out both; }
+.result-tier { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 2px 0 0; font: 600 13px/1.4 var(--font-ui); word-break: keep-all; color: #e9d9a6; animation: result-fade .5s .45s ease-out both; }
 .result-tier[hidden] { display: none; }
 .result-tier .rt-head { font: 400 11px/1.2 var(--font-type); letter-spacing: .3em; text-indent: .3em; color: #e5c158; }
 .result-tier .rt-gold { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px 4px 8px; border: 1px solid rgba(229, 193, 88, .45); border-radius: 999px; background: rgba(229, 193, 88, .08); }
 .result-tier .rt-gold svg { width: 18px; height: 18px; flex: none; }
 .result-tier .rt-gold b { font-weight: 700; font-variant-numeric: tabular-nums; color: #ffe08a; }
-.result-reason { margin: -6px 0 0; font: 400 12px/1.5 var(--font-ui); word-break: keep-all; color: #8d8b87; animation: result-fade .8s 1s ease-out both; }
+.result-reason { margin: -6px 0 0; font: 400 12px/1.5 var(--font-ui); word-break: keep-all; color: #8d8b87; animation: result-fade .5s .4s ease-out both; }
 .result-reason:empty { display: none; }
-.result-buttons { display: flex; justify-content: center; gap: clamp(32px, 11vw, 60px); margin-top: clamp(8px, calc(var(--vh) * 3), 30px); animation: result-fade .7s 1s ease-out both; }
+.result-goal { margin: 0; max-width: 32ch; font: 600 13px/1.6 var(--font-ui); word-break: keep-all; color: #cfc8b4; animation: result-fade .5s .45s ease-out both; }
+.result-goal:empty { display: none; }
+.result-buttons { display: grid; justify-items: center; gap: 8px; width: min(100%, 300px); margin-top: clamp(6px, calc(var(--vh) * 2), 22px); animation: result-fade .4s .4s ease-out both; }
+.result-again {
+  width: 100%;
+  min-height: 56px;
+  padding: 0 16px;
+  border: 1px solid #E5C158;
+  border-radius: 6px;
+  cursor: pointer;
+  font: 800 19px/1 var(--font-ui);
+  letter-spacing: .12em;
+  text-indent: .12em;
+  color: #17120a;
+  background: #E5C158;
+}
+.result-again[hidden] { display: none; }
+.result-again.is-offered { box-shadow: 0 0 0 3px #0b0a09, 0 0 0 5px #E5C158; } /* 상대가 재대결을 신청 */
+.result-again:disabled { cursor: default; color: #8d8b87; border-color: rgba(216, 213, 205, .22); background: transparent; }
+.result-again:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.result-again:active { background: #cfab45; }
+@media (hover: hover) { .result-again:hover:not(:disabled) { background: #f0d072; } }
 .result-link {
   display: inline-flex;
   align-items: flex-end;
@@ -2057,16 +2078,15 @@ button.card:disabled::after { /* 사용 불가 빗금 */
   border-bottom: 1px solid rgba(216, 213, 205, .28);
   border-radius: 0;
   cursor: pointer;
-  font: 600 13px/1 var(--font-tech);
-  letter-spacing: .4em;
-  text-indent: .4em;
+  font: 600 14px/1 var(--font-ui);
+  letter-spacing: .08em;
+  text-indent: .08em;
   white-space: nowrap;
   color: #c4c1b9;
   background: transparent;
   transition: color .2s, border-color .2s;
 }
 .result-link[hidden] { display: none; }
-.result-link.is-offered { color: #fff; border-bottom-color: #E5C158; } /* 상대가 재대결을 신청 */
 .result-link:disabled { cursor: default; color: #77746e; border-bottom-color: rgba(216, 213, 205, .12); }
 .result-link:focus-visible { outline: none; color: #fff; border-bottom-color: #fff; }
 .result-link:active { color: #fff; }
